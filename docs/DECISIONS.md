@@ -34,6 +34,8 @@ Answers to clarifying questions and open items from `docs/SPEC.md`. When this fi
 | 17 | Next.js Cache Components | **Off** (`cacheComponents` and `partialPrefetching` removed from the scaffold's config). Implementation choice, no change to the spec. | The Next.js 16 docs say nonce-based CSP is incompatible with partial prerendering, and the spec asks for a strict CSP. Every page depends on the signed-in user, so prerendering gains little here. Pages render dynamically; per-request nonce in `src/proxy.ts`. |
 | 18 | shadcn/ui source | Components are written into `src/components/ui` by hand, in the same form the shadcn CLI produces, on Radix primitives from npm. | The build environment's network policy blocks the shadcn registry (ui.shadcn.com). `components.json` is in place, so the CLI works on any machine that can reach the registry. |
 
+| 19 | Signing out | **Signing out of the hub ends only the hub session**, not the user's Microsoft session. Implementation choice. | Better Auth would otherwise redirect to Entra's logout endpoint and sign people out of Outlook, Teams and everything else. Entra-issued tokens are wiped from the database right after each sign-in; only the hub's own session cookie remains. |
+
 ## Still open (ask before the phase that needs them)
 
 - **Phase 2:** the current help desk tool or inbox, and whether its tickets can be exported; the help desk mailbox address; the break-glass alert recipient; business hours, time zone (assumed America/New_York), holidays and harvest dates; confirmation of the SLA targets.

@@ -17,8 +17,17 @@ const eslintConfig = defineConfig([
     ".data/**",
   ]),
   {
+    files: ["scripts/**", "docker/dev/**", "tests/**"],
+    rules: { "no-console": "off" },
+  },
+  {
+    ignores: ["scripts/**", "docker/dev/**", "tests/**"],
     rules: {
       "no-console": ["error", { allow: ["warn", "error"] }],
+    },
+  },
+  {
+    rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
     },
   },

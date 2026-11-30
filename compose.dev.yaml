@@ -1,7 +1,8 @@
 # Development / CI overlay: runs the full stack locally without Cloudflare or real Entra.
 #   ITHUB_ROOT=./.data/compose scripts/compose-init.sh
 #   docker compose -f compose.yaml -f compose.dev.yaml --env-file compose.dev.env up -d --build
-# App: https://localhost:8443 (Caddy internal CA) or http://localhost:3000 (web directly).
+# App: http://localhost:3000 (sign in through the Entra stand-in at http://oidc.localhost:4400)
+# or https://localhost:8443 (Caddy internal CA).
 
 services:
   caddy:
@@ -19,6 +20,49 @@ services:
   web:
     ports:
       - "3000:3000"
+    environment: &dev-entra
+      ENTRA_TENANT_ID: 11111111-2222-4333-8444-555555555555
+      ENTRA_CLIENT_ID: ithub-dev
+      ENTRA_CLIENT_SECRET: ithub-dev-secret
+      OIDC_DISCOVERY_URL: http://oidc.localhost:4400/.well-known/openid-configuration
+      ENTRA_GRAPH_DISABLED: "true"
+      BREAKGLASS_ENABLED: "true"
+      BREAKGLASS_ALLOWED_CIDRS: 127.0.0.1/32,172.16.0.0/12,192.168.0.0/16
+    depends_on:
+      oidc:
+        condition: service_healthy
+
+  worker:
+    environment: *dev-entra
+
+  # Entra ID stand-in (development only). The browser reaches it at http://oidc.localhost:4400
+  # (*.localhost resolves to 127.0.0.1); containers reach it through the network alias.
+  oidc:
+    image: ${DOCKERHUB_PREFIX:-docker.io/}library/node:24-bookworm-slim
+    working_dir: /repo
+    command: ["node", "docker/dev/oidc/server.mjs"]
+    environment:
+      OIDC_ISSUER: http://oidc.localhost:4400
+      OIDC_REDIRECT_URIS: http://localhost:3000/api/auth/callback/entra,https://localhost:8443/api/auth/callback/entra
+    volumes:
+      - ./docker/dev/oidc:/repo/docker/dev/oidc:ro
+      - ./node_modules:/repo/node_modules:ro
+    ports:
+      - "4400:4400"
+    networks:
+      default:
+        aliases: [oidc.localhost]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4400/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   postgres:
     ports:

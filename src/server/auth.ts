@@ -1,0 +1,299 @@
+import "server-only";
+import { betterAuth } from "better-auth";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { nextCookies } from "better-auth/next-js";
+import { genericOAuth, twoFactor, username } from "better-auth/plugins";
+import { decodeJwt } from "jose";
+import { evaluateEntraClaims } from "@/features/integrations/entra/claims";
+import { systemActor } from "./actor";
+import { audit } from "./audit";
+import { config, readSecret } from "./config";
+import { db } from "./db";
+import { logger } from "./logger";
+import { mutate } from "./mutate";
+import { cidrList, clientIp, ipInList } from "./net";
+
+export const ENTRA_PROVIDER_ID = "entra";
+export const SESSION_IDLE_SECONDS = 8 * 3600;
+
+/** Paths Better Auth would expose that this app never uses (no self sign-up, no password resets). */
+const DISABLED_PATHS = [
+  "/sign-up/email",
+  "/sign-in/email",
+  "/request-password-reset",
+  "/reset-password",
+  "/reset-password/:token",
+  "/change-password",
+  "/change-email",
+  "/update-user",
+  "/update-session",
+  "/delete-user",
+  "/delete-user/callback",
+  "/link-social",
+  "/unlink-account",
+  "/get-access-token",
+  "/refresh-token",
+  "/account-info",
+  "/is-username-available",
+  "/send-verification-email",
+  "/verify-email",
+  "/two-factor/disable",
+  "/two-factor/send-otp",
+  "/two-factor/verify-otp",
+  "/two-factor/generate-backup-codes",
+];
+
+function entraDiscoveryUrl(): string {
+  const c = config();
+  return (
+    c.OIDC_DISCOVERY_URL ??
+    `https://login.microsoftonline.com/${c.ENTRA_TENANT_ID}/v2.0/.well-known/openid-configuration`
+  );
+}
+
+function requestIp(ctx: { request?: Request; headers?: Headers }): string | undefined {
+  const headers = ctx.request?.headers ?? ctx.headers;
+  return headers ? clientIp(headers) : undefined;
+}
+
+/** Records a break-glass event: audit row + a warn-level log line SolarWinds can alert on. */
+async function breakglassEvent(action: string, detail: Record<string, unknown>): Promise<void> {
+  logger.warn({ event: `auth.breakglass.${action}`, ...detail }, `break-glass ${action}`);
+  try {
+    await mutate(systemActor(), async (tx) => {
+      await audit(tx, {
+        action: `auth.breakglass.${action}`,
+        entityType: "user",
+        entityId: typeof detail.userId === "string" ? detail.userId : null,
+        summary: `Break-glass ${action}${detail.username ? ` (${String(detail.username)})` : ""}`,
+        after: detail,
+      });
+    });
+  } catch (err) {
+    logger.error({ err }, "failed to audit break-glass event");
+  }
+}
+
+/**
+ * Applies the verified ID token of a fresh Entra sign-in to our user row (roles, oid, name,
+ * email, last login), audits it, then wipes the stored tokens: we never need them again.
+ * Runs after Better Auth creates the session; a fresh `idToken` on the account marks a new sign-in.
+ */
+async function applyEntraSignIn(userId: string): Promise<void> {
+  const account = await db.account.findFirst({
+    where: { userId, providerId: ENTRA_PROVIDER_ID, idToken: { not: null } },
+  });
+  if (!account?.idToken) return;
+  const verdict = evaluateEntraClaims(decodeJwt(account.idToken), { tenantId: config().ENTRA_TENANT_ID ?? "" });
+  if (!verdict.ok) {
+    await db.session.deleteMany({ where: { userId } });
+    throw new APIError("FORBIDDEN", { message: "Sign-in refused.", code: verdict.reason });
+  }
+  const { profile } = verdict;
+  await mutate(systemActor(), async (tx) => {
+    const before = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { roles: true, isActive: true } });
+    if (!before.isActive)
+      throw new APIError("FORBIDDEN", { message: "This account is disabled.", code: "account_disabled" });
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        kind: "ENTRA",
+        entraObjectId: profile.entraObjectId,
+        email: profile.email,
+        name: profile.name,
+        emailVerified: true,
+        roles: profile.roles,
+        lastLoginAt: new Date(),
+      },
+    });
+    await tx.account.update({
+      where: { id: account.id },
+      data: {
+        idToken: null,
+        accessToken: null,
+        refreshToken: null,
+        accessTokenExpiresAt: null,
+        refreshTokenExpiresAt: null,
+      },
+    });
+    await audit(tx, {
+      action: "auth.login",
+      entityType: "user",
+      entityId: userId,
+      after: { method: "entra", roles: profile.roles },
+    });
+    const sortedBefore = [...before.roles].sort().join(",");
+    if (sortedBefore !== [...profile.roles].sort().join(",")) {
+      await audit(tx, {
+        action: "user.roles.change",
+        entityType: "user",
+        entityId: userId,
+        summary: "App roles changed in Entra ID",
+        before: { roles: before.roles },
+        after: { roles: profile.roles },
+      });
+    }
+  });
+}
+
+function createAuth(opts: { forScripts?: boolean } = {}) {
+  const c = config();
+  const secret = readSecret("auth_secret");
+  if (!secret && c.NODE_ENV === "production") throw new Error("auth_secret is not configured");
+  const allowed = cidrList(c.BREAKGLASS_ALLOWED_CIDRS);
+
+  return betterAuth({
+    appName: c.APP_NAME,
+    baseURL: c.APP_URL,
+    secret: secret ?? "development-only-auth-secret-change-me-0000",
+    trustedOrigins: [c.APP_URL],
+    database: prismaAdapter(db, { provider: "postgresql" }),
+    disabledPaths: DISABLED_PATHS,
+    emailAndPassword: { enabled: false },
+    session: {
+      expiresIn: SESSION_IDLE_SECONDS, // idle timeout: each request within updateAge extends it
+      updateAge: 30 * 60,
+    },
+    account: {
+      encryptOAuthTokens: true,
+      accountLinking: { enabled: true, trustedProviders: [ENTRA_PROVIDER_ID] },
+    },
+    advanced: {
+      cookiePrefix: "ithub",
+      database: { generateId: "uuid" }, // Prisma's @default(uuid(7)) fills ids
+      ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
+    },
+    rateLimit: {
+      window: 60,
+      max: 300,
+      customRules: {
+        "/sign-in/social": { window: 60, max: 60 },
+        "/sign-in/username": { window: 60, max: 5 },
+        "/two-factor/*": { window: 60, max: 10 },
+      },
+    },
+    user: {
+      // Gate every provisioning path. Entra: tenant members only, no guests (decision 2a);
+      // nothing else may create users through Better Auth.
+      async validateUserInfo({ source }) {
+        if (source.method === "oauth" && source.oauth?.providerId === ENTRA_PROVIDER_ID) {
+          const verdict = evaluateEntraClaims(source.oauth.profile, { tenantId: c.ENTRA_TENANT_ID ?? "" });
+          if (!verdict.ok) {
+            logger.warn({ reason: verdict.reason }, "Entra sign-in refused");
+            return { error: verdict.reason, errorDescription: "Your account can't sign in to this app." };
+          }
+          const existing = await db.user.findFirst({
+            where: { entraObjectId: verdict.profile.entraObjectId },
+            select: { isActive: true },
+          });
+          if (existing && !existing.isActive) return { error: "account_disabled" };
+          return;
+        }
+        if (source.action === "create-user") return { error: "signup_disabled" };
+      },
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (session) => {
+            await applyEntraSignIn(session.userId);
+          },
+        },
+      },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const isBreakglassPath = ctx.path === "/sign-in/username" || ctx.path.startsWith("/two-factor/");
+        if (!isBreakglassPath || !ctx.request) return; // server-side calls (CLI) skip the gate
+        const ip = requestIp(ctx);
+        const username = typeof ctx.body?.username === "string" ? ctx.body.username : undefined;
+        if (!c.BREAKGLASS_ENABLED || !ipInList(ip, allowed)) {
+          await breakglassEvent("blocked", {
+            ip,
+            username,
+            reason: c.BREAKGLASS_ENABLED ? "ip_not_allowed" : "disabled",
+          });
+          throw new APIError("FORBIDDEN", { message: "Break-glass sign-in is not available here." });
+        }
+        if (ctx.path === "/sign-in/username" && username) {
+          const user = await db.user.findUnique({
+            where: { username: username.toLowerCase() },
+            select: { kind: true, twoFactorEnabled: true, isActive: true },
+          });
+          // Only fully set-up break-glass accounts (password + TOTP) may use password sign-in.
+          if (!user || user.kind !== "BREAK_GLASS" || !user.twoFactorEnabled || !user.isActive) {
+            await breakglassEvent("password_failed", { ip, username, reason: "not_breakglass_or_no_totp" });
+            throw new APIError("UNAUTHORIZED", { message: "Invalid username or password." });
+          }
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (!ctx.request) return;
+        const returned = ctx.context.returned;
+        const failed = returned instanceof Error;
+        const ip = requestIp(ctx);
+        if (ctx.path === "/sign-in/username") {
+          const username = typeof ctx.body?.username === "string" ? ctx.body.username : undefined;
+          await breakglassEvent(failed ? "password_failed" : "password_ok", { ip, username });
+        } else if (ctx.path === "/two-factor/verify-totp" || ctx.path === "/two-factor/verify-backup-code") {
+          const userId = ctx.context.newSession?.user.id;
+          await breakglassEvent(failed ? "totp_failed" : "login", {
+            ip,
+            userId,
+            method: ctx.path.endsWith("backup-code") ? "backup_code" : "totp",
+          });
+          if (!failed && userId) {
+            await db.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+          }
+        }
+      }),
+    },
+    plugins: [
+      genericOAuth({
+        config: [
+          {
+            providerId: ENTRA_PROVIDER_ID,
+            name: "Microsoft",
+            discoveryUrl: entraDiscoveryUrl(),
+            clientId: c.ENTRA_CLIENT_ID ?? "not-configured",
+            clientSecret: readSecret("entra_client_secret") ?? "not-configured",
+            scopes: ["openid", "profile", "email"],
+            pkce: true,
+            authentication: "post",
+            requireIdTokenVerification: true,
+            // Entra's `sub` is per-app; the object id is the stable identity.
+            accountSubject: ({ profile }) => String(profile.oid),
+            // Use the verified ID token's claims (tid, oid, acct, roles), not the userinfo endpoint.
+            async getUserInfo(tokens) {
+              if (!tokens.idToken) return null;
+              const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
+              const email = String(claims.email ?? claims.preferred_username ?? "").toLowerCase();
+              return { ...claims, email, name: String(claims.name ?? email), emailVerified: true };
+            },
+            overrideUserInfo: true,
+            // Signing out of the hub must not sign people out of Microsoft 365 everywhere.
+            disableProviderLogout: true,
+          },
+        ],
+      }),
+      username({ minUsernameLength: 3, maxUsernameLength: 64 }),
+      twoFactor({ issuer: c.APP_NAME, skipVerificationOnEnable: true }),
+      ...(opts.forScripts ? [] : [nextCookies()]), // nextCookies must stay last
+    ],
+  });
+}
+
+type Auth = ReturnType<typeof createAuth>;
+const globalForAuth = globalThis as unknown as { __ithubAuth?: Auth };
+
+/** The Better Auth instance, created on first use (never at import/build time). */
+export function getAuth(): Auth {
+  globalForAuth.__ithubAuth ??= createAuth();
+  return globalForAuth.__ithubAuth as Auth;
+}
+
+/** An instance for CLI scripts and tests (no Next.js request, so no next/headers cookies). */
+export function createScriptAuth() {
+  return createAuth({ forScripts: true });
+}

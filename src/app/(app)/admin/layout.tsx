@@ -1,0 +1,32 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { can, type SystemAction } from "@/server/authz";
+import { requireActor } from "@/server/session";
+
+const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
+  { href: "/admin/users", label: "Users", permission: "admin.users" },
+  { href: "/admin/groups", label: "Groups", permission: "admin.groups" },
+];
+
+/** Admin area: hidden (404) from anyone without admin access. */
+export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
+  const actor = await requireActor();
+  if (!can(actor, "admin.access")) notFound();
+  return (
+    <div className="mx-auto flex max-w-screen-2xl gap-6 p-6">
+      <nav className="w-48 shrink-0" aria-label="Admin">
+        <h2 className="text-muted-foreground mb-2 text-xs font-semibold tracking-wide uppercase">Admin</h2>
+        <ul className="grid gap-0.5 text-sm">
+          {NAV.filter((n) => can(actor, n.permission)).map((n) => (
+            <li key={n.href}>
+              <Link href={n.href} className="hover:bg-accent block rounded-md px-3 py-1.5">
+                {n.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}

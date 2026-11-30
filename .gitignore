@@ -50,3 +50,4 @@ next-env.d.ts
 
 # local compose stack data
 /.data/
+/tests/e2e/.state/

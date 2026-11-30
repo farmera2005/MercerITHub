@@ -21,6 +21,18 @@ pnpm dev
 
 Run the background worker in a second terminal with `pnpm worker:dev`.
 
+**Signing in locally.** Start the Entra ID stand-in with `pnpm oidc:dev`, and add these to `.env`:
+
+```bash
+ENTRA_TENANT_ID=11111111-2222-4333-8444-555555555555
+ENTRA_CLIENT_ID=ithub-dev
+ENTRA_CLIENT_SECRET=ithub-dev-secret
+OIDC_DISCOVERY_URL=http://localhost:4400/.well-known/openid-configuration
+ENTRA_GRAPH_DISABLED=true
+```
+
+Then "Sign in with Microsoft" shows a list of test users, one per role plus a guest and an outsider (see `docker/dev/oidc/users.mjs`). For a break-glass admin, run `pnpm breakglass create breakglass`.
+
 ### Full stack in Docker (as in production)
 
 ```bash
@@ -40,3 +52,4 @@ The dev overlay serves the app on http://localhost:3000 and https://localhost:84
 | `pnpm test` | Vitest: `unit` project, then `db` project against `<database>_test` |
 | `pnpm db:check-drift` | Fails if the migrated DB and `prisma/schema.prisma` differ |
 | `pnpm build` | Production build (standalone output) |
+| `pnpm test:e2e` | Playwright against the build + the Entra stand-in (`PW_CHROMIUM_PATH` to use a local Chromium) |

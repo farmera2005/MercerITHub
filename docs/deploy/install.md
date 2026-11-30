@@ -110,6 +110,14 @@ curl -s https://$APP_HOST/api/health/deep | jq   # from a machine on the LAN
 
 `/api/health/deep` reports `degraded` for "backup" until the first nightly backup has run.
 
-## 9. Monitoring (SolarWinds)
+## 9. Break-glass admin (optional, decision 8)
+
+```bash
+sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs create breakglass
+```
+
+This prints the password, the TOTP secret and the backup codes **once**. Store them in the password vault, and enrol the TOTP secret in an authenticator app kept with the vault. Break-glass sign-in also needs `BREAKGLASS_ENABLED=true` and the admin workstation's IP in `BREAKGLASS_ALLOWED_CIDRS` (in `.env`, then `docker compose up -d`). Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Use `rotate` to replace the credentials and `disable` to turn the account off.
+
+## 10. Monitoring (SolarWinds)
 
 Add an HTTP(S) monitor on `https://<APP_HOST>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. Container logs are JSON on stdout (`docker compose logs -f web worker`).

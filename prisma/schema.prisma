@@ -209,14 +209,14 @@ model Account {
   id                    String    @id @default(uuid(7)) @db.Uuid
   userId                String    @map("user_id") @db.Uuid
   providerId            String    @map("provider_id") // "entra" | "credential"
-  accountId             String    @map("account_id") // Entra oid, or user id for credential
+  accountId             String    @map("account_id") // Entra oid, or the user id for "credential"
   accessToken           String?   @map("access_token") // encrypted by Better Auth
   refreshToken          String?   @map("refresh_token")
   idToken               String?   @map("id_token")
   accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
   refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
   scope                 String?
-  password              String? // argon2id hash; break-glass only
+  password              String? // scrypt hash (Better Auth); break-glass only
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -240,12 +240,15 @@ model Verification {
 }
 
 model TwoFactor {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  userId      String   @map("user_id") @db.Uuid
-  secret      String // encrypted
-  backupCodes String   @map("backup_codes") // encrypted
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  userId                  String    @map("user_id") @db.Uuid
+  secret                  String // encrypted
+  backupCodes             String    @map("backup_codes") // encrypted
+  verified                Boolean?  @default(true)
+  failedVerificationCount Int?      @default(0) @map("failed_verification_count")
+  lockedUntil             DateTime? @map("locked_until") @db.Timestamptz(3)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -1,0 +1,52 @@
+import Link from "next/link";
+import { BookOpen, Search, Settings } from "lucide-react";
+import type { Actor } from "@/server/actor";
+import { can } from "@/server/authz";
+import { UserMenu } from "./user-menu";
+
+const ROLE_LABELS: Record<string, string> = {
+  AGENT: "Agent",
+  APPROVER: "Approver",
+  KNOWLEDGE_MANAGER: "Knowledge Manager",
+  ADMIN: "Admin",
+};
+
+export function roleLabels(actor: Actor): string[] {
+  const labels = actor.roles.filter((r) => r !== "REQUESTER").map((r) => ROLE_LABELS[r] ?? r);
+  return labels.length ? labels : ["Requester"];
+}
+
+/** Top bar for every signed-in page. Server component: permission checks via can(). */
+export function AppHeader({ actor, appName }: { actor: Actor; appName: string }) {
+  return (
+    <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 no-print sticky top-0 z-40 border-b backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-screen-2xl items-center gap-4 px-4">
+        <Link href="/" className="flex items-center gap-2 font-semibold">
+          <BookOpen className="text-primary size-5" aria-hidden />
+          <span className="hidden sm:inline">{appName}</span>
+        </Link>
+        <nav className="flex items-center gap-1 text-sm" aria-label="Main">
+          <Link href="/shelves" className="hover:bg-accent rounded-md px-3 py-1.5">
+            Docs
+          </Link>
+          {can(actor, "admin.access") && (
+            <Link href="/admin" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
+              <Settings className="size-4" aria-hidden />
+              Admin
+            </Link>
+          )}
+        </nav>
+        <div className="ml-auto flex items-center gap-2">
+          <Link
+            href="/search"
+            className="text-muted-foreground hover:bg-accent flex h-9 items-center gap-2 rounded-md border px-3 text-sm"
+          >
+            <Search className="size-4" aria-hidden />
+            <span className="hidden md:inline">Search</span>
+          </Link>
+          <UserMenu name={actor.displayName} roles={roleLabels(actor)} isBreakGlass={!!actor.isBreakGlass} />
+        </div>
+      </div>
+    </header>
+  );
+}

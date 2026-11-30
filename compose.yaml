@@ -117,7 +117,8 @@ services:
     image: ithub-migrate:${APP_VERSION:-dev}
     restart: "no"
     environment: *app-env
-    secrets: [db_password]
+    # auth_secret: the break-glass CLI runs here and must encrypt TOTP secrets like the web app does
+    secrets: [db_password, auth_secret]
     depends_on:
       postgres:
         condition: service_healthy

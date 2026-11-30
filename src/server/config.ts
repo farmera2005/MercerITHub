@@ -47,6 +47,7 @@ const ConfigSchema = z.object({
   ENTRA_TENANT_ID: z.string().optional(),
   ENTRA_CLIENT_ID: z.string().optional(),
   OIDC_DISCOVERY_URL: z.url().optional(), // defaults to the Entra tenant's discovery URL
+  ENTRA_GRAPH_DISABLED: bool, // turn off Graph (directory sync, group lookup), e.g. in tests
   // Break-glass admin
   BREAKGLASS_ENABLED: bool,
   BREAKGLASS_ALLOWED_CIDRS: csv,

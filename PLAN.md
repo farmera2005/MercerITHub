@@ -163,7 +163,7 @@ Docker secrets: `db_password`, `auth_secret`, `app_encryption_key` (AES-256-GCM 
 - **Profile sync:** on sign-in from token claims (name, email, `oid`). The nightly Graph sync (`User.Read.All`, `GroupMember.Read.All`, application permissions) fills job title, department, office location, the office-location-to-site mapping, manager and membership of registered groups. If Graph isn't configured yet, sign-in still works on token claims alone.
 - **Sessions:** database sessions, an 8-hour idle timeout, cookies `Secure` + `HttpOnly` + `SameSite=Lax`. Entra tokens are stored encrypted (Better Auth `encryptOAuthTokens`) or not stored at all.
 - **Break-glass:**
-  - Username plugin + TOTP plugin. Only works when `BREAKGLASS_ENABLED=true` and the client IP (taken from Caddy's `X-Forwarded-For`, trusted only from the Caddy container) is in `BREAKGLASS_ALLOWED_CIDRS`.
+  - Username plugin + TOTP plugin (password hashed with Better Auth's scrypt). Only works when `BREAKGLASS_ENABLED=true` and the client IP (taken from Caddy's `X-Forwarded-For`, trusted only from the Caddy container) is in `BREAKGLASS_ALLOWED_CIDRS`.
   - Created and rotated with `scripts/breakglass.ts`, which prints the TOTP enrolment URI once.
   - Every attempt writes an audit event and a `warn`-level `auth.breakglass.*` log line for SolarWinds. Email alerts are added in Phase 2.
 - **`Actor`:** every request resolves to `{ userId, roles (with REQUESTER), groupIds, principalKeys, kind }`. `can()` only ever sees an `Actor`.
@@ -2493,13 +2493,13 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] `docs/ops/upgrade.md`: upgrade and rollback. The upgrade script takes a pre-upgrade dump.
 
 ### 7.3 Sign-in and users
-- [ ] Better Auth with the Entra OIDC config. Checks `tid` and `acct`, maps `roles`, upserts the user, records `last_login_at`.
-- [ ] Sign-in page: "Sign in with Microsoft", plus a break-glass link that's visible only when it's enabled and the client IP is allowed
-- [ ] Break-glass: password (argon2id) + TOTP, IP allowlist, `scripts/breakglass.ts` (create, rotate, disable), audit events and a `warn` log on every attempt
-- [ ] Graph client + nightly `entra-sync` job (profile, manager, office location → site, registered group members). It's off until Graph credentials are configured, and the sync is exercised in tests against a fake Graph.
-- [ ] Admin → Users (read-only profile, roles, groups, last sign-in) and Admin → Groups (register an Entra group by object id or a Graph search, view members, last sync)
-- [ ] `docs/deploy/entra-app-registration.md`: single-tenant app, redirect URI, the four app roles, the `acct` optional claim, the Graph application permissions to grant, and assigning roles to security groups
-- [ ] Dev OIDC stand-in with seeded test users for each role and one in a restricted group
+- [x] Better Auth with the Entra OIDC config. Checks `tid` and `acct`, maps `roles`, upserts the user, records `last_login_at`.
+- [x] Sign-in page: "Sign in with Microsoft", plus a break-glass link that's visible only when it's enabled and the client IP is allowed
+- [x] Break-glass: password (scrypt, Better Auth's default) + TOTP, IP allowlist, `scripts/breakglass.ts` (create, rotate, disable), audit events and a `warn` log on every attempt
+- [x] Graph client + nightly `entra-sync` job (profile, manager, office location → site, registered group members). It's off until Graph credentials are configured, and the sync is exercised in tests against a fake Graph.
+- [x] Admin → Users (read-only profile, roles, groups, last sign-in) and Admin → Groups (register an Entra group by Object ID, with its name looked up in Graph when configured; view members, last sync, "Sync directory now"). A Graph name-search picker is a later nicety; the service function exists.
+- [x] `docs/deploy/entra-app-registration.md`: single-tenant app, redirect URI, the four app roles, the `acct` optional claim, the Graph application permissions to grant, and assigning roles to security groups
+- [x] Dev OIDC stand-in with seeded test users for each role and one in a restricted group
 
 ### 7.4 Permissions and audit
 - [ ] `can()` + the role matrix + the resolver for overrides, inheritance and the any-shelf rule, plus the `resolved_permissions` maintenance (subtree recompute, nightly full check)

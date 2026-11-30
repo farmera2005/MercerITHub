@@ -6,6 +6,7 @@ await build({
   entryPoints: {
     "worker/index": "src/worker/index.ts",
     "scripts/bootstrap": "scripts/bootstrap.ts",
+    "scripts/breakglass": "scripts/breakglass.ts",
   },
   outdir: "dist",
   outExtension: { ".js": ".mjs" },

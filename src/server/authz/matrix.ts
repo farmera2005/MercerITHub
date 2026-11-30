@@ -1,0 +1,55 @@
+import type { Role } from "@/generated/prisma/enums";
+
+/**
+ * System (non-docs) permissions by role: the single place that says which role may do what.
+ * Docs content permissions (view/create/update/delete on shelves, books, chapters and pages)
+ * are NOT here; they come from role defaults + overrides via resolved_permissions.
+ */
+export const SYSTEM_ACTIONS = [
+  // administration
+  "admin.access", // see the Admin area at all
+  "admin.settings",
+  "admin.users", // view users and their roles
+  "admin.groups", // register Entra groups, view members
+  "admin.audit", // read the audit log
+  "admin.jobs", // job queues, retry failed jobs, run scheduled jobs now
+  "admin.roleDefaults", // edit global docs permissions per role
+  "admin.imports", // BookStack / zip imports
+  "admin.recycleBin",
+  // knowledge management
+  "docs.review", // approve or reject page edits
+  "docs.manageTemplates",
+  "docs.manageTags",
+  "docs.manageShelves", // create shelves, put books on shelves
+  "docs.managePermissions", // edit overrides on shelves/books/chapters/pages
+  "docs.markSensitive",
+  "docs.unmarkSensitive",
+  "docs.publishDirectly", // edits go live without review (decision 5a)
+  "docs.staleReport",
+] as const;
+
+export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
+
+const KM: SystemAction[] = [
+  "docs.review",
+  "docs.manageTemplates",
+  "docs.manageTags",
+  "docs.manageShelves",
+  "docs.managePermissions",
+  "docs.markSensitive",
+  "docs.unmarkSensitive",
+  "docs.publishDirectly",
+  "docs.staleReport",
+];
+
+export const ROLE_MATRIX: Record<Role, readonly SystemAction[]> = {
+  REQUESTER: [],
+  APPROVER: [],
+  AGENT: ["docs.markSensitive", "docs.staleReport"],
+  KNOWLEDGE_MANAGER: KM,
+  ADMIN: [...SYSTEM_ACTIONS],
+};
+
+export function roleAllows(roles: readonly Role[], action: SystemAction): boolean {
+  return roles.some((r) => ROLE_MATRIX[r].includes(action));
+}

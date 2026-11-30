@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
+// Every page depends on the signed-in user (and the CSP nonce): never prerender.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: {
     default: process.env.APP_NAME ?? "Mercer Landmark IT Hub",

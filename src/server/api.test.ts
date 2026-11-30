@@ -1,8 +1,11 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineEndpoint, handle } from "./api";
 import { ConflictError } from "./errors";
+
+// Unit test: no Better Auth or database; every request is anonymous.
+vi.mock("./session", () => ({ resolveActor: async () => null }));
 
 const echo = defineEndpoint({
   method: "POST",
