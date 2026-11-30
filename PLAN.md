@@ -2517,13 +2517,15 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] Nightly `verify-permissions` job: compares stored permissions with a full recompute, repairs and audits any drift
 
 ### 7.5 Content structure and navigation
-- [ ] CRUD for shelves, books, chapters and pages; a book on several shelves; slugs with history-safe renames (old slug redirects within the app)
-- [ ] Seed shelves: Infrastructure, Network, Applications, Security, Runbooks & DR, Vendors & Contracts, Employee Help (Requester view)
-- [ ] Home page: recently updated, recently viewed, favorites, my drafts and reviews, review queue count (Knowledge Managers)
-- [ ] Book page with the left sidebar tree; page view with breadcrumbs, the right sidebar TOC built from headings, and a copy-link icon on hovered headings and paragraphs that scrolls to and highlights the target
-- [ ] Drag-and-drop sorting: books within a shelf, chapters and pages within a book. A multi-book sort view moves chapters and pages across books (recomputing permissions and fixing links).
-- [ ] Favorites (shelf, book, chapter, page) and recently viewed
-- [ ] Recycle bin: soft delete with cascade to children, Admin restore, purge after 30 days
+- [x] CRUD for shelves, books, chapters and pages; a book on several shelves; slugs with history-safe renames (old slug redirects within the app)
+- [x] Seed shelves: Infrastructure, Network, Applications, Security, Runbooks & DR, Vendors & Contracts, Employee Help (Requester view)
+- [x] Home page: recently updated, recently viewed, favorites
+- [ ] Home page: my drafts and reviews, review queue count (**with §7.7**)
+- [x] Book page with the left sidebar tree; page view with breadcrumbs and the right sidebar TOC built from headings
+- [ ] Copy-link icon on hovered headings and paragraphs that scrolls to and highlights the target (**with the renderer in §7.6**, which gives every block its anchor)
+- [x] Drag-and-drop sorting within a book (keyboard and arrow buttons too); pages move between chapters by indenting. Books on a shelf are chosen and ordered on the shelf's Edit screen. Moving pages and chapters **across books** uses Move (page) and Edit → Move (chapter) instead of a multi-book drag view; permissions are recomputed and old URLs redirect.
+- [x] Favorites (shelf, book, chapter, page) and recently viewed
+- [x] Recycle bin: soft delete with cascade to children, Admin restore, purge after 30 days
 
 ### 7.6 Editor
 - [ ] Tiptap WYSIWYG covering:

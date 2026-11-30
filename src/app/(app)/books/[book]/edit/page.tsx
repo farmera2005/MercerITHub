@@ -1,0 +1,43 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { updateBookAction } from "@/features/docs/actions";
+import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
+import { EntityForm } from "@/features/docs/components/entity-form";
+import { getBook, listShelves } from "@/features/docs/service/tree";
+import { bookUrl } from "@/features/docs/urls";
+import { can } from "@/server/authz";
+import { requireActor } from "@/server/session";
+
+export const metadata: Metadata = { title: "Edit book" };
+
+export default async function EditBookPage({ params }: PageProps<"/books/[book]/edit">) {
+  const actor = await requireActor();
+  const data = await getBook(actor, (await params).book);
+  if (!data || !(await can(actor, "update", { type: "BOOK", id: data.book.id }))) notFound();
+  const { book } = data;
+  const manageShelves = can(actor, "docs.manageShelves");
+  const shelves = manageShelves ? (await listShelves(actor)).map((s) => ({ id: s.id, name: s.name })) : undefined;
+  const current = book.shelves.map((s) => s.shelfId);
+  async function submit(v: { name: string; description?: string; shelfIds?: string[] }) {
+    "use server";
+    return updateBookAction({
+      id: book.id,
+      name: v.name,
+      description: v.description,
+      shelfIds: manageShelves ? (v.shelfIds ?? []) : undefined,
+    });
+  }
+  return (
+    <main className="grid max-w-3xl gap-4 py-6">
+      <Breadcrumbs items={[{ label: book.name, href: bookUrl(book.slug) }, { label: "Edit" }]} />
+      <h1 className="text-xl font-semibold">Edit book</h1>
+      <EntityForm
+        submit={submit}
+        withDescription
+        shelves={shelves}
+        initial={{ ...book, shelfIds: current }}
+        submitLabel="Save"
+      />
+    </main>
+  );
+}

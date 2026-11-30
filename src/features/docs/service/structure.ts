@@ -29,21 +29,25 @@ type In<T extends z.ZodType> = z.output<T>;
 
 // ── slug helpers (soft-deleted rows still hold their slug, so include them)
 
+/** Words used as route segments next to slugs; never hand them out as slugs. */
+const RESERVED = ["new", "edit", "permissions", "sort", "history", "move", "chapter", "page", "revisions", "export"];
+const taken = (rows: Array<{ slug: string }>) => new Set([...RESERVED, ...rows.map((r) => r.slug)]);
+
 async function shelfSlug(tx: Tx, name: string, exceptId?: string) {
   const rows = await tx.shelf.findMany({ where: { NOT: { id: exceptId } }, select: { slug: true } });
-  return uniqueSlug(name, new Set(rows.map((r) => r.slug)));
+  return uniqueSlug(name, taken(rows));
 }
 async function bookSlug(tx: Tx, name: string, exceptId?: string) {
   const rows = await tx.book.findMany({ where: { NOT: { id: exceptId } }, select: { slug: true } });
-  return uniqueSlug(name, new Set(rows.map((r) => r.slug)));
+  return uniqueSlug(name, taken(rows));
 }
 async function chapterSlug(tx: Tx, bookId: string, name: string, exceptId?: string) {
   const rows = await tx.chapter.findMany({ where: { bookId, NOT: { id: exceptId } }, select: { slug: true } });
-  return uniqueSlug(name, new Set(rows.map((r) => r.slug)));
+  return uniqueSlug(name, taken(rows));
 }
 async function pageSlug(tx: Tx, bookId: string, title: string, exceptId?: string) {
   const rows = await tx.page.findMany({ where: { bookId, NOT: { id: exceptId } }, select: { slug: true } });
-  return uniqueSlug(title, new Set(rows.map((r) => r.slug)));
+  return uniqueSlug(title, taken(rows));
 }
 
 /** Remembers an old URL (slug within its old scope) so it redirects to the entity's current URL. */

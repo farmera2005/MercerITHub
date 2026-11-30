@@ -3,6 +3,9 @@ import type { EntityType } from "@/generated/prisma/enums";
 import type { Actor } from "@/server/actor";
 import { can, visibleIds } from "@/server/authz";
 import { db } from "@/server/db";
+import type { TreeNode } from "./tree-types";
+
+export type { TreeNode } from "./tree-types";
 
 /** Read side of the docs structure. Everything is filtered by what the actor can view. */
 
@@ -32,16 +35,6 @@ export async function listBooks(actor: Actor) {
   const ids = await visibleIds(actor, "BOOK");
   return db.book.findMany({ where: { id: { in: [...ids] }, deletedAt: null }, orderBy: { name: "asc" } });
 }
-
-export type TreeNode =
-  | {
-      type: "CHAPTER";
-      id: string;
-      slug: string;
-      name: string;
-      pages: Array<{ id: string; slug: string; title: string; status: string; isSensitive: boolean }>;
-    }
-  | { type: "PAGE"; id: string; slug: string; title: string; status: string; isSensitive: boolean };
 
 /** A book's contents in display order (chapters and top-level pages interleaved). */
 export async function getBookTree(actor: Actor, bookId: string): Promise<TreeNode[]> {
