@@ -29,6 +29,8 @@ Answers to clarifying questions and open items from `docs/SPEC.md`. When this fi
 | 14 | Book permissions with several shelves | **Visible through any of its shelves.** | When a book has no override of its own, a principal's permission on it is the OR across the shelves it sits on. A book on no shelf uses the role defaults. A book's own override always wins. Chapters and pages inherit from their book as usual. |
 | 15 | File storage | **A folder on disk: `/srv/ithub/data/files`** (on the LUKS data disk), behind a small storage interface. **Deviation from spec.** | MinIO's open-source edition is no longer maintained, so no MinIO container. The app serves files only after a permission check. Backup is a plain copy. An S3 driver can be added later without changing callers. |
 
+| 16 | Plan items A–I (PLAN.md §1) | **All approved as proposed** (2026-11-30). | A: Node 24 LTS instead of Node 22 (**deviation from spec**). B: PDF via a Gotenberg container. C: nightly `pg_basebackup` + WAL for point-in-time recovery, plus the nightly `pg_dump`. D: embeddings in a separate `vec` Postgres schema. E: PostgreSQL 18. F: one package, with web and worker as two build targets. G: health endpoints and the Admin Jobs page in Phase 1. H: a local OIDC stand-in for dev/tests; one real Entra sign-in by the owner signs off criterion 1. I: GitHub Actions CI on every push. |
+
 ## Still open (ask before the phase that needs them)
 
 - **Phase 2:** the current help desk tool or inbox, and whether its tickets can be exported; the help desk mailbox address; the break-glass alert recipient; business hours, time zone (assumed America/New_York), holidays and harvest dates; confirmation of the SLA targets.

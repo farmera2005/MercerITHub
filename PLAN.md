@@ -1,12 +1,12 @@
 # PLAN: Mercer Landmark IT Hub
 
-**Status:** draft, waiting for approval. Nothing is built until this is approved.
+**Status:** section 1 items A–I approved 2026-11-30 (see `docs/DECISIONS.md` #16). Waiting for overall approval of this plan.
 **Inputs:** [`docs/SPEC.md`](docs/SPEC.md) (requirements) and [`docs/DECISIONS.md`](docs/DECISIONS.md) (answers; these win over the spec).
 **Covers:** the items to approve, the stack, repo layout, runtime layout, key Phase 1 designs, the full Prisma schema (all phases), and the Phase 1 checklist. Later phases get their own checklists when they start.
 
 ---
 
-## 1. Needs your approval
+## 1. Changes from the spec (approved)
 
 Already agreed in `DECISIONS.md`: Better Auth instead of Auth.js, files in a folder on disk instead of MinIO, building on the VM instead of pulling from a registry. These are new in this plan:
 
