@@ -468,19 +468,22 @@ model ExternalRef {
 }
 
 model ImportJob {
-  id          String     @id @default(uuid(7)) @db.Uuid
-  kind        ImportKind
-  status      JobStatus  @default(QUEUED)
-  dryRun      Boolean    @default(false) @map("dry_run")
-  options     Json // source URL, field mapping...; never secrets
-  stats       Json? // counts created/updated/skipped/failed per type
-  warnings    Json? // [{ type, sourceId, message }]
-  error       String?
-  startedById String     @map("started_by_id") @db.Uuid
-  startedAt   DateTime?  @map("started_at") @db.Timestamptz(3)
-  finishedAt  DateTime?  @map("finished_at") @db.Timestamptz(3)
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id             String     @id @default(uuid(7)) @db.Uuid
+  kind           ImportKind
+  status         JobStatus  @default(QUEUED)
+  dryRun         Boolean    @default(false) @map("dry_run")
+  options        Json // source URL, field mapping...; never secrets
+  /// Source credentials (e.g. a BookStack API token), encrypted with APP_ENCRYPTION_KEY and
+  /// wiped when the job ends.
+  credentialsEnc String?    @map("credentials_enc")
+  stats          Json? // counts created/updated/skipped/failed per type
+  warnings       Json? // [{ type, sourceId, message }]
+  error          String?
+  startedById    String     @map("started_by_id") @db.Uuid
+  startedAt      DateTime?  @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?  @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   startedBy User @relation(fields: [startedById], references: [id])
 

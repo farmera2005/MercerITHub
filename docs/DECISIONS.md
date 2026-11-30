@@ -37,6 +37,8 @@ Answers to clarifying questions and open items from `docs/SPEC.md`. When this fi
 | 19 | Signing out | **Signing out of the hub ends only the hub session**, not the user's Microsoft session. Implementation choice. | Better Auth would otherwise redirect to Entra's logout endpoint and sign people out of Outlook, Teams and everything else. Entra-issued tokens are wiped from the database right after each sign-in; only the hub's own session cookie remains. |
 
 | 20 | Restricted items and Admins | **Every permission override keeps a full grant for the Admin role**, added automatically. Implementation choice. | An override can otherwise hide a shelf/book/page from everyone able to fix it. Admins still never get AI access to Sensitive pages; that rule is separate. |
+| 21 | BookStack includes (pre-v23) | **Includes in Markdown pages are restored as include nodes; includes in WYSIWYG pages arrive as copies of the included text.** Found during §7.11; forced by BookStack's API. | BookStack before v23 returns every page (API `html` and exports alike) with `{{@id#anchor}}` tags already expanded, and has no raw-HTML field. Markdown pages keep the tags in their `markdown`, so those can be put back exactly. The import report says this. If includes matter on specific WYSIWYG pages, re-insert them after the import with the include picker. |
+| 22 | BookStack shelves on import | **A BookStack shelf whose name matches an existing shelf (the seed shelves) is merged into it; other shelves are created.** Implementation choice. | Keeps the seed shelves' permissions as the starting point (pre-v23 BookStack has no permissions API). Books join their BookStack shelves; nothing is removed from a shelf. |
 
 ## Still open (ask before the phase that needs them)
 

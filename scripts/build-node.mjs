@@ -7,6 +7,7 @@ await build({
     "worker/index": "src/worker/index.ts",
     "scripts/bootstrap": "scripts/bootstrap.ts",
     "scripts/breakglass": "scripts/breakglass.ts",
+    "scripts/import-bookstack": "scripts/import-bookstack.ts",
   },
   outdir: "dist",
   outExtension: { ".js": ".mjs" },

@@ -4,6 +4,7 @@ import { purgeAuditEvents, purgeRecycleBin, verifyPermissions } from "./jobs/mai
 import { entraUsers } from "./jobs/sync";
 import { purgeDeletedFiles } from "@/features/docs/service/attachments";
 import { purgeExpiredExports } from "@/features/docs/export/jobs";
+import { runBookStackImportJob } from "@/features/integrations/bookstack/jobs";
 import { render } from "./jobs/exports";
 import { rescanPending, scan } from "./jobs/files";
 
@@ -29,6 +30,9 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
   },
   exports: {
     render: (job) => render(job as never),
+  },
+  imports: {
+    bookstack: (job) => runBookStackImportJob((job.data as { importJobId: string }).importJobId),
   },
   files: {
     scan: (job) => scan(job as never),

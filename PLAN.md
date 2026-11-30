@@ -267,7 +267,7 @@ Docker secrets: `db_password`, `auth_secret`, `app_encryption_key` (AES-256-GCM 
    - `<p class="callout info|warning|danger">` becomes a callout.
    - `<details>` stays collapsible.
    - Code blocks keep their language.
-   - `{{@123#bkmrk-x}}` becomes an `include` node.
+   - `{{@123#bkmrk-x}}` becomes an `include` node in Markdown pages. Pre-v23 BookStack expands includes before returning WYSIWYG pages, so those keep a copy of the included text (decision 21).
    - Embedded images are written to storage as attachments.
 3. **Rewrite links** in a second pass, once every page exists: `/books/{slug}/page/{slug}`, `/books/{slug}/chapter/...`, `/link/{id}` and absolute URLs on the old host all point at the new pages and anchors. Links that can't be resolved are listed in the import report.
 4. **Re-run safely:** `external_refs` (system `bookstack`) maps every source id. A re-run updates changed items (a new revision only when the content hash changed) and skips unchanged ones. Items deleted in BookStack are reported, not deleted.
@@ -2584,16 +2584,20 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - Also: the recycle-bin purge (decision 12d) is now scheduled daily, and files of attachments deleted more than 30 days ago (including expired exports and pages purged from the recycle bin) are removed from disk.
 
 ### 7.11 BookStack import
-- [ ] API client with token auth, paging and rate limiting; feature detection for pre-v23 endpoints
-- [ ] HTML/Markdown → ProseMirror converter (callouts, details, code, tables, `bkmrk` anchors, includes, images); unit tests built from real BookStack HTML samples
-- [ ] Hierarchy, tags and attachments; link rewriting pass; `external_refs` so a re-run updates instead of duplicating; dry run; import report
-- [ ] Admin → Imports page (start, progress, report) and the `pnpm import:bookstack` command
-- [ ] Test fixture: a pre-v23 BookStack container seeded with these, plus an end-to-end import test:
+- [x] API client with token auth, paging and rate limiting; feature detection for pre-v23 endpoints
+- [x] HTML/Markdown → ProseMirror converter (callouts, details, code, tables, `bkmrk` anchors, includes, images); unit tests built from real BookStack HTML samples
+  - Samples in `src/features/integrations/bookstack/fixtures` come from the v22.11 fixture. Includes: see decision 21.
+- [x] Hierarchy, tags and attachments; link rewriting pass; `external_refs` so a re-run updates instead of duplicating; dry run; import report
+  - Page shells are created first, so every link and include resolves in one conversion pass. Link attachments become a "Linked files" list on the page. BookStack's order is applied per book. Items deleted in BookStack are reported, never deleted.
+- [x] Admin → Imports page (start, progress, report) and the `pnpm import:bookstack` command
+  - The API token is stored encrypted on the job (`import_jobs.credentials_enc`) only while it runs; the CLI keeps it in memory.
+- [x] Test fixture: a pre-v23 BookStack container seeded with these, plus an end-to-end import test:
   - 2 shelves, 3 books and chapters
   - a Markdown page and a WYSIWYG page
   - images and attachments
   - cross-page links and anchor links
   - an include, tags and callouts
+  - `docker/test/bookstack` (BookStack v22.11.1 + MariaDB; `seed.mjs` creates the API token and content). `import.db.test.ts` checks the tree, every image and every internal link and anchor, and that a re-run creates no duplicates; `bookstack-import.spec.ts` drives Admin → Imports through the worker. CI runs both in the `bookstack-import` job.
 
 ### 7.12 Backups
 - [ ] Postgres WAL archiving settings; the backup container (base, dump, files, prune, status)

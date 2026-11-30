@@ -108,7 +108,11 @@ export const Callout = Node.create({
     return {
       variant: {
         default: "info",
-        parseHTML: (el) => el.getAttribute("data-callout") ?? "info",
+        // Our markup (data-callout), or BookStack's <p class="callout warning"> (success → info).
+        parseHTML: (el) =>
+          el.getAttribute("data-callout") ??
+          ["warning", "danger", "info"].find((v) => el.classList.contains(v)) ??
+          "info",
         renderHTML: (a) => ({ "data-callout": a.variant, class: `callout callout-${a.variant}` }),
       },
     };
@@ -116,15 +120,10 @@ export const Callout = Node.create({
   parseHTML() {
     return [
       { tag: "div[data-callout]" },
-      // BookStack callouts: <p class="callout info">
+      // BookStack callouts: <p class="callout info">. Higher priority than the plain "p" rule.
       {
         tag: "p.callout",
-        getAttrs: (el) => ({
-          variant:
-            ["warning", "danger", "success", "info"]
-              .find((v) => (el as HTMLElement).classList.contains(v))
-              ?.replace("success", "info") ?? "info",
-        }),
+        priority: 60,
         contentElement: (el) => {
           const div = (el as HTMLElement).ownerDocument.createElement("div");
           const p = (el as HTMLElement).ownerDocument.createElement("p");

@@ -26,7 +26,8 @@
     "oidc:dev": "node docker/dev/oidc/server.mjs",
     "breakglass": "tsx --conditions=react-server scripts/breakglass.ts",
     "seed:perf": "tsx --conditions=react-server scripts/seed-perf.ts",
-    "bench:search": "tsx --conditions=react-server scripts/bench-search.ts"
+    "bench:search": "tsx --conditions=react-server scripts/bench-search.ts",
+    "import:bookstack": "tsx --conditions=react-server scripts/import-bookstack.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

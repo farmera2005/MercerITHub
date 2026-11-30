@@ -1,0 +1,39 @@
+# Pre-v23 BookStack for the import tests (PLAN.md §7.11). Not part of the app stack.
+#   docker compose -f docker/test/bookstack/compose.yaml up -d --wait
+#   node docker/test/bookstack/seed.mjs        # API token + fixture content
+# BookStack is then on http://localhost:6875 (admin@admin.com / password).
+name: ithub-bookstack-fixture
+services:
+  db:
+    image: ${DOCKERHUB_PREFIX:-docker.io/}library/mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: fixture-root
+      MARIADB_DATABASE: bookstack
+      MARIADB_USER: bookstack
+      MARIADB_PASSWORD: fixture-pass
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      retries: 40
+    tmpfs: [/var/lib/mysql]
+  bookstack:
+    image: docker.io/linuxserver/bookstack:v22.11.1-ls60
+    environment:
+      APP_URL: http://localhost:6875
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: bookstack
+      DB_PASS: fixture-pass
+      DB_DATABASE: bookstack
+      API_REQUESTS_PER_MIN: "1000"
+    ports: ["6875:80"]
+    volumes:
+      # The image's site config also listens on [::]; this copy doesn't, for hosts without IPv6.
+      - ./nginx-default.conf:/config/nginx/site-confs/default.conf:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost/login > /dev/null"]
+      interval: 3s
+      retries: 60

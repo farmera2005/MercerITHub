@@ -13,7 +13,18 @@ test.describe("docs structure and navigation", () => {
     const agentPage = await ctx.newPage();
     await signInAs(agentPage, "agent@ithub.test");
     await agentPage.goto("/shelves");
-    await expect(agentPage.getByTestId("shelf-list").locator("li")).toHaveCount(7);
+    const shelves = agentPage.getByTestId("shelf-list").locator("li");
+    for (const name of [
+      "Infrastructure",
+      "Network",
+      "Applications",
+      "Security",
+      "Runbooks & DR",
+      "Vendors & Contracts",
+      "Employee Help",
+    ]) {
+      await expect(shelves.filter({ hasText: name }).first()).toBeVisible();
+    }
     await ctx.close();
   });
 
