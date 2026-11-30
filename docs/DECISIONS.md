@@ -31,6 +31,9 @@ Answers to clarifying questions and open items from `docs/SPEC.md`. When this fi
 
 | 16 | Plan items A–I (PLAN.md §1) | **All approved as proposed** (2026-11-30). | A: Node 24 LTS instead of Node 22 (**deviation from spec**). B: PDF via a Gotenberg container. C: nightly `pg_basebackup` + WAL for point-in-time recovery, plus the nightly `pg_dump`. D: embeddings in a separate `vec` Postgres schema. E: PostgreSQL 18. F: one package, with web and worker as two build targets. G: health endpoints and the Admin Jobs page in Phase 1. H: a local OIDC stand-in for dev/tests; one real Entra sign-in by the owner signs off criterion 1. I: GitHub Actions CI on every push. |
 
+| 17 | Next.js Cache Components | **Off** (`cacheComponents` and `partialPrefetching` removed from the scaffold's config). Implementation choice, no change to the spec. | The Next.js 16 docs say nonce-based CSP is incompatible with partial prerendering, and the spec asks for a strict CSP. Every page depends on the signed-in user, so prerendering gains little here. Pages render dynamically; per-request nonce in `src/proxy.ts`. |
+| 18 | shadcn/ui source | Components are written into `src/components/ui` by hand, in the same form the shadcn CLI produces, on Radix primitives from npm. | The build environment's network policy blocks the shadcn registry (ui.shadcn.com). `components.json` is in place, so the CLI works on any machine that can reach the registry. |
+
 ## Still open (ask before the phase that needs them)
 
 - **Phase 2:** the current help desk tool or inbox, and whether its tickets can be exported; the help desk mailbox address; the break-glass alert recipient; business hours, time zone (assumed America/New_York), holidays and harvest dates; confirmation of the SLA targets.

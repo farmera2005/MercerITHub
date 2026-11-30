@@ -1,0 +1,885 @@
+// prisma/schema.prisma — Mercer Landmark IT Hub
+//
+// Conventions
+// - UUID v7 primary keys (time-ordered, index friendly).
+// - Prisma fields are camelCase; tables and columns are snake_case via @@map/@map,
+//   so raw SQL, reporting views and Tableau see clean names.
+// - Every model has created_at / updated_at (timestamptz). Content and tickets soft-delete
+//   with deleted_at; a worker job purges rows 30 days after deletion.
+// - GIN (tsvector) and BRIN indexes are declared here so Prisma keeps them.
+// - Raw SQL in migrations, for what Prisma can't express: extensions (vector, pg_trgm,
+//   unaccent), tsvector triggers, partial unique indexes, CHECK constraints, per-type
+//   ticket number sequences and (Phase 5) read-only reporting views. All of these were
+//   checked: `prisma migrate diff` does not try to drop them.
+// - Embeddings live in a separate Postgres schema `vec` (tables vec.doc_chunk_embeddings and
+//   vec.ticket_embeddings, vector(1024) + HNSW cosine index), created by raw SQL. Prisma has
+//   no HNSW index type and would drop the index on every migration if it lived in `public`;
+//   it ignores the `vec` schema entirely (verified).
+// - This file holds the models in use so far. The full target schema for all phases is in
+//   PLAN.md §6; each phase adds its models (and their back-relations) in its own migration.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────── Enums
+
+enum Role {
+  REQUESTER // implicit for every signed-in user; never needs to be stored
+  AGENT
+  APPROVER
+  KNOWLEDGE_MANAGER
+  ADMIN
+}
+
+enum UserKind {
+  ENTRA
+  BREAK_GLASS
+  SYSTEM // importer, integrations, scheduled jobs
+}
+
+enum EntityType {
+  SHELF
+  BOOK
+  CHAPTER
+  PAGE
+}
+
+enum PrincipalType {
+  ROLE
+  GROUP
+}
+
+enum GroupSource {
+  ENTRA
+  MANUAL
+}
+
+enum PageStatus {
+  DRAFT // never published
+  IN_REVIEW // never published; first version waiting for a Knowledge Manager
+  PUBLISHED // has a live revision (may also have a pending one)
+}
+
+enum RevisionState {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED // is or was the live version
+  REJECTED
+  SUPERSEDED // replaced by a newer submission before review
+}
+
+enum EditorMode {
+  WYSIWYG
+  MARKDOWN
+}
+
+enum TemplateKind {
+  RUNBOOK
+  HOW_TO
+  VENDOR_PROFILE
+  SYSTEM_OVERVIEW
+  KNOWN_ERROR
+  CUSTOM
+}
+
+enum PageLinkKind {
+  LINK
+  INCLUDE
+}
+
+enum BlockKind {
+  HEADING
+  PARAGRAPH
+  LIST_ITEM
+  TABLE
+  CODE
+  CALLOUT
+  QUOTE
+  OTHER
+}
+
+enum AttachmentKind {
+  IMAGE
+  FILE
+  EXPORT // generated PDF/HTML/Markdown exports; expire
+}
+
+enum ScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+  ERROR
+}
+
+enum AuditActorType {
+  USER
+  SYSTEM
+  API_TOKEN
+}
+
+enum ImportKind {
+  BOOKSTACK
+  MARKDOWN_ZIP
+  TICKET_CSV
+  TICKET_JSON
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  name             String
+  email            String    @unique // stored lower-case
+  emailVerified    Boolean   @default(false) @map("email_verified")
+  image            String?
+  username         String?   @unique // break-glass only
+  displayUsername  String?   @map("display_username")
+  twoFactorEnabled Boolean   @default(false) @map("two_factor_enabled")
+  kind             UserKind  @default(ENTRA)
+  entraObjectId    String?   @unique @map("entra_object_id") @db.Uuid
+  roles            Role[]    @default([]) // Entra app roles from the last sign-in or sync
+  isActive         Boolean   @default(true) @map("is_active")
+  jobTitle         String?   @map("job_title")
+  department       String?
+  officeLocation   String?   @map("office_location")
+  phone            String?
+  siteId           String?   @map("site_id") @db.Uuid
+  managerId        String?   @map("manager_id") @db.Uuid
+  lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz(3)
+  lastSyncedAt     DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  site          Site?  @relation(fields: [siteId], references: [id])
+  manager       User?  @relation("UserManager", fields: [managerId], references: [id])
+  directReports User[] @relation("UserManager")
+
+  sessions          Session[]
+  accounts          Account[]
+  twoFactors        TwoFactor[]
+  groupMembers      GroupMember[]
+  ledGroups         Group[]        @relation("GroupLead")
+  ownedPages        Page[]         @relation("PageOwner")
+  revisionsAuthored PageRevision[] @relation("RevisionAuthor")
+  revisionsReviewed PageRevision[] @relation("RevisionReviewer")
+  pageDrafts        PageDraft[]
+  favorites         Favorite[]
+  pageViews         PageView[]
+  pageFeedback      PageFeedback[]
+  attachments       Attachment[]
+  auditEvents       AuditEvent[]
+  apiTokens         ApiToken[]     @relation("ApiTokenCreator")
+  serviceTokens     ApiToken[]     @relation("ApiTokenServiceUser")
+  importJobs        ImportJob[]
+
+  @@index([managerId])
+  @@index([siteId])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  token     String   @unique
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  userId                String    @map("user_id") @db.Uuid
+  providerId            String    @map("provider_id") // "entra" | "credential"
+  accountId             String    @map("account_id") // Entra oid, or user id for credential
+  accessToken           String?   @map("access_token") // encrypted by Better Auth
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String? // argon2id hash; break-glass only
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model TwoFactor {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  secret      String // encrypted
+  backupCodes String   @map("backup_codes") // encrypted
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("two_factors")
+}
+
+// Entra security groups registered in Admin (for permission overrides) and IT
+// assignment groups (for tickets). One row can be both.
+model Group {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  name              String
+  description       String?
+  source            GroupSource @default(MANUAL)
+  entraObjectId     String?     @unique @map("entra_object_id") @db.Uuid
+  isAssignmentGroup Boolean     @default(false) @map("is_assignment_group")
+  email             String? // team mailbox for notifications
+  teamLeadId        String?     @map("team_lead_id") @db.Uuid
+  isActive          Boolean     @default(true) @map("is_active")
+  lastSyncedAt      DateTime?   @map("last_synced_at") @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  teamLead            User?                @relation("GroupLead", fields: [teamLeadId], references: [id])
+  members             GroupMember[]
+  permissionOverrides PermissionOverride[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  groupId   String      @map("group_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  source    GroupSource @default(MANUAL)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId])
+  @@map("group_members")
+}
+
+// Global docs permissions per role (Admin-editable). Overrides refine these per entity.
+model RoleDocPermission {
+  role      Role     @id
+  canView   Boolean  @default(false) @map("can_view")
+  canCreate Boolean  @default(false) @map("can_create")
+  canUpdate Boolean  @default(false) @map("can_update")
+  canDelete Boolean  @default(false) @map("can_delete")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("role_doc_permissions")
+}
+
+// A grant on one shelf/book/chapter/page for a role or an Entra group.
+// When an entity has any overrides, only its listed grants apply there (no role defaults).
+// Exactly one of shelfId/bookId/chapterId/pageId is set (CHECK constraint in SQL).
+model PermissionOverride {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  entityType    EntityType    @map("entity_type")
+  shelfId       String?       @map("shelf_id") @db.Uuid
+  bookId        String?       @map("book_id") @db.Uuid
+  chapterId     String?       @map("chapter_id") @db.Uuid
+  pageId        String?       @map("page_id") @db.Uuid
+  principalType PrincipalType @map("principal_type")
+  role          Role?
+  groupId       String?       @map("group_id") @db.Uuid
+  canView       Boolean       @default(false) @map("can_view")
+  canCreate     Boolean       @default(false) @map("can_create")
+  canUpdate     Boolean       @default(false) @map("can_update")
+  canDelete     Boolean       @default(false) @map("can_delete")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  shelf   Shelf?   @relation(fields: [shelfId], references: [id], onDelete: Cascade)
+  book    Book?    @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapter Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  page    Page?    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  group   Group?   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([shelfId])
+  @@index([bookId])
+  @@index([chapterId])
+  @@index([pageId])
+  @@map("permission_overrides")
+}
+
+// Denormalised result of defaults + overrides + inheritance, per entity per principal.
+// principalKey is "role:AGENT" or "group:<uuid>". Rebuilt in the same transaction as any
+// change that affects it; search and AI join this table, so the UI, search and AI share
+// one filter. Polymorphic on purpose (no FKs).
+model ResolvedPermission {
+  entityType   EntityType @map("entity_type")
+  entityId     String     @map("entity_id") @db.Uuid
+  principalKey String     @map("principal_key")
+  canView      Boolean    @map("can_view")
+  canCreate    Boolean    @map("can_create")
+  canUpdate    Boolean    @map("can_update")
+  canDelete    Boolean    @map("can_delete")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([entityType, entityId, principalKey])
+  @@index([principalKey, entityType])
+  @@map("resolved_permissions")
+}
+
+model ApiToken {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  name          String
+  tokenPrefix   String    @unique @map("token_prefix") // first chars, shown in UI and used for lookup
+  tokenHash     String    @map("token_hash") // SHA-256 of the full random token
+  scopes        String[] // e.g. "tickets:write", "integrations:solarwinds"
+  createdById   String    @map("created_by_id") @db.Uuid
+  serviceUserId String    @map("service_user_id") @db.Uuid // SYSTEM user the token acts as
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(3)
+  lastUsedIp    String?   @map("last_used_ip")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy   User         @relation("ApiTokenCreator", fields: [createdById], references: [id])
+  serviceUser User         @relation("ApiTokenServiceUser", fields: [serviceUserId], references: [id])
+  auditEvents AuditEvent[]
+
+  @@map("api_tokens")
+}
+
+// ─────────────────────────────────────────────── Platform [P1]
+
+model AuditEvent {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  occurredAt DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actorType  AuditActorType @map("actor_type")
+  actorId    String?        @map("actor_id") @db.Uuid
+  apiTokenId String?        @map("api_token_id") @db.Uuid
+  action     String // "page.update", "permission.override.create", "auth.breakglass.login"...
+  entityType String         @map("entity_type")
+  entityId   String?        @map("entity_id")
+  summary    String?
+  before     Json?
+  after      Json?
+  ipAddress  String?        @map("ip_address")
+  userAgent  String?        @map("user_agent")
+  requestId  String?        @map("request_id")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  actor    User?     @relation(fields: [actorId], references: [id])
+  apiToken ApiToken? @relation(fields: [apiTokenId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([actorId, occurredAt])
+  @@index([action, occurredAt])
+  @@index([occurredAt], map: "audit_events_occurred_brin", type: Brin) // purge job deletes > 1 year
+  @@map("audit_events")
+}
+
+// Admin-editable settings (branding, upload limits, AI models, budget, alert recipients...).
+// Values validated by a zod schema per key. No secrets here.
+model Setting {
+  key         String   @id
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("settings")
+}
+
+// Machine-written state: mail delta link, last backup result, last Entra sync...
+model SystemState {
+  key       String   @id
+  value     Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("system_state")
+}
+
+// Maps IDs in other systems (BookStack, CSV/JSON imports, ADP job IDs) to ours,
+// so imports and integrations update instead of duplicating.
+model ExternalRef {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  system       String // "bookstack", "adp", "csv:<import id>"...
+  externalType String   @map("external_type") // "page", "book", "image", "job"...
+  externalId   String   @map("external_id")
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id") @db.Uuid
+  contentHash  String?  @map("content_hash") // skip unchanged items on re-run
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([system, externalType, externalId])
+  @@index([entityType, entityId])
+  @@map("external_refs")
+}
+
+model ImportJob {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  kind        ImportKind
+  status      JobStatus  @default(QUEUED)
+  dryRun      Boolean    @default(false) @map("dry_run")
+  options     Json // source URL, field mapping...; never secrets
+  stats       Json? // counts created/updated/skipped/failed per type
+  warnings    Json? // [{ type, sourceId, message }]
+  error       String?
+  startedById String     @map("started_by_id") @db.Uuid
+  startedAt   DateTime?  @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime?  @map("finished_at") @db.Timestamptz(3)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  startedBy User @relation(fields: [startedById], references: [id])
+
+  @@map("import_jobs")
+}
+
+// ─────────────────────────────────────────────── Reference data [P1]
+
+model Division {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String   @unique // Grain, Agronomy, Feed, Energy, Corporate
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sites Site[]
+
+  @@map("divisions")
+}
+
+// Managed in Admin Settings. officeLocationAliases are the Entra officeLocation strings
+// that map a user to this site.
+model Site {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  name                  String   @unique
+  code                  String?  @unique
+  divisionId            String?  @map("division_id") @db.Uuid
+  address               String?
+  officeLocationAliases String[] @map("office_location_aliases")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  division Division? @relation(fields: [divisionId], references: [id])
+  users    User[]
+
+  @@map("sites")
+}
+
+// ─────────────────────────────────────────────── Documentation [P1]
+
+model Shelf {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  slug        String    @unique
+  name        String
+  description String?
+  coverFileId String?   @map("cover_file_id") @db.Uuid
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdById String?   @map("created_by_id") @db.Uuid
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedById String?   @map("deleted_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  books               ShelfBook[]
+  permissionOverrides PermissionOverride[]
+  taggings            Tagging[]
+  favorites           Favorite[]
+
+  @@map("shelves")
+}
+
+model Book {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  slug              String    @unique
+  name              String
+  description       String?
+  coverFileId       String?   @map("cover_file_id") @db.Uuid
+  defaultTemplateId String?   @map("default_template_id") @db.Uuid
+  createdById       String?   @map("created_by_id") @db.Uuid
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedById       String?   @map("deleted_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  defaultTemplate     PageTemplate?        @relation(fields: [defaultTemplateId], references: [id])
+  shelves             ShelfBook[]
+  chapters            Chapter[]
+  pages               Page[]
+  permissionOverrides PermissionOverride[]
+  taggings            Tagging[]
+  favorites           Favorite[]
+
+  @@map("books")
+}
+
+model ShelfBook {
+  shelfId   String   @map("shelf_id") @db.Uuid
+  bookId    String   @map("book_id") @db.Uuid
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  shelf Shelf @relation(fields: [shelfId], references: [id], onDelete: Cascade)
+  book  Book  @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@id([shelfId, bookId])
+  @@index([bookId])
+  @@map("shelf_books")
+}
+
+model Chapter {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  bookId      String    @map("book_id") @db.Uuid
+  slug        String
+  name        String
+  description String?
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdById String?   @map("created_by_id") @db.Uuid
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedById String?   @map("deleted_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  book                Book                 @relation(fields: [bookId], references: [id])
+  pages               Page[]
+  permissionOverrides PermissionOverride[]
+  taggings            Tagging[]
+  favorites           Favorite[]
+
+  @@unique([bookId, slug])
+  @@map("chapters")
+}
+
+model Page {
+  id                  String                   @id @default(uuid(7)) @db.Uuid
+  bookId              String                   @map("book_id") @db.Uuid
+  chapterId           String?                  @map("chapter_id") @db.Uuid
+  slug                String
+  title               String // live title (or draft title if never published)
+  status              PageStatus               @default(DRAFT)
+  isSensitive         Boolean                  @default(false) @map("is_sensitive") // never chunked, embedded or sent to AI
+  sortOrder           Int                      @default(0) @map("sort_order")
+  publishedRevisionId String?                  @unique @map("published_revision_id") @db.Uuid // live version
+  pendingRevisionId   String?                  @unique @map("pending_revision_id") @db.Uuid // draft or open review
+  currentVersion      Int                      @default(0) @map("current_version") // highest revision version
+  ownerId             String?                  @map("owner_id") @db.Uuid
+  reviewDueAt         DateTime?                @map("review_due_at") @db.Date
+  lastReviewedAt      DateTime?                @map("last_reviewed_at") @db.Timestamptz(3)
+  publishedAt         DateTime?                @map("published_at") @db.Timestamptz(3)
+  createdById         String?                  @map("created_by_id") @db.Uuid
+  updatedById         String?                  @map("updated_by_id") @db.Uuid
+  deletedAt           DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  deletedById         String?                  @map("deleted_by_id") @db.Uuid
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // title_tsv tsvector (weight A) — trigger-maintained, GIN-indexed (raw SQL)
+  titleTsv            Unsupported("tsvector")? @map("title_tsv")
+
+  book                Book                 @relation(fields: [bookId], references: [id])
+  chapter             Chapter?             @relation(fields: [chapterId], references: [id])
+  owner               User?                @relation("PageOwner", fields: [ownerId], references: [id])
+  publishedRevision   PageRevision?        @relation("PagePublishedRevision", fields: [publishedRevisionId], references: [id])
+  pendingRevision     PageRevision?        @relation("PagePendingRevision", fields: [pendingRevisionId], references: [id])
+  revisions           PageRevision[]       @relation("PageRevisions")
+  drafts              PageDraft[]
+  blocks              PageBlock[]
+  linksOut            PageLink[]           @relation("PageLinkSource")
+  linksIn             PageLink[]           @relation("PageLinkTarget")
+  attachments         Attachment[]
+  permissionOverrides PermissionOverride[]
+  taggings            Tagging[]
+  favorites           Favorite[]
+  views               PageView[]
+  feedback            PageFeedback[]
+
+  @@unique([bookId, slug])
+  @@index([chapterId])
+  @@index([ownerId, reviewDueAt])
+  @@index([updatedAt])
+  @@index([titleTsv], map: "pages_title_tsv_idx", type: Gin)
+  @@map("pages")
+}
+
+// Immutable content snapshot. Every save is a revision; restore copies an old one forward.
+model PageRevision {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  pageId         String        @map("page_id") @db.Uuid
+  version        Int
+  state          RevisionState
+  title          String
+  contentJson    Json          @map("content_json") // ProseMirror doc; every block has a stable id attr
+  html           String // sanitized render
+  text           String // plain text
+  contentHash    String        @map("content_hash")
+  editorMode     EditorMode    @default(WYSIWYG) @map("editor_mode")
+  summary        String?
+  authorId       String        @map("author_id") @db.Uuid
+  baseRevisionId String?       @map("base_revision_id") @db.Uuid // what the author started from
+  restoredFromId String?       @map("restored_from_id") @db.Uuid
+  submittedAt    DateTime?     @map("submitted_at") @db.Timestamptz(3)
+  reviewedById   String?       @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?     @map("reviewed_at") @db.Timestamptz(3)
+  reviewComment  String?       @map("review_comment")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  page         Page           @relation("PageRevisions", fields: [pageId], references: [id])
+  author       User           @relation("RevisionAuthor", fields: [authorId], references: [id])
+  reviewedBy   User?          @relation("RevisionReviewer", fields: [reviewedById], references: [id])
+  baseRevision PageRevision?  @relation("RevisionBase", fields: [baseRevisionId], references: [id])
+  derived      PageRevision[] @relation("RevisionBase")
+  restoredFrom PageRevision?  @relation("RevisionRestore", fields: [restoredFromId], references: [id])
+  restoredTo   PageRevision[] @relation("RevisionRestore")
+  publishedFor Page?          @relation("PagePublishedRevision")
+  pendingFor   Page?          @relation("PagePendingRevision")
+  blocks       PageBlock[]
+  feedback     PageFeedback[]
+
+  @@unique([pageId, version])
+  @@index([state])
+  @@map("page_revisions")
+}
+
+// Autosave buffer (every 10 s while editing). Not a revision.
+model PageDraft {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  pageId         String     @map("page_id") @db.Uuid
+  userId         String     @map("user_id") @db.Uuid
+  title          String
+  contentJson    Json       @map("content_json")
+  editorMode     EditorMode @default(WYSIWYG) @map("editor_mode")
+  baseRevisionId String?    @map("base_revision_id") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pageId, userId])
+  @@map("page_drafts")
+}
+
+// Keyword-search index: one row per block (heading, paragraph, list item...) of the
+// live revision. Rebuilt in the publish transaction. Sensitive pages ARE indexed here
+// (keyword search for permitted users) but never in DocChunk.
+model PageBlock {
+  id          String                   @id @default(uuid(7)) @db.Uuid
+  pageId      String                   @map("page_id") @db.Uuid
+  revisionId  String                   @map("revision_id") @db.Uuid
+  anchor      String // stable block id, used as #fragment
+  kind        BlockKind
+  position    Int
+  headingPath String                   @map("heading_path") // "Install > Prerequisites"
+  text        String
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // tsv: setweight(heading_path,'B') || setweight(text,'C') — trigger-maintained, GIN-indexed
+  tsv         Unsupported("tsvector")?
+
+  page     Page         @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  revision PageRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@unique([pageId, anchor])
+  @@index([tsv], map: "page_blocks_tsv_idx", type: Gin)
+  @@map("page_blocks")
+}
+
+// Links and includes between pages (backlinks, broken-link report, include re-render).
+model PageLink {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  sourcePageId String       @map("source_page_id") @db.Uuid
+  targetPageId String       @map("target_page_id") @db.Uuid
+  targetAnchor String?      @map("target_anchor")
+  kind         PageLinkKind
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  source Page @relation("PageLinkSource", fields: [sourcePageId], references: [id], onDelete: Cascade)
+  target Page @relation("PageLinkTarget", fields: [targetPageId], references: [id], onDelete: Cascade)
+
+  @@unique([sourcePageId, targetPageId, targetAnchor, kind])
+  @@index([targetPageId])
+  @@map("page_links")
+}
+
+model PageTemplate {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  name        String
+  description String?
+  kind        TemplateKind
+  contentJson Json         @map("content_json")
+  isBuiltIn   Boolean      @default(false) @map("is_built_in")
+  isActive    Boolean      @default(true) @map("is_active")
+  sortOrder   Int          @default(0) @map("sort_order")
+  createdById String?      @map("created_by_id") @db.Uuid
+  updatedById String?      @map("updated_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  defaultForBooks Book[]
+
+  @@map("page_templates")
+}
+
+// Name/value tags (e.g. system: CompuWeigh, site: Celina). value may be empty.
+model Tag {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  value     String   @default("")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  taggings Tagging[]
+
+  @@unique([name, value])
+  @@map("tags")
+}
+
+// Exactly one target FK is set (CHECK constraint in SQL).
+model Tagging {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tagId     String   @map("tag_id") @db.Uuid
+  shelfId   String?  @map("shelf_id") @db.Uuid
+  bookId    String?  @map("book_id") @db.Uuid
+  chapterId String?  @map("chapter_id") @db.Uuid
+  pageId    String?  @map("page_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tag     Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  shelf   Shelf?   @relation(fields: [shelfId], references: [id], onDelete: Cascade)
+  book    Book?    @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapter Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  page    Page?    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([tagId])
+  @@index([pageId])
+  @@index([bookId])
+  @@map("taggings")
+}
+
+// Files on disk under FILES_ROOT; storageKey is the relative path. Served only through
+// a permission-checked route. Infected or unscanned files are never served.
+model Attachment {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  kind         AttachmentKind
+  storageKey   String         @unique @map("storage_key")
+  filename     String
+  contentType  String         @map("content_type")
+  sizeBytes    BigInt         @map("size_bytes")
+  sha256       String
+  scanStatus   ScanStatus     @default(PENDING) @map("scan_status")
+  scanResult   String?        @map("scan_result")
+  scannedAt    DateTime?      @map("scanned_at") @db.Timestamptz(3)
+  uploadedById String?        @map("uploaded_by_id") @db.Uuid
+  pageId       String?        @map("page_id") @db.Uuid
+  expiresAt    DateTime?      @map("expires_at") @db.Timestamptz(3) // exports
+  deletedAt    DateTime?      @map("deleted_at") @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  uploadedBy User? @relation(fields: [uploadedById], references: [id])
+  page       Page? @relation(fields: [pageId], references: [id])
+
+  @@index([pageId])
+  @@index([sha256])
+  @@map("attachments")
+}
+
+// Exactly one target FK is set (CHECK constraint in SQL).
+model Favorite {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  shelfId   String?  @map("shelf_id") @db.Uuid
+  bookId    String?  @map("book_id") @db.Uuid
+  chapterId String?  @map("chapter_id") @db.Uuid
+  pageId    String?  @map("page_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shelf   Shelf?   @relation(fields: [shelfId], references: [id], onDelete: Cascade)
+  book    Book?    @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapter Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  page    Page?    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("favorites")
+}
+
+// Recently viewed (one row per user+page, upserted).
+model PageView {
+  userId       String   @map("user_id") @db.Uuid
+  pageId       String   @map("page_id") @db.Uuid
+  viewCount    Int      @default(1) @map("view_count")
+  lastViewedAt DateTime @default(now()) @map("last_viewed_at") @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@id([userId, pageId])
+  @@index([userId, lastViewedAt])
+  @@map("page_views")
+}
+
+model PageFeedback {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  pageId     String   @map("page_id") @db.Uuid
+  revisionId String?  @map("revision_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  helpful    Boolean
+  comment    String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  page     Page          @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  revision PageRevision? @relation(fields: [revisionId], references: [id])
+  user     User          @relation(fields: [userId], references: [id])
+
+  @@unique([pageId, userId]) // one vote per user per page; changing it updates the row
+  @@map("page_feedback")
+}

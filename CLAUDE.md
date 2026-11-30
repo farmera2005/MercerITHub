@@ -34,11 +34,25 @@ Mercer Landmark IT Hub: a self-hosted IT documentation wiki (BookStack-style) pl
   - Declare GIN and BRIN indexes in Prisma; put hand-written SQL (triggers, CHECK constraints, partial indexes, views) in `prisma/sql/` and append it to the migration.
   - Embeddings live in the `vec` Postgres schema, outside Prisma.
   - `pnpm db:check-drift` must report no changes.
-- **API:** route handlers under `src/app/api/v1` use `apiRoute()`, which handles auth, CSRF, zod and problem+json errors. Every v1 route is registered in the OpenAPI document.
+- **API:** declare each endpoint with `defineEndpoint()` in `src/features/<feature>/endpoints.ts`, and implement the route under `src/app/api/v1` with `handle(endpoint, fn)`. `handle()` covers auth, the CSRF origin check, zod validation and problem+json errors. Add every endpoint list to `src/server/openapi.ts`, which serves `/api/v1/openapi.json`.
 - **Files** go through the `Storage` interface. They're served only by the permission-checked `/api/files/[id]` route, and only after ClamAV marks them `CLEAN`.
 - **Logging:** use the pino logger (`src/server/logger.ts`), never `console.*` in app code. Never log secrets, tokens or page/ticket bodies.
 - **AI calls** (Phase 3+) go through the provider wrapper in `src/features/ai`. Models are Admin settings, never hard-coded. Ticket and email text is untrusted data in prompts.
 
+## Next.js 16
+
+This is Next.js 16.4. Its APIs differ from older versions: `proxy.ts` replaces middleware, request APIs (`params`, `cookies()`, `headers()`) are async, and route handlers get `params` as a Promise. Read the bundled docs in `node_modules/next/dist/docs/` before using an unfamiliar API (see `AGENTS.md`). Cache Components are **off** on purpose (decision #17), because the nonce-based CSP needs dynamic rendering.
+
 ## Commands
 
-Filled in as the scaffold lands. See `package.json` scripts and `README.md`.
+| Command | Use |
+|---------|-----|
+| `pnpm dev` | Dev server (needs Postgres and Redis; see README) |
+| `pnpm lint` / `pnpm format` / `pnpm typecheck` | Static checks (CI runs all three) |
+| `pnpm test` | All Vitest tests (`--project unit` or `--project db` to narrow) |
+| `pnpm db:migrate` | Create and apply a migration in dev (append any `prisma/sql/*.sql` to it) |
+| `pnpm db:deploy` | Apply migrations (CI, containers) |
+| `pnpm db:check-drift` | Must print "No schema drift." |
+| `pnpm build` | Production build |
+
+Database tests are named `*.db.test.ts`. They run one file at a time against `<db>_test`, which is recreated on every run. Call `resetDb()` from `tests/db.ts` in `beforeEach`.
