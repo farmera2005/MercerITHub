@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { createPageAction } from "@/features/docs/actions";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { EntityForm } from "@/features/docs/components/entity-form";
+import { listTemplates } from "@/features/docs/service/templates";
 import { getBook } from "@/features/docs/service/tree";
 import { bookUrl } from "@/features/docs/urls";
 import { can } from "@/server/authz";
@@ -22,9 +23,10 @@ export default async function NewPagePage({ params, searchParams }: PageProps<"/
       chapters.push({ id: n.id, name: n.name });
   }
   if (!(await can(actor, "create", { type: "BOOK", id: bookId })) && chapters.length === 0) notFound();
-  async function submit(v: { name: string; parentId?: string }) {
+  const templates = (await listTemplates()).map((t) => ({ id: t.id, name: t.name }));
+  async function submit(v: { name: string; parentId?: string; templateId?: string }) {
     "use server";
-    return createPageAction({ bookId, chapterId: v.parentId ?? null, title: v.name });
+    return createPageAction({ bookId, chapterId: v.parentId ?? null, title: v.name, templateId: v.templateId });
   }
   return (
     <main className="grid max-w-3xl gap-4 py-6">
@@ -35,6 +37,7 @@ export default async function NewPagePage({ params, searchParams }: PageProps<"/
         nameLabel="Title"
         parents={{ label: "Chapter", emptyLabel: "No chapter (top of the book)", options: chapters }}
         initial={{ parentId: typeof chapter === "string" ? chapter : undefined }}
+        templates={{ options: templates, defaultId: data.book.defaultTemplateId }}
         submitLabel="Create page"
       />
     </main>

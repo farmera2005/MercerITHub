@@ -9,6 +9,7 @@ import { recomputeResolvedPermissions } from "@/server/authz/resolved-permission
 import type { Tx } from "@/server/db";
 import { BadRequestError, NotFoundError } from "@/server/errors";
 import { mutate } from "@/server/mutate";
+import { templateContent } from "./templates";
 import type {
   CreateBookInput,
   CreateChapterInput,
@@ -187,9 +188,16 @@ export async function updateBook(actor: Actor, input: In<typeof UpdateBookInput>
     await assertCanOn(actor, "update", { type: "BOOK", id: input.id }, tx);
     const before = await tx.book.findFirst({ where: { id: input.id, deletedAt: null }, include: { shelves: true } });
     if (!before) throw new NotFoundError();
-    const data: { name?: string; description?: string | null; slug?: string; updatedById: string } = {
+    const data: {
+      name?: string;
+      description?: string | null;
+      slug?: string;
+      defaultTemplateId?: string | null;
+      updatedById: string;
+    } = {
       updatedById: actor.userId,
     };
+    if (input.defaultTemplateId !== undefined) data.defaultTemplateId = input.defaultTemplateId;
     if (input.name !== undefined && input.name !== before.name) {
       data.name = input.name;
       data.slug = await bookSlug(tx, input.name, before.id);
@@ -343,8 +351,24 @@ export async function createPage(actor: Actor, input: In<typeof CreatePageInput>
         updatedById: actor.userId,
       },
     });
+    const templateId =
+      input.templateId ??
+      (await tx.book.findUnique({ where: { id: input.bookId }, select: { defaultTemplateId: true } }))
+        ?.defaultTemplateId;
+    if (templateId) {
+      const { content } = await templateContent(templateId);
+      await tx.pageDraft.create({
+        data: { pageId: page.id, userId: actor.userId, title: page.title, contentJson: content as object },
+      });
+    }
     await recomputeResolvedPermissions(tx);
-    await audit(tx, { action: "page.create", entityType: "page", entityId: page.id, summary: page.title, after: page });
+    await audit(tx, {
+      action: "page.create",
+      entityType: "page",
+      entityId: page.id,
+      summary: page.title,
+      after: { ...page, templateId },
+    });
     return page;
   });
 }

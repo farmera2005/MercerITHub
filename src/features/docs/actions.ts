@@ -102,7 +102,7 @@ export const createPageAction = serverAction(CreatePageInput, async (actor, inpu
   const p = await createPage(actor, input);
   const book = await db.book.findUniqueOrThrow({ where: { id: p.bookId }, select: { slug: true } });
   refresh();
-  return { url: pageUrl(book.slug, p.slug) }; // §7.6 switches this to the editor
+  return { url: `${pageUrl(book.slug, p.slug)}/edit` };
 });
 
 export const renamePageAction = serverAction(RenamePageInput, async (actor, input) => {

@@ -2522,27 +2522,27 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] Home page: recently updated, recently viewed, favorites
 - [ ] Home page: my drafts and reviews, review queue count (**with §7.7**)
 - [x] Book page with the left sidebar tree; page view with breadcrumbs and the right sidebar TOC built from headings
-- [ ] Copy-link icon on hovered headings and paragraphs that scrolls to and highlights the target (**with the renderer in §7.6**, which gives every block its anchor)
+- [x] Copy-link icon on hovered headings and paragraphs that scrolls to and highlights the target (done with the renderer in §7.6)
 - [x] Drag-and-drop sorting within a book (keyboard and arrow buttons too); pages move between chapters by indenting. Books on a shelf are chosen and ordered on the shelf's Edit screen. Moving pages and chapters **across books** uses Move (page) and Edit → Move (chapter) instead of a multi-book drag view; permissions are recomputed and old URLs redirect.
 - [x] Favorites (shelf, book, chapter, page) and recently viewed
 - [x] Recycle bin: soft delete with cascade to children, Admin restore, purge after 30 days
 
 ### 7.6 Editor
-- [ ] Tiptap WYSIWYG covering:
+- [x] Tiptap WYSIWYG covering:
   - headings, lists and tables
   - code blocks with highlighting
   - callouts (info, warning, danger) and checklists
   - collapsible sections and Mermaid
   - links, including an internal page and anchor picker
-  - images (paste or drag to upload) and attachments (drag and drop)
+  - images (paste or drag to upload) and attachments (drag and drop): **with file storage in §7.8**
   - includes
-- [ ] Markdown mode with live preview; round-trip tests for every node type
-- [ ] Stable block ids on every heading and paragraph-level block; kept on edit, paste and import
-- [ ] Server-side render: JSON → sanitized HTML, plain text and the block list (shared by revisions, search and export)
-- [ ] Autosave to `page_drafts` every 10 seconds, with a "you have unsaved changes from …" restore prompt
-- [ ] Concurrent editing warning (Redis heartbeat)
-- [ ] Page templates: the five built-ins seeded; Knowledge Manager template management; "New page from template"; a default template per book
-- [ ] Page includes: an insert dialog (page + section picker), rendering with permission placeholders, a depth limit of 3, cycle detection, and re-rendering the including pages when the source page publishes
+- [x] Markdown mode with live preview; round-trip tests for every node type. Callouts and includes use `:::callout {variant="…"}` / `:::include {pageId="…" anchor="…"}`, Mermaid is a ```` ```mermaid ```` code block, and anchors are kept by matching blocks to the previous version instead of `{#id}` markers
+- [x] Stable block ids on every heading and paragraph-level block; kept on edit, paste and import
+- [x] Server-side render: JSON → sanitized HTML, plain text and the block list (shared by revisions, search and export)
+- [x] Autosave to `page_drafts` every 10 seconds, with a "you have unsaved changes from …" restore prompt
+- [x] Concurrent editing warning (Redis heartbeat)
+- [x] Page templates: the five built-ins seeded; Knowledge Manager template management; "New page from template"; a default template per book
+- [x] Page includes: an insert dialog (page + section picker), rendering with permission placeholders, a depth limit of 3, cycle detection, and re-rendering the including pages when the source page publishes
 
 ### 7.7 Revisions and review
 - [ ] Save, Submit and Publish behave per the table in section 5.3; one open review per page; supersede rules

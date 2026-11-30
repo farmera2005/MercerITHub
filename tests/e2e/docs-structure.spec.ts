@@ -35,12 +35,14 @@ test.describe("docs structure and navigation", () => {
     await page.getByRole("link", { name: "New page" }).click();
     await page.getByLabel("Title").fill("WAN failover");
     await page.getByRole("button", { name: "Create page" }).click();
+    await expect(page).toHaveURL(/\/books\/branch-firewalls\/page\/wan-failover\/edit$/); // new pages open in the editor
+    await page.goto("/books/branch-firewalls/page/wan-failover");
     await expect(page.getByTestId("page-title")).toHaveText("WAN failover");
 
     await page.goto("/books/branch-firewalls/page/new");
     await page.getByLabel("Title").fill("Overview");
     await page.getByRole("button", { name: "Create page" }).click();
-    await expect(page.getByTestId("page-title")).toHaveText("Overview");
+    await expect(page).toHaveURL(/\/page\/overview\/edit$/);
 
     // Sort: move "Overview" to the top using the keyboard-accessible buttons
     await page.goto("/books/branch-firewalls/sort");

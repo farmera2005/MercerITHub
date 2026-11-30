@@ -29,6 +29,11 @@ export function AppHeader({ actor, appName }: { actor: Actor; appName: string })
           <Link href="/shelves" className="hover:bg-accent rounded-md px-3 py-1.5">
             Docs
           </Link>
+          {can(actor, "docs.manageTemplates") && (
+            <Link href="/templates" className="hover:bg-accent rounded-md px-3 py-1.5">
+              Templates
+            </Link>
+          )}
           {can(actor, "admin.access") && (
             <Link href="/admin" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
               <Settings className="size-4" aria-hidden />

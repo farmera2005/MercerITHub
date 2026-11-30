@@ -41,6 +41,7 @@ export default defineConfig({
     },
     {
       command: "pnpm start",
+      stdout: "pipe",
       url: `${baseURL}/api/health`,
       reuseExistingServer: false,
       timeout: 120_000,

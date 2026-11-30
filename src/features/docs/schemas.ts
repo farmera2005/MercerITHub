@@ -19,6 +19,7 @@ export const UpdateBookInput = z.object({
   name: name.optional(),
   description,
   shelfIds: z.array(id).max(20).optional(),
+  defaultTemplateId: id.nullish(),
 });
 
 export const CreateChapterInput = z.object({ bookId: id, name, description });

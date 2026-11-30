@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { updateBookAction } from "@/features/docs/actions";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { EntityForm } from "@/features/docs/components/entity-form";
+import { listTemplates } from "@/features/docs/service/templates";
 import { getBook, listShelves } from "@/features/docs/service/tree";
 import { bookUrl } from "@/features/docs/urls";
 import { can } from "@/server/authz";
@@ -18,13 +19,15 @@ export default async function EditBookPage({ params }: PageProps<"/books/[book]/
   const manageShelves = can(actor, "docs.manageShelves");
   const shelves = manageShelves ? (await listShelves(actor)).map((s) => ({ id: s.id, name: s.name })) : undefined;
   const current = book.shelves.map((s) => s.shelfId);
-  async function submit(v: { name: string; description?: string; shelfIds?: string[] }) {
+  const templates = (await listTemplates()).map((t) => ({ id: t.id, name: t.name }));
+  async function submit(v: { name: string; description?: string; shelfIds?: string[]; templateId?: string }) {
     "use server";
     return updateBookAction({
       id: book.id,
       name: v.name,
       description: v.description,
       shelfIds: manageShelves ? (v.shelfIds ?? []) : undefined,
+      defaultTemplateId: v.templateId ?? null,
     });
   }
   return (
@@ -36,6 +39,12 @@ export default async function EditBookPage({ params }: PageProps<"/books/[book]/
         withDescription
         shelves={shelves}
         initial={{ ...book, shelfIds: current }}
+        templates={{
+          options: templates,
+          defaultId: book.defaultTemplateId,
+          label: "Default template for new pages",
+          emptyLabel: "None (blank page)",
+        }}
         submitLabel="Save"
       />
     </main>

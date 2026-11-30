@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { DeleteButton } from "@/features/docs/components/delete-button";
 import { DocContent } from "@/features/docs/components/doc-content";
+import { resolveIncludes } from "@/features/docs/content/includes";
 import { FavoriteButton } from "@/features/docs/components/favorite-button";
 import { PageToc, tocFromHtml } from "@/features/docs/components/page-toc";
 import { isFavorite, recordPageView } from "@/features/docs/service/personal";
@@ -38,7 +39,7 @@ export default async function PageView({ params }: PageProps<"/books/[book]/page
     isFavorite(actor, "PAGE", page.id),
   ]);
   after(() => recordPageView(actor, page.id));
-  const html = page.publishedRevision?.html ?? "";
+  const html = page.publishedRevision ? await resolveIncludes(actor, page.publishedRevision.html) : "";
   const toc = tocFromHtml(html);
   const base = pageUrl(book.slug, page.slug);
 

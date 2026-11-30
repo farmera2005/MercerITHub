@@ -18,6 +18,7 @@ export interface EntityFormProps {
     description?: string;
     shelfIds?: string[];
     parentId?: string;
+    templateId?: string;
   }) => Promise<ActionResult<{ url: string }>>;
   nameLabel?: string;
   initial?: { name?: string; description?: string | null; shelfIds?: string[]; parentId?: string };
@@ -29,6 +30,8 @@ export interface EntityFormProps {
   submitLabel: string;
   /** Hide the name field (e.g. move forms). */
   hideName?: boolean;
+  /** Page templates to start from. */
+  templates?: { options: Option[]; defaultId?: string | null; label?: string; emptyLabel?: string };
 }
 
 export function EntityForm(props: EntityFormProps) {
@@ -43,6 +46,7 @@ export function EntityForm(props: EntityFormProps) {
         description: props.withDescription ? String(form.get("description") ?? "") : undefined,
         shelfIds: props.shelves ? form.getAll("shelfIds").map(String) : undefined,
         parentId: props.parents ? String(form.get("parentId") ?? "") || undefined : undefined,
+        templateId: props.templates ? String(form.get("templateId") ?? "") || undefined : undefined,
       });
       if (!res.ok) return setError(res.fieldErrors ? Object.values(res.fieldErrors).join(" ") : res.error);
       router.push(res.data.url);
@@ -87,6 +91,24 @@ export function EntityForm(props: EntityFormProps) {
             {props.parents.options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {props.templates && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="templateId">{props.templates.label ?? "Start from"}</Label>
+          <select
+            id="templateId"
+            name="templateId"
+            defaultValue={props.templates.defaultId ?? ""}
+            className="border-input h-9 rounded-md border bg-transparent px-2 text-sm"
+          >
+            <option value="">{props.templates.emptyLabel ?? "Blank page"}</option>
+            {props.templates.options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name} template
               </option>
             ))}
           </select>
