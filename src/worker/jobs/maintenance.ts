@@ -42,3 +42,42 @@ export async function verifyPermissions(): Promise<RecomputeResult> {
     return repaired;
   });
 }
+
+/**
+ * Permanently deletes docs that have been in the recycle bin for more than 30 days
+ * (decision 12d). Revisions, blocks, links, drafts and attachment rows go with their page;
+ * attachment files are removed by the files job (§7.8).
+ */
+export async function purgeRecycleBin(): Promise<{ pages: number; chapters: number; books: number; shelves: number }> {
+  const cutoff = new Date(Date.now() - 30 * 86400_000);
+  return mutate(
+    systemActor(),
+    async (tx) => {
+      const pages = await tx.page.findMany({ where: { deletedAt: { lt: cutoff } }, select: { id: true } });
+      const pageIds = pages.map((p) => p.id);
+      if (pageIds.length) {
+        await tx.page.updateMany({
+          where: { id: { in: pageIds } },
+          data: { publishedRevisionId: null, pendingRevisionId: null },
+        });
+        await tx.pageFeedback.deleteMany({ where: { pageId: { in: pageIds } } });
+        await tx.pageRevision.deleteMany({ where: { pageId: { in: pageIds } } });
+        await tx.attachment.updateMany({
+          where: { pageId: { in: pageIds } },
+          data: { pageId: null, deletedAt: new Date() },
+        });
+        await tx.page.deleteMany({ where: { id: { in: pageIds } } });
+      }
+      const chapters = await tx.chapter.deleteMany({ where: { deletedAt: { lt: cutoff }, pages: { none: {} } } });
+      const books = await tx.book.deleteMany({
+        where: { deletedAt: { lt: cutoff }, chapters: { none: {} }, pages: { none: {} } },
+      });
+      const shelves = await tx.shelf.deleteMany({ where: { deletedAt: { lt: cutoff } } });
+      const result = { pages: pageIds.length, chapters: chapters.count, books: books.count, shelves: shelves.count };
+      await audit(tx, { action: "recycle_bin.purge", entityType: "system", after: result });
+      await recomputeResolvedPermissions(tx);
+      return result;
+    },
+    { timeout: 300_000 },
+  );
+}

@@ -14,7 +14,7 @@
     "test:unit": "vitest run --project unit",
     "test:db": "vitest run --project db",
     "test:watch": "vitest",
-    "db:migrate": "prisma migrate dev && prisma generate",
+    "db:migrate": "bash scripts/db-migrate.sh",
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
     "db:check-drift": "bash scripts/check-drift.sh",
@@ -27,6 +27,9 @@
     "breakglass": "tsx --conditions=react-server scripts/breakglass.ts"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "better-auth": "~1.7.29",

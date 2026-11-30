@@ -1,6 +1,6 @@
 import type { Job } from "bullmq";
 import type { JobName, QueueName } from "@/server/queue";
-import { purgeAuditEvents, verifyPermissions } from "./jobs/maintenance";
+import { purgeAuditEvents, purgeRecycleBin, verifyPermissions } from "./jobs/maintenance";
 import { entraUsers } from "./jobs/sync";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
@@ -16,6 +16,7 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
   maintenance: {
     purgeAuditEvents: () => purgeAuditEvents(),
     verifyPermissions: () => verifyPermissions(),
+    purgeRecycleBin: () => purgeRecycleBin(),
   },
   sync: {
     entraUsers: () => entraUsers(),

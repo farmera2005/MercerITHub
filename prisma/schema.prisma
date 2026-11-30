@@ -831,6 +831,21 @@ model Attachment {
   @@map("attachments")
 }
 
+// Old slugs after a rename, so existing links keep working (redirect to the current slug).
+// scopeId: the book id for chapters and pages (slugs are unique per book); null for shelves/books.
+model SlugRedirect {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  entityType EntityType @map("entity_type")
+  scopeId    String?    @map("scope_id") @db.Uuid
+  oldSlug    String     @map("old_slug")
+  entityId   String     @map("entity_id") @db.Uuid
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([entityType, oldSlug])
+  @@map("slug_redirects")
+}
+
 // Exactly one target FK is set (CHECK constraint in SQL).
 model Favorite {
   id        String   @id @default(uuid(7)) @db.Uuid

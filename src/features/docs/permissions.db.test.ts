@@ -25,8 +25,8 @@ const agent = actor(["AGENT"]);
 const requester = actor([]);
 
 async function seedTree() {
-  const network = await db.shelf.create({ data: { slug: "network", name: "Network" } });
-  const security = await db.shelf.create({ data: { slug: "security", name: "Security" } });
+  const network = await db.shelf.create({ data: { slug: "t-network", name: "T Network" } });
+  const security = await db.shelf.create({ data: { slug: "t-security", name: "T Security" } });
   const firewall = await db.book.create({ data: { slug: "firewall", name: "Firewall" } });
   const pentest = await db.book.create({ data: { slug: "pentest", name: "Pentest" } });
   await db.shelfBook.createMany({
