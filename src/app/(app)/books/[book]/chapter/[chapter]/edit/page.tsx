@@ -54,7 +54,7 @@ export default async function EditChapterPage({ params }: PageProps<"/books/[boo
         <section className="grid gap-4">
           <h2 className="font-medium">Move to another book</h2>
           <EntityForm
-            submit={(v) => move({ parentId: v.parentId })}
+            submit={move}
             hideName
             parents={{ label: "Book", emptyLabel: "Choose a book…", options: targets }}
             submitLabel="Move chapter"

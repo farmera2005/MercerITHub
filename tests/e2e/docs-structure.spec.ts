@@ -121,4 +121,25 @@ test.describe("docs structure and navigation", () => {
     await expect(page.getByRole("heading", { name: "Branch Firewalls" })).toBeVisible();
     expect(await query("select 1 from audit_events where action in ('book.delete','book.restore')")).toHaveLength(2);
   });
+
+  test("a chapter moves to another book from its edit page", async ({ page }) => {
+    await signInAs(page, "km@ithub.test");
+    await expectSignedIn(page, "Kim Knowledge");
+    for (const name of ["Move Source", "Move Target"]) {
+      await page.goto("/shelves/network");
+      await page.getByRole("link", { name: "New book" }).click();
+      await page.getByLabel("Name").fill(name);
+      await page.getByRole("button", { name: "Create book" }).click();
+      await expect(page.getByRole("heading", { name })).toBeVisible();
+    }
+    await page.goto("/books/move-source/chapter/new");
+    await page.getByLabel("Name").fill("Portable");
+    await page.getByRole("button", { name: "Create chapter" }).click();
+    await expect(page.getByRole("heading", { name: "Portable" })).toBeVisible();
+
+    await page.goto("/books/move-source/chapter/portable/edit");
+    await page.getByLabel("Book", { exact: true }).selectOption({ label: "Move Target" });
+    await page.getByRole("button", { name: "Move chapter" }).click();
+    await expect(page).toHaveURL(/\/books\/move-target\/chapter\/portable$/);
+  });
 });
