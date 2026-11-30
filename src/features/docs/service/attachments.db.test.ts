@@ -16,6 +16,7 @@ import {
   listPageAttachments,
   openForDownload,
   pendingScans,
+  purgeDeletedFiles,
   scanAttachment,
   uploadAttachment,
 } from "./attachments";
@@ -159,6 +160,22 @@ describe("attachments", () => {
     await deleteAttachment(agent, up.id);
     await expect(openForDownload(agent, up.id)).rejects.toMatchObject({ status: 404 });
     expect(await db.auditEvent.count({ where: { action: "attachment.delete" } })).toBe(1);
+  });
+
+  it("removes files of attachments deleted more than 30 days ago", async () => {
+    const p = await page();
+    const keep = await uploadAttachment(agent, { pageId: p.id, file: file("recent") });
+    const old = await uploadAttachment(agent, { pageId: p.id, file: file("old") });
+    await deleteAttachment(agent, keep.id);
+    await deleteAttachment(agent, old.id);
+    const row = await db.attachment.update({
+      where: { id: old.id },
+      data: { deletedAt: new Date(Date.now() - 31 * 86400_000) },
+    });
+    expect(await purgeDeletedFiles()).toEqual({ removed: 1 });
+    await expect(stat(join(filesRoot, row.storageKey))).rejects.toThrow();
+    expect(await db.attachment.findUnique({ where: { id: old.id } })).toBeNull();
+    expect(await db.attachment.findUnique({ where: { id: keep.id } })).not.toBeNull();
   });
 
   it("only allowlisted image types are images; SVG is a plain file", async () => {

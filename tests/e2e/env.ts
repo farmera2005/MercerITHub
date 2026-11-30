@@ -22,6 +22,8 @@ export const E2E_ENV: Record<string, string> = {
   CLAMAV_HOST: "127.0.0.1",
   CLAMAV_PORT: String(CLAMD_PORT),
   FILES_ROOT: E2E_FILES_ROOT,
+  // Gotenberg (PDF): docker run -p 3100:3000 gotenberg/gotenberg:8 locally; a service in CI.
+  GOTENBERG_URL: process.env.GOTENBERG_URL ?? "http://localhost:3100",
 };
 
 /** Redis database 1, so e2e jobs never reach a dev worker on database 0. */

@@ -40,6 +40,7 @@ export const queues = {
       purgeRecycleBin: z.object({}).optional(),
       purgeAuditEvents: z.object({}).optional(),
       purgeExpiredExports: z.object({}).optional(),
+      purgeDeletedFiles: z.object({}).optional(),
       verifyPermissions: z.object({}).optional(),
     },
   },

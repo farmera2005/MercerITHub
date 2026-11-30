@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { LogOut, ShieldAlert, User } from "lucide-react";
+import { Download, LogOut, ShieldAlert, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -30,6 +30,11 @@ export function UserMenu({ name, roles, isBreakGlass }: { name: string; roles: s
             {roles.join(" · ")}
           </div>
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => router.push("/exports")}>
+          <Download />
+          My exports
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={async () => {

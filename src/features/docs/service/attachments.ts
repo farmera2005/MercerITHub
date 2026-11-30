@@ -181,3 +181,23 @@ export async function scanAttachment(attachmentId: string, opts: { finalAttempt?
   logger.warn({ attachmentId: a.id, signature: result.signature }, "infected upload quarantined");
   return { clean: false, signature: result.signature };
 }
+
+/**
+ * Maintenance: files of attachments deleted more than 30 days ago (by hand, with their page from
+ * the recycle bin, or expired exports) are removed from disk and their rows dropped.
+ */
+export async function purgeDeletedFiles(): Promise<{ removed: number }> {
+  const cutoff = new Date(Date.now() - 30 * 86400_000);
+  const rows = await db.attachment.findMany({
+    where: { deletedAt: { lt: cutoff } },
+    select: { id: true, storageKey: true },
+    take: 1000,
+  });
+  if (!rows.length) return { removed: 0 };
+  for (const r of rows) await storage().delete(r.storageKey);
+  await mutate(systemActor(), async (tx) => {
+    await tx.attachment.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
+    await audit(tx, { action: "attachment.purge", entityType: "system", after: { count: rows.length } });
+  });
+  return { removed: rows.length };
+}

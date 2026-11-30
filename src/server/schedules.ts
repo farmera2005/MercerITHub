@@ -28,6 +28,27 @@ export const schedules: Schedule[] = [
     description: "Delete audit events older than 1 year",
   },
   {
+    id: "purge-recycle-bin",
+    queue: "maintenance",
+    job: "purgeRecycleBin",
+    cron: "45 3 * * *",
+    description: "Permanently delete docs in the recycle bin for more than 30 days",
+  },
+  {
+    id: "purge-expired-exports",
+    queue: "maintenance",
+    job: "purgeExpiredExports",
+    cron: "0 4 * * *",
+    description: "Remove export downloads older than 7 days",
+  },
+  {
+    id: "purge-deleted-files",
+    queue: "maintenance",
+    job: "purgeDeletedFiles",
+    cron: "15 4 * * *",
+    description: "Remove files of attachments deleted more than 30 days ago",
+  },
+  {
     id: "verify-permissions",
     queue: "maintenance",
     job: "verifyPermissions",

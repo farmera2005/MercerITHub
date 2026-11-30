@@ -16,7 +16,7 @@ export default async function BookLayout({ children, params }: LayoutProps<"/boo
   }
   return (
     <div className="mx-auto flex max-w-screen-2xl gap-6 px-4">
-      <aside className="sticky top-14 hidden max-h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto py-6 lg:block">
+      <aside className="no-print sticky top-14 hidden max-h-[calc(100dvh-3.5rem)] w-64 shrink-0 overflow-y-auto py-6 lg:block">
         <BookTree book={data.book} tree={data.tree} />
       </aside>
       <div className="min-w-0 flex-1">{children}</div>

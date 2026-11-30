@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { DeleteButton } from "@/features/docs/components/delete-button";
 import { FavoriteButton } from "@/features/docs/components/favorite-button";
+import { ExportMenu } from "@/features/docs/export/export-menu";
 import { StatusBadge } from "@/features/docs/components/status-badge";
 import { TagList } from "@/features/docs/components/tag-list";
 import { getTags } from "@/features/docs/service/metadata";
@@ -54,6 +55,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <FavoriteButton type="BOOK" id={book.id} initial={fav} />
+          <ExportMenu type="BOOK" id={book.id} />
           {canCreate && (
             <>
               <Button asChild size="sm">

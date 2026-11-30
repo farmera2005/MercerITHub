@@ -104,6 +104,19 @@ enum BlockKind {
   OTHER
 }
 
+enum ExportFormat {
+  MARKDOWN
+  HTML
+  PDF
+}
+
+enum ExportStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
 enum AttachmentKind {
   IMAGE
   FILE
@@ -179,6 +192,7 @@ model User {
   pageViews         PageView[]
   pageFeedback      PageFeedback[]
   attachments       Attachment[]
+  exportJobs        ExportJob[]
   auditEvents       AuditEvent[]
   apiTokens         ApiToken[]     @relation("ApiTokenCreator")
   serviceTokens     ApiToken[]     @relation("ApiTokenServiceUser")
@@ -803,6 +817,29 @@ model Tagging {
   @@map("taggings")
 }
 
+// Book exports (and other long exports) run in the worker; the result is an EXPORT attachment
+// only the requester can download, until it expires.
+model ExportJob {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  requestedById String       @map("requested_by_id") @db.Uuid
+  entityType    EntityType   @map("entity_type")
+  entityId      String       @map("entity_id") @db.Uuid
+  title         String // what was exported, for the list
+  format        ExportFormat
+  status        ExportStatus @default(QUEUED)
+  error         String?
+  attachmentId  String?      @unique @map("attachment_id") @db.Uuid
+  completedAt   DateTime?    @map("completed_at") @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  requestedBy User        @relation(fields: [requestedById], references: [id])
+  attachment  Attachment? @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+
+  @@index([requestedById, createdAt])
+  @@map("export_jobs")
+}
+
 // Files on disk under FILES_ROOT; storageKey is the relative path. Served only through
 // a permission-checked route. Infected or unscanned files are never served.
 model Attachment {
@@ -823,8 +860,9 @@ model Attachment {
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  uploadedBy User? @relation(fields: [uploadedById], references: [id])
-  page       Page? @relation(fields: [pageId], references: [id])
+  uploadedBy User?      @relation(fields: [uploadedById], references: [id])
+  page       Page?      @relation(fields: [pageId], references: [id])
+  exportJob  ExportJob?
 
   @@index([pageId])
   @@index([sha256])

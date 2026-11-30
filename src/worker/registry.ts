@@ -2,6 +2,9 @@ import type { Job } from "bullmq";
 import type { JobName, QueueName } from "@/server/queue";
 import { purgeAuditEvents, purgeRecycleBin, verifyPermissions } from "./jobs/maintenance";
 import { entraUsers } from "./jobs/sync";
+import { purgeDeletedFiles } from "@/features/docs/service/attachments";
+import { purgeExpiredExports } from "@/features/docs/export/jobs";
+import { render } from "./jobs/exports";
 import { rescanPending, scan } from "./jobs/files";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
@@ -18,9 +21,14 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     purgeAuditEvents: () => purgeAuditEvents(),
     verifyPermissions: () => verifyPermissions(),
     purgeRecycleBin: () => purgeRecycleBin(),
+    purgeExpiredExports: () => purgeExpiredExports(),
+    purgeDeletedFiles: () => purgeDeletedFiles(),
   },
   sync: {
     entraUsers: () => entraUsers(),
+  },
+  exports: {
+    render: (job) => render(job as never),
   },
   files: {
     scan: (job) => scan(job as never),

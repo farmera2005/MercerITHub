@@ -2576,9 +2576,12 @@ Each item is done when its tests pass. The phase is done when every item is chec
   - Local result: p95 49 ms (Agent) and 22 ms (group-restricted Requester) over 200 queries; every page result links to a paragraph. CI runs both in a separate `search-bench` job.
 
 ### 7.10 Export and print
-- [ ] Page, chapter and book export to Markdown (a zip with images for chapters and books), self-contained HTML (inlined images and styles) and PDF (through Gotenberg; book exports run as a worker job and give a download link)
-- [ ] Print stylesheet (no sidebars; callouts and code readable in black and white)
-- [ ] Exports apply the same permission filter (restricted pages and includes are left out of book exports)
+- [x] Page, chapter and book export to Markdown (a zip with images for chapters and books), self-contained HTML (inlined images and styles) and PDF (through Gotenberg; book exports run as a worker job and give a download link)
+  - Page and chapter exports download straight away (`/api/export/{page|chapter}/{id}?format=md|html|pdf`). Book exports (any format) are an `ExportJob` the worker builds as the requester; the file is an `EXPORT` attachment only they can download, for 7 days ("My exports").
+  - Links between exported pages stay inside the export (anchors in HTML, relative paths in the zip); other app links become absolute URLs. Sensitive pages are marked, and every export is audited (`docs.export`, listing Sensitive page ids).
+- [x] Print stylesheet (no sidebars; callouts and code readable in black and white)
+- [x] Exports apply the same permission filter (restricted pages and includes are left out of book exports)
+- Also: the recycle-bin purge (decision 12d) is now scheduled daily, and files of attachments deleted more than 30 days ago (including expired exports and pages purged from the recycle bin) are removed from disk.
 
 ### 7.11 BookStack import
 - [ ] API client with token auth, paging and rate limiting; feature detection for pre-v23 endpoints

@@ -12,6 +12,7 @@ import { DeleteButton } from "@/features/docs/components/delete-button";
 import { DocContent } from "@/features/docs/components/doc-content";
 import { resolveIncludes } from "@/features/docs/content/includes";
 import { FavoriteButton } from "@/features/docs/components/favorite-button";
+import { ExportMenu } from "@/features/docs/export/export-menu";
 import { FeedbackWidget } from "@/features/docs/components/feedback-widget";
 import { SensitiveBadge, StatusBadge } from "@/features/docs/components/status-badge";
 import { TagList } from "@/features/docs/components/tag-list";
@@ -100,6 +101,7 @@ export default async function PageView({ params }: PageProps<"/books/[book]/page
           </div>
           <div className="no-print flex flex-wrap items-center gap-1">
             <FavoriteButton type="PAGE" id={page.id} initial={fav} />
+            {page.status === "PUBLISHED" && <ExportMenu type="PAGE" id={page.id} print />}
             {canUpdate && (
               <Button asChild size="sm">
                 <Link href={`${base}/edit`}>
@@ -165,7 +167,7 @@ export default async function PageView({ params }: PageProps<"/books/[book]/page
         )}
       </main>
       {toc.length > 1 && (
-        <aside className="sticky top-20 hidden max-h-[calc(100dvh-6rem)] w-56 shrink-0 self-start overflow-y-auto xl:block">
+        <aside className="no-print sticky top-20 hidden max-h-[calc(100dvh-6rem)] w-56 shrink-0 self-start overflow-y-auto xl:block">
           <PageToc items={toc} />
         </aside>
       )}

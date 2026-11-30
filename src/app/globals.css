@@ -298,18 +298,93 @@
   }
 }
 
+/* Print: content only (header, sidebars, TOC, actions, attachments and feedback are .no-print),
+   readable in black and white: callouts carry a text label and a distinct border, code is
+   black-on-white with a border, and external links show their address. */
 @media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  html,
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .doc-content {
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+  .doc-content :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+  .doc-content :is(pre, table, img, div[data-callout], details, div[data-include]) {
+    break-inside: avoid;
+  }
   .doc-content pre {
     background: none !important;
     color: black !important;
-    border: 1px solid #999;
+    border: 1px solid #777;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .doc-content pre [class^="hljs-"] {
+    color: black !important;
+  }
+  .doc-content pre :is(.hljs-comment, .hljs-quote) {
+    color: #555 !important;
+  }
+  .doc-content code {
+    background: none !important;
+    border: 1px solid #bbb;
   }
   .doc-content div[data-callout] {
     background: none !important;
+    border: 1px solid #555 !important;
+    border-left-width: 6px !important;
+  }
+  .doc-content div[data-callout]::before {
+    display: block;
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    margin-bottom: 2pt;
+  }
+  .doc-content div[data-callout="info"]::before {
+    content: "NOTE";
+  }
+  .doc-content div[data-callout="warning"] {
+    border-style: dashed !important;
+    border-left-style: solid !important;
+  }
+  .doc-content div[data-callout="warning"]::before {
+    content: "WARNING";
+  }
+  .doc-content div[data-callout="danger"] {
+    border-left-style: double !important;
+    border-left-width: 8px !important;
+  }
+  .doc-content div[data-callout="danger"]::before {
+    content: "DANGER";
   }
   .doc-content a {
     color: black;
     text-decoration: underline;
+  }
+  .doc-content a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 8pt;
+    color: #444;
+    overflow-wrap: anywhere;
+  }
+  .doc-content .doc-copy-link {
+    display: none !important;
+  }
+  .doc-content details > *:not(summary) {
+    display: block !important;
+  }
+  [data-slot="alert"] {
+    border: 1px solid black !important;
+    background: none !important;
   }
 }
 

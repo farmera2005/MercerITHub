@@ -101,3 +101,66 @@ export async function resolveIncludes(
   }
   return out;
 }
+
+/**
+ * The JSON counterpart of resolveIncludes(), for Markdown exports: include nodes become the
+ * included blocks (followed by a "From …" line), or a note when this viewer can't see them.
+ */
+export async function inlineIncludes(
+  actor: Actor,
+  doc: PMDoc,
+  depth = 0,
+  seen: ReadonlySet<string> = new Set(),
+): Promise<PMDoc> {
+  const note = (text: string): PMNode => ({
+    type: "paragraph",
+    content: [{ type: "text", text, marks: [{ type: "italic" }] }],
+  });
+  async function expand(node: PMNode): Promise<PMNode[]> {
+    if (node.type === "include") {
+      const pageId = String(node.attrs?.pageId ?? "");
+      const anchor = (node.attrs?.anchor as string | null) ?? null;
+      if (depth >= MAX_DEPTH || seen.has(pageId))
+        return [note("Included content isn't shown here (too deeply nested or circular).")];
+      if (!pageId || !(await can(actor, "view", { type: "PAGE", id: pageId }))) {
+        return [note("Included content you don't have access to.")];
+      }
+      const page = await db.page.findFirst({
+        where: { id: pageId, deletedAt: null },
+        select: {
+          title: true,
+          slug: true,
+          book: { select: { slug: true, name: true } },
+          publishedRevision: { select: { contentJson: true } },
+        },
+      });
+      const section = page?.publishedRevision
+        ? selectSection(page.publishedRevision.contentJson as unknown as PMDoc, anchor)
+        : null;
+      if (!page || !section) return [note("The included section is no longer available.")];
+      const nested = await inlineIncludes(actor, section, depth + 1, new Set([...seen, pageId]));
+      const href = pageUrl(page.book.slug, page.slug, anchor ?? undefined);
+      return [
+        ...nested.content,
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "From ", marks: [{ type: "italic" }] },
+            {
+              type: "text",
+              text: `${page.book.name} › ${page.title}`,
+              marks: [{ type: "italic" }, { type: "link", attrs: { href } }],
+            },
+          ],
+        },
+      ];
+    }
+    if (!node.content) return [node];
+    const children: PMNode[] = [];
+    for (const c of node.content) children.push(...(await expand(c)));
+    return [{ ...node, content: children }];
+  }
+  const content: PMNode[] = [];
+  for (const n of doc.content) content.push(...(await expand(n)));
+  return { ...doc, content };
+}
