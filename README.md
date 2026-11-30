@@ -19,7 +19,17 @@ pnpm db:deploy
 pnpm dev
 ```
 
-The full Docker Compose stack (Caddy, web, worker, Postgres, Redis, ClamAV, Gotenberg, backups) arrives with Phase 1 §7.2.
+Run the background worker in a second terminal with `pnpm worker:dev`.
+
+### Full stack in Docker (as in production)
+
+```bash
+ITHUB_ROOT=./.data/compose scripts/compose-init.sh
+docker compose -f compose.yaml -f compose.dev.yaml --env-file compose.dev.env up -d --build
+curl -s http://localhost:3000/api/health/deep
+```
+
+The dev overlay serves the app on http://localhost:3000 and https://localhost:8443 (Caddy's internal CA). Production setup: [`docs/deploy/install.md`](docs/deploy/install.md).
 
 ## Checks
 

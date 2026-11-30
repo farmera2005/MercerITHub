@@ -2476,21 +2476,21 @@ model WebhookDelivery {
 Each item is done when its tests pass. The phase is done when every item is checked, `docker compose up` is healthy, and every acceptance criterion in section 8 has been verified.
 
 ### 7.1 Scaffold and tooling
-- [ ] Next.js 16 app, TypeScript strict, Tailwind 4 + shadcn/ui, ESLint + Prettier, pnpm pinned with corepack, `.nvmrc` (Node 24)
-- [ ] Prisma 7 + `@prisma/adapter-pg`. P1 migration plus hand-written SQL: extensions, triggers, CHECK constraints, partial indexes
-- [ ] `scripts/check-drift.sh`: CI fails if `prisma migrate diff` against a migrated database isn't empty
-- [ ] `server/` plumbing: logger (pino JSON + request id), settings service (a zod schema per key), crypto (AES-256-GCM with the app key), `mutate()` and `audit()`, the `apiRoute()` wrapper (problem+json errors), OpenAPI at `/api/v1/openapi.json`
-- [ ] `.env.example` with every setting documented. Secrets are read from `/run/secrets/*`, with env fallbacks for dev only.
-- [ ] GitHub Actions CI: install, lint, typecheck, unit tests, drift check, build, Playwright against the Compose dev stack
+- [x] Next.js 16 app, TypeScript strict, Tailwind 4 + shadcn/ui, ESLint + Prettier, pnpm pinned with corepack, `.nvmrc` (Node 24)
+- [x] Prisma 7 + `@prisma/adapter-pg`. P1 migration plus hand-written SQL: extensions, triggers, CHECK constraints, partial indexes
+- [x] `scripts/check-drift.sh`: CI fails if `prisma migrate diff` against a migrated database isn't empty
+- [x] `server/` plumbing: logger (pino JSON + request id), settings service (a zod schema per key), crypto (AES-256-GCM with the app key), `mutate()` and `audit()`, the `apiRoute()` wrapper (problem+json errors), OpenAPI at `/api/v1/openapi.json`
+- [x] `.env.example` with every setting documented. Secrets are read from `/run/secrets/*`, with env fallbacks for dev only.
+- [x] GitHub Actions CI: install, lint, typecheck, unit tests, drift check, build, Playwright against the Compose dev stack
 
 ### 7.2 Containers and operations
-- [ ] `app.Dockerfile` (targets `web`, `worker`, `migrate`; non-root; standalone Next output), Caddy image with the Cloudflare DNS plugin, and the backup image
-- [ ] `compose.yaml` with health checks, `depends_on: service_completed_successfully` for `migrate`, internal network, Docker secrets and bind mounts under `/srv/ithub`. `compose.dev.yaml` adds the dev profile.
-- [ ] `/api/health` (liveness) and `/api/health/deep` (DB, Redis, ClamAV, Gotenberg, disk space, age of the last backup, failed jobs)
-- [ ] Worker: BullMQ queues and schedulers, graceful shutdown, retry with backoff, dead-letter visibility
-- [ ] Admin → Jobs page: queue counts, failed jobs with error, retry or remove, and the last run of each scheduled job
-- [ ] `docs/deploy/install.md`: VM sizing, LUKS on the data disk (Clevis + TPM2 proposal and recovery passphrase), Docker install, FortiGate outbound allowlist, Cloudflare token scope, secrets, first start, creating break-glass
-- [ ] `docs/ops/upgrade.md`: upgrade and rollback. The upgrade script takes a pre-upgrade dump.
+- [x] `app.Dockerfile` (targets `web`, `worker`, `migrate`; non-root; standalone Next output) and the Caddy image with the Cloudflare DNS plugin. The backup image moved to §7.12.
+- [x] `compose.yaml` with health checks, `depends_on: service_completed_successfully` for `migrate`, internal network, Docker secrets and bind mounts under `/srv/ithub`. `compose.dev.yaml` adds the dev profile.
+- [x] `/api/health` (liveness) and `/api/health/deep` (DB, Redis, ClamAV, Gotenberg, disk space, age of the last backup, failed jobs)
+- [x] Worker: BullMQ queues and schedulers, graceful shutdown, retry with backoff, dead-letter visibility
+- [ ] Admin → Jobs page: queue counts, failed jobs with error, retry or remove, and the last run of each scheduled job. **Moved to §7.4**, because it needs sign-in and `can()`.
+- [x] `docs/deploy/install.md`: VM sizing, LUKS on the data disk (TPM2 unlock via `systemd-cryptenroll`, plus a recovery passphrase), Docker install, FortiGate outbound allowlist, Cloudflare token scope, secrets, first start, creating break-glass
+- [x] `docs/ops/upgrade.md`: upgrade and rollback. The upgrade script takes a pre-upgrade dump.
 
 ### 7.3 Sign-in and users
 - [ ] Better Auth with the Entra OIDC config. Checks `tid` and `acct`, maps `roles`, upserts the user, records `last_login_at`.

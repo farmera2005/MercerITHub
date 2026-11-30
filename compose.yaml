@@ -1,0 +1,213 @@
+# Mercer Landmark IT Hub — production stack (Docker Compose).
+#
+#   Prepare the host once:  sudo scripts/compose-init.sh            (folders, ownership, secrets)
+#   Configure:              cp compose.env.example .env && edit .env
+#   Build and start:        docker compose build && docker compose up -d
+#
+# Only Caddy publishes ports. Data lives under ${ITHUB_ROOT} (default /srv/ithub) on the
+# LUKS-encrypted data disk; Veeam backs up the VM including ${ITHUB_ROOT}/backups.
+
+name: ithub
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-app-env: &app-env
+  NODE_ENV: production
+  APP_NAME: ${APP_NAME:-Mercer Landmark IT Hub}
+  APP_URL: ${APP_URL:?Set APP_URL in .env, e.g. https://ithub.example.com}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_HOST: postgres
+  DB_USER: ithub
+  DB_NAME: ithub
+  REDIS_URL: redis://redis:6379
+  FILES_ROOT: /data/files
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: "3310"
+  GOTENBERG_URL: http://gotenberg:3000
+  ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+  ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+  OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-}
+  BREAKGLASS_ENABLED: ${BREAKGLASS_ENABLED:-false}
+  BREAKGLASS_ALLOWED_CIDRS: ${BREAKGLASS_ALLOWED_CIDRS:-}
+  BUSINESS_TIMEZONE: ${BUSINESS_TIMEZONE:-America/New_York}
+
+x-app-build: &app-build
+  context: .
+  dockerfile: docker/app.Dockerfile
+  # BUILD_NETWORK=host and HTTPS_PROXY only matter when builds must go through a local proxy.
+  network: ${BUILD_NETWORK:-default}
+  args:
+    APP_VERSION: ${APP_VERSION:-dev}
+    DOCKERHUB_PREFIX: ${DOCKERHUB_PREFIX:-docker.io/}
+    HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+  secrets: [extra_ca]
+
+services:
+  caddy:
+    build:
+      context: docker/caddy
+      args:
+        DOCKERHUB_PREFIX: ${DOCKERHUB_PREFIX:-docker.io/}
+    image: ithub-caddy:${APP_VERSION:-dev}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_HOST: ${APP_HOST:?Set APP_HOST in .env, e.g. ithub.example.com}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+    secrets: [cloudflare_api_token]
+    volumes:
+      - ${ITHUB_ROOT:-/srv/ithub}/data/caddy:/data
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *logging
+
+  web:
+    build:
+      <<: *app-build
+      target: web
+    image: ithub-web:${APP_VERSION:-dev}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp", "/app/.next/cache"]
+    environment: *app-env
+    secrets: [db_password, auth_secret, app_encryption_key, entra_client_secret]
+    volumes:
+      - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    logging: *logging
+
+  worker:
+    build:
+      <<: *app-build
+      target: worker
+    image: ithub-worker:${APP_VERSION:-dev}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    environment: *app-env
+    secrets: [db_password, app_encryption_key, entra_client_secret, bookstack_token_id, bookstack_token_secret]
+    volumes:
+      - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      clamav:
+        condition: service_started
+      gotenberg:
+        condition: service_started
+    logging: *logging
+
+  migrate:
+    build:
+      <<: *app-build
+      target: migrate
+    image: ithub-migrate:${APP_VERSION:-dev}
+    restart: "no"
+    environment: *app-env
+    secrets: [db_password]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  postgres:
+    image: ${DOCKERHUB_PREFIX:-docker.io/}pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ithub
+      POSTGRES_DB: ithub
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /backups/wal/%f && cp %p /backups/wal/%f
+      - -c
+      - archive_timeout=300
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=4GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+    volumes:
+      - ${ITHUB_ROOT:-/srv/ithub}/data/postgres:/var/lib/postgresql
+      - ${ITHUB_ROOT:-/srv/ithub}/backups/wal:/backups/wal
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ithub -d ithub"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+
+  redis:
+    image: ${DOCKERHUB_PREFIX:-docker.io/}library/redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - ${ITHUB_ROOT:-/srv/ithub}/data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  clamav:
+    image: ${DOCKERHUB_PREFIX:-docker.io/}clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - clamav-db:/var/lib/clamav
+    logging: *logging
+
+  gotenberg:
+    image: ${DOCKERHUB_PREFIX:-docker.io/}gotenberg/gotenberg:8
+    restart: unless-stopped
+    command:
+      - gotenberg
+      - --api-port=3000
+      - --api-timeout=120s
+      - --log-format=json
+    logging: *logging
+
+volumes:
+  clamav-db:
+
+secrets:
+  # Build-time only: extra CA bundle for TLS-inspecting firewalls (empty file = none).
+  extra_ca:
+    file: ${EXTRA_CA_FILE:-/dev/null}
+  db_password:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/db_password
+  auth_secret:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/auth_secret
+  app_encryption_key:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/app_encryption_key
+  entra_client_secret:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/entra_client_secret
+  cloudflare_api_token:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/cloudflare_api_token
+  bookstack_token_id:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/bookstack_token_id
+  bookstack_token_secret:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/bookstack_token_secret

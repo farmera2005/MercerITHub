@@ -62,9 +62,11 @@ let cached: Config | undefined;
 
 export function config(): Config {
   if (!cached) {
+    // Compose passes unset optional variables as empty strings; treat those as unset.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v !== ""));
     const parsed = ConfigSchema.safeParse({
-      ...process.env,
-      DATABASE_URL: process.env.DATABASE_URL ?? buildDatabaseUrl(),
+      ...env,
+      DATABASE_URL: env.DATABASE_URL ?? buildDatabaseUrl(),
     });
     if (!parsed.success) {
       throw new Error(`Invalid configuration: ${z.prettifyError(parsed.error)}`);

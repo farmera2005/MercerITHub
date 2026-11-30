@@ -3,3 +3,5 @@ src/generated/
 prisma/migrations/
 .next/
 *.md
+dist/
+.data/

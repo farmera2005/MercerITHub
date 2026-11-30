@@ -1,0 +1,15 @@
+# Development: Caddy's internal CA on https://localhost:8443 (no Cloudflare).
+{
+	local_certs
+	skip_install_trust
+}
+
+https://localhost:8443 {
+	encode zstd gzip
+	request_body {
+		max_size 60MB
+	}
+	reverse_proxy web:3000 {
+		header_up X-Request-Id {http.request.uuid}
+	}
+}

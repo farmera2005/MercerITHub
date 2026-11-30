@@ -1,0 +1,32 @@
+# Production: TLS from Let's Encrypt via a Cloudflare DNS challenge (the hostname resolves
+# only on the internal network, so the HTTP challenge can't work).
+{
+	email {$ACME_EMAIL}
+	servers {
+		# Only Caddy's own view of the client counts; client-sent X-Forwarded-For is replaced.
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+{$APP_HOST} {
+	tls {
+		dns cloudflare {file./run/secrets/cloudflare_api_token}
+		resolvers 1.1.1.1 1.0.0.1
+	}
+
+	encode zstd gzip
+	request_body {
+		max_size 60MB
+	}
+
+	# Phase 4 adds the public Teams bot path (/api/teams/messages) here.
+
+	reverse_proxy web:3000 {
+		header_up X-Request-Id {http.request.uuid}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

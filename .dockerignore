@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+.next
+dist
+.data
+.env
+.env.*
+!.env.example
+src/generated
+test-results
+playwright-report
+coverage
+*.log
+docs

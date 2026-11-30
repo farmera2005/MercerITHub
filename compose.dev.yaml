@@ -1,0 +1,25 @@
+# Development / CI overlay: runs the full stack locally without Cloudflare or real Entra.
+#   ITHUB_ROOT=./.data/compose scripts/compose-init.sh
+#   docker compose -f compose.yaml -f compose.dev.yaml --env-file compose.dev.env up -d --build
+# App: https://localhost:8443 (Caddy internal CA) or http://localhost:3000 (web directly).
+
+services:
+  caddy:
+    build: !reset null
+    image: ${DOCKERHUB_PREFIX:-docker.io/}library/caddy:2
+    ports: !override
+      - "8443:8443"
+    environment:
+      APP_HOST: localhost
+      ACME_EMAIL: dev@localhost
+    volumes:
+      - ./docker/caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      - ${ITHUB_ROOT:-./.data/compose}/data/caddy:/data
+
+  web:
+    ports:
+      - "3000:3000"
+
+  postgres:
+    ports:
+      - "5433:5432"
