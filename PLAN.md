@@ -2637,6 +2637,21 @@ Each item is done when its tests pass. The phase is done when every item is chec
 | Keyword search returns a paragraph-level link in under 300 ms on 2,000 pages | `bench-search.ts` on the 2,000-page seed in the Compose stack: report p50/p95/max. Playwright also clicks a result and checks it lands on the anchored paragraph. | — |
 | (process) Tests pass and `docker compose up` is healthy | Full test run and `docker compose up` in the build environment, with every container healthy, before I report Phase 1 done | `docker compose up` on the VM |
 
+### Phase 1 verification (30 November 2026)
+
+| Check | Result |
+|-------|--------|
+| Lint, format, typecheck, schema drift | Clean |
+| Vitest (unit + database), with the BookStack fixture | 155 passed |
+| Playwright (production build, Entra stand-in, worker, ClamAV stand-in, Gotenberg, BookStack fixture) | 51 passed |
+| CI (`check`, `search-bench`, `bookstack-import`) | Green |
+| 1. Shelves by role and group | `acceptance.spec.ts`: an Agent, a Requester and an IT-Security member each see exactly their shelves; hidden shelves are 404 |
+| 2. BookStack import | `import.db.test.ts` against BookStack v22.11.1: tree, every image (scanned, loads), every internal link and anchor, no duplicates on re-run, a new revision when a page changes. `bookstack-import.spec.ts` runs it from Admin → Imports. Includes in WYSIWYG pages arrive as copies (decision 21). |
+| 3. Diff and restore | `revisions.spec.ts` |
+| 4. Search under 300 ms on 2,000 pages | In the Compose stack's Postgres: p95 49.8 ms (Agent) and 23.5 ms (group-restricted Requester), every page result links to its paragraph; `search.spec.ts` lands on the anchor |
+| `docker compose up` | Every container up; health checks healthy; `/api/health/deep` ok apart from disk space in the build sandbox |
+| Backups | Nightly job run on demand; restore rehearsal passed (dump and point-in-time copy match the live database in all 36 tables; every file checks out) |
+
 ## 9. Risks and notes
 
 - **Tiptap Markdown fidelity.** Custom nodes need custom Markdown syntax. The round-trip tests are the guard, and if a node can't round-trip cleanly, the Markdown mode shows it as a protected block rather than losing it.
