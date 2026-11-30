@@ -2600,17 +2600,21 @@ Each item is done when its tests pass. The phase is done when every item is chec
   - `docker/test/bookstack` (BookStack v22.11.1 + MariaDB; `seed.mjs` creates the API token and content). `import.db.test.ts` checks the tree, every image and every internal link and anchor, and that a re-run creates no duplicates; `bookstack-import.spec.ts` drives Admin → Imports through the worker. CI runs both in the `bookstack-import` job.
 
 ### 7.12 Backups
-- [ ] Postgres WAL archiving settings; the backup container (base, dump, files, prune, status)
-- [ ] `docs/ops/backup.md`, `docs/ops/restore.md` (logical restore and point-in-time restore) and a restore checklist
-- [ ] A restore rehearsal in the dev stack: restore last night's dump and a point-in-time copy into scratch containers, then compare row counts and file checksums
+- [x] Postgres WAL archiving settings; the backup container (base, dump, files, prune, status)
+  - `backup` service (Postgres image + `docker/backup/backup.sh`): nightly at `BACKUP_AT`, or `docker compose run --rm backup once`. Steps write `.partial` names and rename when complete; status goes to `system_state` (`backup.last_run`, `backup.last_success`). `docker/postgres/pg_hba.conf` allows replication for `pg_basebackup`.
+  - File snapshots are hard-linked copies (unchanged files share disk); WAL older than the oldest kept base backup is removed with `pg_archivecleanup`.
+- [x] `docs/ops/backup.md`, `docs/ops/restore.md` (logical restore and point-in-time restore) and a restore checklist
+- [x] A restore rehearsal in the dev stack: restore last night's dump and a point-in-time copy into scratch containers, then compare row counts and file checksums
+  - `scripts/restore-rehearsal.sh`, run against the Compose stack loaded with the demo seed.
 
 ### 7.13 Seed and tests
-- [ ] `pnpm db:seed` loads the demo data:
+- [x] `pnpm db:seed` loads the demo data:
   - divisions and placeholder sites
   - the 7 shelves, about 12 books and about 60 realistic pages (runbooks, how-tos, vendor profiles, system overviews, known errors)
   - tags, templates, role defaults and dev users
-- [ ] Vitest: authz, revision state machine, renderers and Markdown round-trip, sanitizer, BookStack converter, search query builder, audit enforcement
-- [ ] Playwright flows:
+  - 13 books and 61 pages, plus owners and review dates (some overdue), two Sensitive pages, a book restricted to the IT-Security group, an include, an image and a file, feedback, and an edit waiting for review. `scripts/seed.db.test.ts` checks it. In a container stack (dev or test only; containers run with `NODE_ENV=production`): `docker compose run --rm worker node dist/scripts/seed.mjs --force`.
+- [x] Vitest: authz, revision state machine, renderers and Markdown round-trip, sanitizer, BookStack converter, search query builder, audit enforcement
+- [x] Playwright flows:
   - sign-in as each role
   - shelf visibility
   - create page from template
@@ -2621,6 +2625,7 @@ Each item is done when its tests pass. The phase is done when every item is chec
   - attachment scan
   - export
   - BookStack import
+  - `tests/e2e/acceptance.spec.ts` covers criterion 1 with a group-restricted shelf (Agent, Requester and an IT-Security member).
 
 ## 8. How Phase 1 acceptance will be checked
 

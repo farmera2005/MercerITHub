@@ -150,15 +150,42 @@ services:
       - work_mem=16MB
       - -c
       - maintenance_work_mem=256MB
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/postgres:/var/lib/postgresql
       - ${ITHUB_ROOT:-/srv/ithub}/backups/wal:/backups/wal
+      - ./docker/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ithub -d ithub"]
       interval: 5s
       timeout: 5s
       retries: 20
+    logging: *logging
+
+  # Nightly backups (PLAN.md §5.9): dump, base backup and file snapshot to ${ITHUB_ROOT}/backups,
+  # with retention; WAL is archived continuously by Postgres. Same image as Postgres, so the
+  # client tools match the server. Run one now: docker compose run --rm backup once
+  backup:
+    image: ${DOCKERHUB_PREFIX:-docker.io/}pgvector/pgvector:pg18
+    restart: unless-stopped
+    entrypoint: ["bash", "/opt/backup/backup.sh"]
+    command: ["daemon"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ithub
+      PGDATABASE: ithub
+      BACKUP_AT: ${BACKUP_AT:-01:30}
+      TZ: ${BUSINESS_TIMEZONE:-America/New_York}
+    secrets: [db_password]
+    volumes:
+      - ./docker/backup:/opt/backup:ro
+      - ${ITHUB_ROOT:-/srv/ithub}/backups:/backups
+      - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
     logging: *logging
 
   redis:

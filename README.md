@@ -52,4 +52,21 @@ The dev overlay serves the app on http://localhost:3000 and https://localhost:84
 | `pnpm test` | Vitest: `unit` project, then `db` project against `<database>_test` |
 | `pnpm db:check-drift` | Fails if the migrated DB and `prisma/schema.prisma` differ |
 | `pnpm build` | Production build (standalone output) |
-| `pnpm test:e2e` | Playwright against the build + the Entra stand-in (`PW_CHROMIUM_PATH` to use a local Chromium) |
+| `pnpm test:e2e` | Playwright against the build, the Entra stand-in, the worker and a fake ClamAV (`PW_CHROMIUM_PATH` to use a local Chromium; PDF tests need Gotenberg on port 3100) |
+| `pnpm seed:perf && pnpm bench:search` | 2,000-page database (`<db>_perf`) and the search benchmark (fails if p95 ≥ 300 ms) |
+
+## Other commands
+
+| Command | What it does |
+|---------|--------------|
+| `pnpm db:seed` | Demo data: sites, dev users, 13 books / ~60 pages with owners, tags, files and a pending review (once per database) |
+| `pnpm import:bookstack --url … [--dry-run]` | BookStack import from the command line (token in `BOOKSTACK_TOKEN_ID` / `BOOKSTACK_TOKEN_SECRET`); the same as Admin → Imports |
+| `scripts/restore-rehearsal.sh` | Restores the newest backups into scratch containers and compares them with the live database ([docs/ops/restore.md](docs/ops/restore.md)) |
+
+To test the BookStack import locally, start the pre-v23 fixture and seed it, then run the import tests with `BOOKSTACK_URL` set:
+
+```bash
+docker compose -f docker/test/bookstack/compose.yaml up -d --wait
+node docker/test/bookstack/seed.mjs
+BOOKSTACK_URL=http://localhost:6875 pnpm vitest run --project db src/features/integrations/bookstack
+```

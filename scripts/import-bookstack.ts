@@ -3,13 +3,14 @@
  *
  *   pnpm import:bookstack --url https://docs.example.com [--dry-run] [--rpm 150]
  *
- * The API token comes from BOOKSTACK_TOKEN_ID / BOOKSTACK_TOKEN_SECRET (or --token-id /
- * --token-secret). It's used in memory only. In the containers:
- *   docker compose run --rm -e BOOKSTACK_TOKEN_ID -e BOOKSTACK_TOKEN_SECRET worker \
- *     node dist/scripts/import-bookstack.mjs --url … --dry-run
+ * The API token comes from --token-id / --token-secret, BOOKSTACK_TOKEN_ID / BOOKSTACK_TOKEN_SECRET,
+ * or the worker's Docker secrets (bookstack_token_id / bookstack_token_secret). It's used in
+ * memory only. In the containers:
+ *   docker compose run --rm worker node dist/scripts/import-bookstack.mjs --url … --dry-run
  * Images and files are queued for the virus scanner, so the worker must be running.
  */
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { systemActor } from "@/server/actor";
 import { db } from "@/server/db";
@@ -29,9 +30,18 @@ const { values } = parseArgs({
 
 const out = (line = "") => process.stdout.write(`${line}\n`);
 
+/** A Docker secret's value, or undefined when the file is missing or empty. */
+function secret(name: string): string | undefined {
+  try {
+    return readFileSync(`/run/secrets/${name}`, "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function main() {
-  const tokenId = values["token-id"] ?? process.env.BOOKSTACK_TOKEN_ID;
-  const tokenSecret = values["token-secret"] ?? process.env.BOOKSTACK_TOKEN_SECRET;
+  const tokenId = values["token-id"] ?? process.env.BOOKSTACK_TOKEN_ID ?? secret("bookstack_token_id");
+  const tokenSecret = values["token-secret"] ?? process.env.BOOKSTACK_TOKEN_SECRET ?? secret("bookstack_token_secret");
   if (!values.url || !tokenId || !tokenSecret) {
     out(
       "Usage: pnpm import:bookstack --url <BookStack URL> [--dry-run]  (token in BOOKSTACK_TOKEN_ID / BOOKSTACK_TOKEN_SECRET)",

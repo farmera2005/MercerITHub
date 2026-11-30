@@ -108,7 +108,7 @@ sudo docker compose ps             # all services "healthy" / "running"; migrate
 curl -s https://$APP_HOST/api/health/deep | jq   # from a machine on the LAN
 ```
 
-`/api/health/deep` reports `degraded` for "backup" until the first nightly backup has run.
+`/api/health/deep` reports `degraded` for "backup" until the first nightly backup has run. Run one straight away with `docker compose run --rm backup once`, then rehearse a restore with `scripts/restore-rehearsal.sh` (see [backup.md](../ops/backup.md) and [restore.md](../ops/restore.md)).
 
 ## 9. Break-glass admin (optional, decision 8)
 

@@ -8,6 +8,7 @@ await build({
     "scripts/bootstrap": "scripts/bootstrap.ts",
     "scripts/breakglass": "scripts/breakglass.ts",
     "scripts/import-bookstack": "scripts/import-bookstack.ts",
+    "scripts/seed": "scripts/seed.ts",
   },
   outdir: "dist",
   outExtension: { ".js": ".mjs" },

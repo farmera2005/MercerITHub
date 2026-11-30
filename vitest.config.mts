@@ -24,7 +24,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "db",
-          include: ["src/**/*.db.test.ts"],
+          include: ["src/**/*.db.test.ts", "scripts/**/*.db.test.ts"],
           globalSetup: ["tests/setup/db-global.ts"],
           setupFiles: ["tests/setup/db.ts"],
           fileParallelism: false,
