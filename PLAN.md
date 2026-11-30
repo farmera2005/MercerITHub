@@ -182,7 +182,7 @@ Docker secrets: `db_password`, `auth_secret`, `app_encryption_key` (AES-256-GCM 
 - **Combining principals:** a user's permission is the OR across all of their principals (`role:*`, including `role:REQUESTER`, plus `group:*`).
 - **The `resolved_permissions` table:**
   - Recomputed inside the same transaction as any change to overrides, role defaults, shelf membership or moves.
-  - Recomputes only the affected subtree; a full rebuild of 2,000 pages takes well under a second.
+  - Each recompute resolves the whole tree in memory and writes only the rows that differ. Recomputes are serialised with a transaction-scoped advisory lock, so concurrent changes (two people creating pages in one book) each see the other's committed rows. With 2,000 pages a page create, including the recompute, takes about 50 ms.
   - A nightly job recomputes everything and alerts if anything differs.
 - **One filter everywhere:** the UI, search, exports, includes and (Phase 3) AI all join `resolved_permissions` on `principal_key = ANY(actor.principalKeys)`.
 - **Defaults:**
@@ -2566,10 +2566,14 @@ Each item is done when its tests pass. The phase is done when every item is chec
   - E2E runs the real worker against `tests/fake-clamd.mjs`, which flags the EICAR marker.
 
 ### 7.9 Search
-- [ ] `page_blocks` and title indexing; a query builder with permission filtering; ranking; `ts_headline` snippets
-- [ ] Quick search (Ctrl+K) and a results page with filters (shelf, book, tag, type, updated after); results link to `#anchor`
-- [ ] Unit tests for the query builder, plus tests that a restricted page never appears for an unpermitted principal
-- [ ] `scripts/seed-perf.ts` (2,000 pages) and `scripts/bench-search.ts` (pass/fail at a p95 of 300 ms)
+- [x] `page_blocks` and title indexing; a query builder with permission filtering; ranking; `ts_headline` snippets
+  - Angle brackets are indexed as spaces (`search_text()`), so placeholders like `<hostname>` are searchable and show in snippets.
+  - Snippets come back as text segments with hit flags and render as React text, never as HTML.
+- [x] Quick search (Ctrl+K) and a results page with filters (shelf, book, tag, type, updated after); results link to `#anchor`
+  - Filters can also be typed inline: `type:page`, `book:<slug>`, `shelf:<slug>`, `tag:name=value`, `after:2026-01-31`. Tag filters match the item or its chapter/book. Also served as `GET /api/v1/search` (scope `docs:read`).
+- [x] Unit tests for the query builder, plus tests that a restricted page never appears for an unpermitted principal
+- [x] `scripts/seed-perf.ts` (2,000 pages) and `scripts/bench-search.ts` (pass/fail at a p95 of 300 ms)
+  - Local result: p95 49 ms (Agent) and 22 ms (group-restricted Requester) over 200 queries; every page result links to a paragraph. CI runs both in a separate `search-bench` job.
 
 ### 7.10 Export and print
 - [ ] Page, chapter and book export to Markdown (a zip with images for chapters and books), self-contained HTML (inlined images and styles) and PDF (through Gotenberg; book exports run as a worker job and give a download link)

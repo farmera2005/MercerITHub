@@ -56,3 +56,38 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # Phase 1 acceptance: keyword search p95 under 300 ms on 2,000 pages (PLAN.md §5.5).
+  search-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: ithub
+          POSTGRES_PASSWORD: ithub
+          POSTGRES_DB: ithub
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ithub" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://ithub:ithub@localhost:5432/ithub
+      REDIS_URL: redis://localhost:6379
+      APP_URL: http://localhost:3000
+      LOG_LEVEL: warn
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Seed 2,000 pages
+        run: pnpm seed:perf
+      - name: Benchmark search
+        run: pnpm bench:search

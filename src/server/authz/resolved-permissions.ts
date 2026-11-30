@@ -57,6 +57,9 @@ export async function loadDocTree(client: Client): Promise<{ tree: DocTree; defa
   return { tree, defaults };
 }
 
+/** Advisory lock id for recomputes ("ithubrp" as a number; any constant works). */
+const RECOMPUTE_LOCK_KEY = 0x6974_6875_6272_70n;
+
 const rowKey = (r: { entityType: string; entityId: string; principalKey: string }) =>
   `${r.entityType}|${r.entityId}|${r.principalKey}`;
 const samePerm = (a: Perm, b: Perm) =>
@@ -78,6 +81,11 @@ export async function recomputeResolvedPermissions(
   client: Client,
   opts: { dryRun?: boolean } = {},
 ): Promise<RecomputeResult> {
+  // One recompute at a time. Each diffs the whole tree against the stored rows, so two concurrent
+  // transactions (two people creating pages) would each miss the other's uncommitted rows and
+  // insert duplicates or delete the other's rows. The lock is held until this transaction ends;
+  // the next waiter then reads the committed result (READ COMMITTED: each statement sees it).
+  if (!opts.dryRun) await client.$executeRaw`SELECT pg_advisory_xact_lock(${RECOMPUTE_LOCK_KEY})`;
   const { tree, defaults } = await loadDocTree(client);
   const wanted = new Map<string, ResolvedRow>(resolveAll(tree, defaults).map((r) => [rowKey(r), r]));
   const existing = await client.resolvedPermission.findMany();

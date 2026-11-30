@@ -36,7 +36,7 @@ export default async function StaleDocsPage({ searchParams }: PageProps<"/report
     a.owner === "No owner" ? 1 : b.owner === "No owner" ? -1 : a.owner.localeCompare(b.owner),
   );
   return (
-    <main className="grid max-w-5xl gap-6 py-6">
+    <main className="mx-auto grid w-full max-w-5xl gap-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Stale docs</h1>

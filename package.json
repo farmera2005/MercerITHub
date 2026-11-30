@@ -24,7 +24,9 @@
     "db:bootstrap": "tsx --conditions=react-server scripts/bootstrap.ts",
     "test:e2e": "playwright test",
     "oidc:dev": "node docker/dev/oidc/server.mjs",
-    "breakglass": "tsx --conditions=react-server scripts/breakglass.ts"
+    "breakglass": "tsx --conditions=react-server scripts/breakglass.ts",
+    "seed:perf": "tsx --conditions=react-server scripts/seed-perf.ts",
+    "bench:search": "tsx --conditions=react-server scripts/bench-search.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -23,7 +23,7 @@ export default async function TagsPage({ searchParams }: PageProps<"/tags">) {
 
   if (!name) {
     return (
-      <main className="grid max-w-4xl gap-6 py-6">
+      <main className="mx-auto grid w-full max-w-4xl gap-6 p-6">
         <h1 className="text-2xl font-semibold">Tags</h1>
         {index.length === 0 && (
           <p className="text-muted-foreground">No tags yet. Add them from an item&apos;s edit or details page.</p>
@@ -62,7 +62,7 @@ export default async function TagsPage({ searchParams }: PageProps<"/tags">) {
     return `/tags?${p.toString()}`;
   };
   return (
-    <main className="grid max-w-4xl gap-6 py-6">
+    <main className="mx-auto grid w-full max-w-4xl gap-6 p-6">
       <Breadcrumbs
         items={[
           { label: "Tags", href: "/tags" },

@@ -15,7 +15,7 @@ test.describe("Admin: users and groups", () => {
     await page.getByRole("link", { name: "Admin" }).click();
     await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
     await page.getByPlaceholder("Name, email or department").fill("ada");
-    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("link", { name: "Ada Admin" }).click();
     await expect(page.getByRole("heading", { name: "Ada Admin" })).toBeVisible();
     await expect(page.getByText("auth.login").first()).toBeVisible();

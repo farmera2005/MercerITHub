@@ -33,7 +33,11 @@ export async function purgeAuditEvents(): Promise<{ deleted: number }> {
  * (which should never happen) is repaired, logged at error level and audited.
  */
 export async function verifyPermissions(): Promise<RecomputeResult> {
-  const drift = await recomputeResolvedPermissions(db, { dryRun: true });
+  // One consistent snapshot, so a change committing mid-check isn't reported as drift.
+  const drift = await db.$transaction((tx) => recomputeResolvedPermissions(tx, { dryRun: true }), {
+    isolationLevel: "RepeatableRead",
+    timeout: 60_000,
+  });
   if (drift.inserted + drift.updated + drift.deleted === 0) return drift;
   logger.error({ drift }, "docs permission drift detected; repairing");
   return mutate(systemActor(), async (tx) => {

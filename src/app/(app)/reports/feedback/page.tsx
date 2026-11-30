@@ -15,7 +15,7 @@ export default async function FeedbackReportPage() {
   if (!can(actor, "docs.review")) notFound();
   const rows = await feedbackReport(actor);
   return (
-    <main className="grid max-w-4xl gap-6 py-6">
+    <main className="mx-auto grid w-full max-w-4xl gap-6 p-6">
       <div>
         <h1 className="text-2xl font-semibold">Page feedback</h1>
         <p className="text-muted-foreground mt-1 text-sm">Pages with the most &ldquo;not helpful&rdquo; votes first.</p>

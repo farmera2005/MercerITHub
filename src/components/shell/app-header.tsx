@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { BookOpen, Search, Settings } from "lucide-react";
+import { BookOpen, Settings } from "lucide-react";
+import { QuickSearch } from "@/features/docs/search/quick-search";
 import type { Actor } from "@/server/actor";
 import { can } from "@/server/authz";
 import { UserMenu } from "./user-menu";
@@ -29,11 +30,14 @@ export function AppHeader({
   return (
     <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 no-print sticky top-0 z-40 border-b backdrop-blur">
       <div className="mx-auto flex h-14 max-w-screen-2xl items-center gap-4 px-4">
-        <Link href="/" className="flex items-center gap-2 font-semibold">
+        <Link href="/" className="flex shrink-0 items-center gap-2 font-semibold">
           <BookOpen className="text-primary size-5" aria-hidden />
           <span className="hidden sm:inline">{appName}</span>
         </Link>
-        <nav className="flex items-center gap-1 text-sm" aria-label="Main">
+        <nav
+          className="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto text-sm whitespace-nowrap"
+          aria-label="Main"
+        >
           <Link href="/shelves" className="hover:bg-accent rounded-md px-3 py-1.5">
             Docs
           </Link>
@@ -75,14 +79,8 @@ export function AppHeader({
             </Link>
           )}
         </nav>
-        <div className="ml-auto flex items-center gap-2">
-          <Link
-            href="/search"
-            className="text-muted-foreground hover:bg-accent flex h-9 items-center gap-2 rounded-md border px-3 text-sm"
-          >
-            <Search className="size-4" aria-hidden />
-            <span className="hidden md:inline">Search</span>
-          </Link>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <QuickSearch />
           <UserMenu name={actor.displayName} roles={roleLabels(actor)} isBreakGlass={!!actor.isBreakGlass} />
         </div>
       </div>

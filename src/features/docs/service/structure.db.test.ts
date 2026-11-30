@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { testActor } from "../../../../tests/actors";
 import { ensureSystemUsers, resetDb } from "../../../../tests/db";
 import { can } from "@/server/authz";
+import { recomputeResolvedPermissions } from "@/server/authz/resolved-permissions";
 import { db } from "@/server/db";
 import { bootstrap } from "../../../../scripts/bootstrap";
 import { listDeleted, restoreEntity } from "./recycle";
@@ -158,5 +159,17 @@ describe("docs structure", () => {
     expect(await isFavorite(agent, "SHELF", net)).toBe(true);
     expect(await toggleFavorite(agent, { type: "SHELF", id: net })).toBe(false);
     await expect(toggleFavorite(requester, { type: "SHELF", id: net })).rejects.toThrow();
+  });
+});
+
+describe("concurrency", () => {
+  it("pages created at the same time in one book all get correct permissions", async () => {
+    const shelf = await db.shelf.findUniqueOrThrow({ where: { slug: "network" } });
+    const book = await createBook(agent, { name: "Busy Book", shelfIds: [shelf.id] });
+    const pages = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => createPage(agent, { bookId: book.id, title: `Parallel ${i}` })),
+    );
+    for (const p of pages) expect(await can(agent, "view", { type: "PAGE", id: p.id })).toBe(true);
+    expect(await recomputeResolvedPermissions(db, { dryRun: true })).toEqual({ inserted: 0, updated: 0, deleted: 0 });
   });
 });
