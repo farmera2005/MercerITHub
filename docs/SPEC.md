@@ -1,7 +1,7 @@
 # Mercer Landmark IT Hub — Product Specification
 
 > Original spec from the project owner, saved verbatim on 2026-11-30. Only Markdown headings and blank lines were added.
-> Do not edit the requirements here. Record later decisions and answers to the open items in a separate decisions file under `docs/`.
+> Do not edit the requirements here. Later decisions and answers to the open items are in `docs/DECISIONS.md`, which wins where the two differ.
 
 You are building "Mercer Landmark IT Hub": a self-hosted IT documentation wiki (BookStack-style) plus an ITIL 4-aligned service desk in one app. Claude answers questions from the docs and recommends fixes on tickets. The full spec is below.
 
