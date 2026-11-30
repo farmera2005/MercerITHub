@@ -6,6 +6,9 @@ import { requireActor } from "@/server/session";
 const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
   { href: "/admin/users", label: "Users", permission: "admin.users" },
   { href: "/admin/groups", label: "Groups", permission: "admin.groups" },
+  { href: "/admin/role-defaults", label: "Role defaults", permission: "admin.roleDefaults" },
+  { href: "/admin/audit", label: "Audit log", permission: "admin.audit" },
+  { href: "/admin/jobs", label: "Jobs", permission: "admin.jobs" },
 ];
 
 /** Admin area: hidden (404) from anyone without admin access. */

@@ -1,4 +1,6 @@
 import { systemActor } from "@/server/actor";
+import { recomputeResolvedPermissions, type RecomputeResult } from "@/server/authz/resolved-permissions";
+import { db } from "@/server/db";
 import { audit } from "@/server/audit";
 import { logger } from "@/server/logger";
 import { mutate } from "@/server/mutate";
@@ -24,4 +26,19 @@ export async function purgeAuditEvents(): Promise<{ deleted: number }> {
   );
   logger.info({ deleted }, "purged old audit events");
   return { deleted };
+}
+
+/**
+ * Nightly safety net: compares stored resolved_permissions with a full recompute. Any drift
+ * (which should never happen) is repaired, logged at error level and audited.
+ */
+export async function verifyPermissions(): Promise<RecomputeResult> {
+  const drift = await recomputeResolvedPermissions(db, { dryRun: true });
+  if (drift.inserted + drift.updated + drift.deleted === 0) return drift;
+  logger.error({ drift }, "docs permission drift detected; repairing");
+  return mutate(systemActor(), async (tx) => {
+    const repaired = await recomputeResolvedPermissions(tx);
+    await audit(tx, { action: "permission.drift_repaired", entityType: "system", after: { ...repaired } });
+    return repaired;
+  });
 }

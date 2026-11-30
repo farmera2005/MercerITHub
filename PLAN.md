@@ -2502,17 +2502,19 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] Dev OIDC stand-in with seeded test users for each role and one in a restricted group
 
 ### 7.4 Permissions and audit
-- [ ] `can()` + the role matrix + the resolver for overrides, inheritance and the any-shelf rule, plus the `resolved_permissions` maintenance (subtree recompute, nightly full check)
-- [ ] Unit tests cover:
+- [x] `can()` + the role matrix + the resolver for overrides, inheritance and the any-shelf rule, plus the `resolved_permissions` maintenance (subtree recompute, nightly full check)
+- [x] Unit tests cover:
   - every inheritance case
   - a book on two shelves
   - group overrides
   - Requester and Employee Help
   - a user with several roles
   - moves between books
-- [ ] A Permissions tab on every shelf, book, chapter and page: list and edit grants (role or group × view, create, update, delete). Shows where the effective permission comes from ("inherited from shelf Network"), with a "who can see this" preview.
-- [ ] Admin → Role defaults editor (docs view, create, update, delete per role)
-- [ ] Admin → Audit log: filters (actor, action, entity, date), entry detail with the before/after diff, CSV export; nightly purge of events older than one year
+- [ ] A Permissions tab on every shelf, book, chapter and page (the editor component and its service are built and tested; it is **mounted with the entity screens in §7.5**): list and edit grants (role or group × view, create, update, delete). Shows where the effective permission comes from ("inherited from shelf Network"), with a "who can see this" preview.
+- [x] Admin → Role defaults editor (docs view, create, update, delete per role)
+- [x] Admin → Audit log: filters (actor, action, entity, date), entry detail with the before/after diff, CSV export; nightly purge of events older than one year
+- [x] Admin → Jobs page (moved here from §7.2): queue counts, failed jobs with retry/remove, scheduled jobs with next run and "Run now"
+- [x] Nightly `verify-permissions` job: compares stored permissions with a full recompute, repairs and audits any drift
 
 ### 7.5 Content structure and navigation
 - [ ] CRUD for shelves, books, chapters and pages; a book on several shelves; slugs with history-safe renames (old slug redirects within the app)

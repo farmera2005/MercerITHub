@@ -36,6 +36,8 @@ Answers to clarifying questions and open items from `docs/SPEC.md`. When this fi
 
 | 19 | Signing out | **Signing out of the hub ends only the hub session**, not the user's Microsoft session. Implementation choice. | Better Auth would otherwise redirect to Entra's logout endpoint and sign people out of Outlook, Teams and everything else. Entra-issued tokens are wiped from the database right after each sign-in; only the hub's own session cookie remains. |
 
+| 20 | Restricted items and Admins | **Every permission override keeps a full grant for the Admin role**, added automatically. Implementation choice. | An override can otherwise hide a shelf/book/page from everyone able to fix it. Admins still never get AI access to Sensitive pages; that rule is separate. |
+
 ## Still open (ask before the phase that needs them)
 
 - **Phase 2:** the current help desk tool or inbox, and whether its tickets can be exported; the help desk mailbox address; the break-glass alert recipient; business hours, time zone (assumed America/New_York), holidays and harvest dates; confirmation of the SLA targets.
