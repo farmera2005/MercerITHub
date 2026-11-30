@@ -9,6 +9,7 @@ import { SYSTEM_USERS } from "@/server/actor";
 import { db } from "@/server/db";
 import { logger } from "@/server/logger";
 import { recomputeResolvedPermissions } from "@/server/authz/resolved-permissions";
+import { BUILTIN_TEMPLATES } from "@/features/docs/templates/builtins";
 import type { Role } from "@/generated/prisma/enums";
 
 /** Default docs permissions per role (PLAN.md §5.2). Only inserted if missing; Admins may change them. */
@@ -75,8 +76,26 @@ export async function bootstrap(): Promise<void> {
     await db.division.upsert({ where: { name }, create: { name, sortOrder: i }, update: {} });
   }
   await seedShelvesOnce();
+  await seedTemplatesOnce();
   // Keep resolved permissions complete after every deploy (e.g. new role defaults).
   await recomputeResolvedPermissions(db);
+}
+
+/** Seeds the five built-in page templates once; Knowledge Managers may edit or deactivate them. */
+async function seedTemplatesOnce(): Promise<void> {
+  if (await db.pageTemplate.count({ where: { isBuiltIn: true } })) return;
+  for (const [i, t] of BUILTIN_TEMPLATES.entries()) {
+    await db.pageTemplate.create({
+      data: {
+        name: t.name,
+        description: t.description,
+        kind: t.kind,
+        contentJson: t.content as object,
+        isBuiltIn: true,
+        sortOrder: i,
+      },
+    });
+  }
 }
 
 /** Creates the seed shelves on first install only; later deletions by admins are respected. */

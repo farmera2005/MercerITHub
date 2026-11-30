@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { DeleteButton } from "@/features/docs/components/delete-button";
+import { DocContent } from "@/features/docs/components/doc-content";
 import { FavoriteButton } from "@/features/docs/components/favorite-button";
 import { PageToc, tocFromHtml } from "@/features/docs/components/page-toc";
 import { isFavorite, recordPageView } from "@/features/docs/service/personal";
@@ -95,7 +96,9 @@ export default async function PageView({ params }: PageProps<"/books/[book]/page
           </div>
         </div>
         {html ? (
-          <article className="doc-content mt-6" data-testid="page-content" dangerouslySetInnerHTML={{ __html: html }} />
+          <div className="mt-6 pl-6">
+            <DocContent html={html} />
+          </div>
         ) : (
           <p className="text-muted-foreground mt-6">This page has no published content yet.</p>
         )}

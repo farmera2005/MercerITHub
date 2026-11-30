@@ -146,3 +146,182 @@
     display: none !important;
   }
 }
+
+/* ── Rendered docs content (page view, editor, exports) ─────────────────────────── */
+@layer components {
+  .doc-content {
+    @apply max-w-none text-[15px] leading-7;
+  }
+  .doc-content > * + * {
+    @apply mt-4;
+  }
+  .doc-content h1 {
+    @apply mt-8 text-2xl font-semibold;
+  }
+  .doc-content h2 {
+    @apply mt-8 border-b pb-1 text-xl font-semibold;
+  }
+  .doc-content h3 {
+    @apply mt-6 text-lg font-semibold;
+  }
+  .doc-content h4 {
+    @apply mt-5 font-semibold;
+  }
+  .doc-content :is(h1, h2, h3, h4, p, li, pre, table, blockquote, div[data-callout], details) {
+    scroll-margin-top: 5rem;
+  }
+  .doc-content a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .doc-content ul {
+    @apply list-disc pl-6;
+  }
+  .doc-content ol {
+    @apply list-decimal pl-6;
+  }
+  .doc-content li > p {
+    @apply my-0;
+  }
+  .doc-content li + li {
+    @apply mt-1;
+  }
+  .doc-content blockquote {
+    @apply text-muted-foreground border-l-4 pl-4 italic;
+  }
+  .doc-content hr {
+    @apply my-6;
+  }
+  .doc-content code {
+    @apply bg-muted rounded px-1 py-0.5 font-mono text-[0.9em];
+  }
+  .doc-content pre {
+    @apply overflow-x-auto rounded-lg bg-[oklch(0.2_0_0)] p-4 text-sm text-[oklch(0.92_0_0)];
+  }
+  .doc-content pre code {
+    @apply bg-transparent p-0 text-inherit;
+  }
+  .doc-content table {
+    @apply w-full border-collapse text-sm;
+  }
+  .doc-content :is(th, td) {
+    @apply border px-3 py-1.5 text-left align-top;
+  }
+  .doc-content th {
+    @apply bg-muted font-semibold;
+  }
+  .doc-content img {
+    @apply max-w-full rounded border;
+  }
+  .doc-content ul[data-type="taskList"] {
+    @apply list-none pl-1;
+  }
+  .doc-content ul[data-type="taskList"] li {
+    @apply flex items-start gap-2;
+  }
+  .doc-content ul[data-type="taskList"] li > label {
+    @apply mt-1;
+  }
+  .doc-content ul[data-type="taskList"] li > div {
+    @apply flex-1;
+  }
+  .doc-content div[data-callout] {
+    @apply rounded-lg border-l-4 px-4 py-3;
+  }
+  .doc-content div[data-callout="info"] {
+    @apply border-info bg-info-muted;
+  }
+  .doc-content div[data-callout="warning"] {
+    @apply border-warning bg-warning-muted;
+  }
+  .doc-content div[data-callout="danger"] {
+    @apply border-danger bg-danger-muted;
+  }
+  .doc-content div[data-callout] > * + * {
+    @apply mt-2;
+  }
+  .doc-content details {
+    @apply rounded-lg border px-4 py-2;
+  }
+  .doc-content details > summary {
+    @apply cursor-pointer font-medium;
+  }
+  .doc-content details > div > * + * {
+    @apply mt-3;
+  }
+  .doc-content div[data-mermaid] {
+    @apply bg-background overflow-x-auto rounded-lg border p-4 text-center;
+  }
+  .doc-content div[data-include] {
+    @apply rounded-lg border border-dashed p-3;
+  }
+  .doc-content .doc-include-source {
+    @apply text-muted-foreground mt-2 text-xs;
+  }
+  .doc-content .doc-include-denied {
+    @apply text-muted-foreground text-sm italic;
+  }
+  .doc-content .doc-anchor-highlight {
+    @apply rounded bg-amber-100 transition-colors duration-1000 dark:bg-amber-900/40;
+  }
+
+  /* highlight.js token colours (lowlight output) */
+  .doc-content .hljs-comment,
+  .doc-content .hljs-quote {
+    color: oklch(0.65 0 0);
+    font-style: italic;
+  }
+  .doc-content .hljs-keyword,
+  .doc-content .hljs-selector-tag,
+  .doc-content .hljs-built_in {
+    color: oklch(0.75 0.13 300);
+  }
+  .doc-content .hljs-string,
+  .doc-content .hljs-attr,
+  .doc-content .hljs-template-variable {
+    color: oklch(0.8 0.13 140);
+  }
+  .doc-content .hljs-number,
+  .doc-content .hljs-literal {
+    color: oklch(0.8 0.12 60);
+  }
+  .doc-content .hljs-title,
+  .doc-content .hljs-section,
+  .doc-content .hljs-function {
+    color: oklch(0.78 0.12 230);
+  }
+  .doc-content .hljs-variable,
+  .doc-content .hljs-params {
+    color: oklch(0.85 0.08 30);
+  }
+}
+
+@media print {
+  .doc-content pre {
+    background: none !important;
+    color: black !important;
+    border: 1px solid #999;
+  }
+  .doc-content div[data-callout] {
+    background: none !important;
+  }
+  .doc-content a {
+    color: black;
+    text-decoration: underline;
+  }
+}
+
+@layer components {
+  .doc-content .doc-anchorable {
+    position: relative;
+  }
+  .doc-content .doc-copy-link {
+    @apply text-muted-foreground hover:text-foreground absolute top-0 -left-6 hidden h-7 w-5 cursor-pointer rounded text-sm no-underline;
+  }
+  .doc-content .doc-anchorable:hover > .doc-copy-link,
+  .doc-content .doc-copy-link:focus-visible {
+    @apply block;
+  }
+  .doc-content li > .doc-copy-link {
+    @apply -left-11;
+  }
+}
