@@ -9,7 +9,7 @@ import { mutate } from "@/server/mutate";
 import { ensureBlockIds } from "../content/ids";
 import { renderDocHtml } from "../content/render";
 import type { PMDoc, PMNode } from "../content/types";
-import { PMDocSchema } from "./revisions";
+import { PMDocSchema } from "../content/doc-schema";
 
 export async function listTemplates(activeOnly = true) {
   return db.pageTemplate.findMany({

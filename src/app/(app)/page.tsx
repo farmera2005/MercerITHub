@@ -3,6 +3,7 @@ import { roleLabels } from "@/components/shell/app-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FavoritesList } from "@/features/docs/components/favorites-list";
 import { listFavorites, recentlyViewed } from "@/features/docs/service/personal";
+import { myPendingRevisions } from "@/features/docs/service/revisions";
 import { recentlyUpdated } from "@/features/docs/service/tree";
 import { pageUrl } from "@/features/docs/urls";
 import { formatDateTime } from "@/lib/format";
@@ -10,10 +11,11 @@ import { requireActor } from "@/server/session";
 
 export default async function Home() {
   const actor = await requireActor();
-  const [updated, viewed, favorites] = await Promise.all([
+  const [updated, viewed, favorites, mine] = await Promise.all([
     recentlyUpdated(actor, 10),
     recentlyViewed(actor, 10),
     listFavorites(actor),
+    myPendingRevisions(actor),
   ]);
   return (
     <main className="mx-auto grid max-w-screen-xl gap-6 p-6">
@@ -29,6 +31,32 @@ export default async function Home() {
           .
         </p>
       </div>
+      {mine.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>My drafts and reviews</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="grid gap-1 text-sm" data-testid="my-drafts">
+              {mine.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-baseline gap-2">
+                  <Link
+                    href={pageUrl(r.page.book.slug, r.page.slug) + (r.state === "DRAFT" ? "/edit" : "")}
+                    className="hover:underline"
+                  >
+                    {r.title}
+                  </Link>
+                  <span className="text-muted-foreground text-xs">
+                    v{r.version} ·{" "}
+                    {r.state === "IN_REVIEW" ? "waiting for review" : r.state === "DRAFT" ? "draft" : "rejected"}
+                    {r.reviewComment ? `: ${r.reviewComment}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader>

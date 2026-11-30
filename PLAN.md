@@ -2520,7 +2520,7 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] CRUD for shelves, books, chapters and pages; a book on several shelves; slugs with history-safe renames (old slug redirects within the app)
 - [x] Seed shelves: Infrastructure, Network, Applications, Security, Runbooks & DR, Vendors & Contracts, Employee Help (Requester view)
 - [x] Home page: recently updated, recently viewed, favorites
-- [ ] Home page: my drafts and reviews, review queue count (**with §7.7**)
+- [x] Home page: my drafts and reviews; review queue count in the header for Knowledge Managers (done with §7.7)
 - [x] Book page with the left sidebar tree; page view with breadcrumbs and the right sidebar TOC built from headings
 - [x] Copy-link icon on hovered headings and paragraphs that scrolls to and highlights the target (done with the renderer in §7.6)
 - [x] Drag-and-drop sorting within a book (keyboard and arrow buttons too); pages move between chapters by indenting. Books on a shelf are chosen and ordered on the shelf's Edit screen. Moving pages and chapters **across books** uses Move (page) and Edit → Move (chapter) instead of a multi-book drag view; permissions are recomputed and old URLs redirect.
@@ -2545,12 +2545,12 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] Page includes: an insert dialog (page + section picker), rendering with permission placeholders, a depth limit of 3, cycle detection, and re-rendering the including pages when the source page publishes
 
 ### 7.7 Revisions and review
-- [ ] Save, Submit and Publish behave per the table in section 5.3; one open review per page; supersede rules
-- [ ] Review queue for Knowledge Managers: diff against the live version, approve, or reject with a comment
-- [ ] Revision history list (version, author, time, summary, state)
-- [ ] Side-by-side diff of any two revisions (aligned by anchor, word-level inside blocks)
-- [ ] Restore creates a new revision, following the same review rules
-- [ ] Publishing rebuilds `page_blocks` and `page_links` in the same transaction
+- [x] Save, Submit and Publish behave per the table in section 5.3; one open review per page; supersede rules
+- [x] Review queue for Knowledge Managers: diff against the live version, approve, or reject with a comment
+- [x] Revision history list (version, author, time, summary, state)
+- [x] Side-by-side diff of any two revisions (aligned by anchor, word-level inside blocks)
+- [x] Restore creates a new revision, following the same review rules
+- [x] Publishing rebuilds `page_blocks` and `page_links` in the same transaction
 
 ### 7.8 Page metadata
 - [ ] Name/value tags on shelves, books, chapters and pages: autocomplete, tag browser (names → values → items), tag filters

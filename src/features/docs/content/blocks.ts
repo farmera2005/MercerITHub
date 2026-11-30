@@ -18,7 +18,7 @@ export function textOf(node: PMNode): string {
 }
 
 /** Text of a block, with child blocks separated by newlines (tables: cells by " | "). */
-function blockText(node: PMNode): string {
+export function blockText(node: PMNode): string {
   if (node.type === "table") {
     return (node.content ?? [])
       .map((row) => (row.content ?? []).map((cell) => blockText(cell).replace(/\s+/g, " ").trim()).join(" | "))

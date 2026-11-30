@@ -4,7 +4,7 @@ import type { Actor } from "@/server/actor";
 import { assertCanOn } from "@/server/authz";
 import { db } from "@/server/db";
 import { redis } from "@/server/queue";
-import { PMDocSchema } from "./revisions";
+import { PMDocSchema } from "../content/doc-schema";
 
 /**
  * Autosave buffer (every 10 s while editing) and "someone else is editing" presence.

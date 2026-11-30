@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { after } from "next/server";
 import { notFound, redirect } from "next/navigation";
-import { FolderInput, Pencil, Shield } from "lucide-react";
+import { FolderInput, History, Pencil, Shield } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
@@ -68,6 +68,15 @@ export default async function PageView({ params }: PageProps<"/books/[book]/page
                 <Badge variant="outline">{page.status === "IN_REVIEW" ? "In review" : "Draft"}</Badge>
               )}
               {page.owner && <span>· Owner: {page.owner.name}</span>}
+              {page.status === "PUBLISHED" && page.pendingRevisionId && (
+                <Badge variant="outline" data-testid="edit-in-review">
+                  {can(actor, "docs.review") ? (
+                    <Link href={`/reviews/${page.pendingRevisionId}`}>Edit in review</Link>
+                  ) : (
+                    "Edit in review"
+                  )}
+                </Badge>
+              )}
             </p>
           </div>
           <div className="no-print flex flex-wrap items-center gap-1">
@@ -79,6 +88,11 @@ export default async function PageView({ params }: PageProps<"/books/[book]/page
                 </Link>
               </Button>
             )}
+            <Button asChild variant="ghost" size="sm">
+              <Link href={`${base}/history`}>
+                <History /> History
+              </Link>
+            </Button>
             {canUpdate && (
               <Button asChild variant="ghost" size="sm">
                 <Link href={`${base}/move`}>

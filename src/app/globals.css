@@ -325,3 +325,15 @@
     @apply -left-11;
   }
 }
+
+@layer components {
+  .doc-diff del {
+    @apply bg-danger/25 text-danger line-through decoration-2;
+  }
+  .doc-diff ins {
+    @apply bg-info/25 no-underline;
+  }
+  .doc-diff > * + * {
+    @apply mt-2;
+  }
+}

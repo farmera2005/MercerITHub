@@ -13,6 +13,7 @@ import { extractBlocks, docText } from "../content/blocks";
 import { ensureBlockIds } from "../content/ids";
 import { extractLinks } from "../content/links";
 import { renderDocHtml } from "../content/render";
+import { PMDocSchema } from "../content/doc-schema";
 import type { PMDoc } from "../content/types";
 import { renamePage } from "./structure";
 
@@ -24,10 +25,7 @@ import { renamePage } from "./structure";
  * - One open (draft/in-review) revision per page: a newer submission supersedes it.
  */
 
-export const PMDocSchema = z.custom<PMDoc>(
-  (v) => !!v && typeof v === "object" && (v as PMDoc).type === "doc" && Array.isArray((v as PMDoc).content),
-  "Invalid document",
-);
+export { PMDocSchema };
 
 export const SavePageInput = z.object({
   pageId: z.uuid(),

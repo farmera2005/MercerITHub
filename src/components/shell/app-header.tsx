@@ -17,7 +17,15 @@ export function roleLabels(actor: Actor): string[] {
 }
 
 /** Top bar for every signed-in page. Server component: permission checks via can(). */
-export function AppHeader({ actor, appName }: { actor: Actor; appName: string }) {
+export function AppHeader({
+  actor,
+  appName,
+  reviewCount = 0,
+}: {
+  actor: Actor;
+  appName: string;
+  reviewCount?: number;
+}) {
   return (
     <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 no-print sticky top-0 z-40 border-b backdrop-blur">
       <div className="mx-auto flex h-14 max-w-screen-2xl items-center gap-4 px-4">
@@ -29,6 +37,19 @@ export function AppHeader({ actor, appName }: { actor: Actor; appName: string })
           <Link href="/shelves" className="hover:bg-accent rounded-md px-3 py-1.5">
             Docs
           </Link>
+          {can(actor, "docs.review") && (
+            <Link href="/reviews" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
+              Reviews
+              {reviewCount > 0 && (
+                <span
+                  className="bg-primary text-primary-foreground rounded-full px-1.5 text-xs"
+                  data-testid="review-count"
+                >
+                  {reviewCount}
+                </span>
+              )}
+            </Link>
+          )}
           {can(actor, "docs.manageTemplates") && (
             <Link href="/templates" className="hover:bg-accent rounded-md px-3 py-1.5">
               Templates
