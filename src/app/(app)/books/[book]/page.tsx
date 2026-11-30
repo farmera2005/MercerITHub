@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { DeleteButton } from "@/features/docs/components/delete-button";
 import { FavoriteButton } from "@/features/docs/components/favorite-button";
+import { StatusBadge } from "@/features/docs/components/status-badge";
+import { TagList } from "@/features/docs/components/tag-list";
+import { getTags } from "@/features/docs/service/metadata";
 import { isFavorite } from "@/features/docs/service/personal";
 import { getBook } from "@/features/docs/service/tree";
 import { bookUrl, chapterUrl, pageUrl, shelfUrl } from "@/features/docs/urls";
@@ -22,11 +25,12 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
   const from = (await searchParams).shelf;
   const shelf = shelves.find((s) => s.slug === from) ?? shelves[0];
   const ref = { type: "BOOK" as const, id: book.id };
-  const [canCreate, canUpdate, canDelete, fav] = await Promise.all([
+  const [canCreate, canUpdate, canDelete, fav, tags] = await Promise.all([
     can(actor, "create", ref),
     can(actor, "update", ref),
     can(actor, "delete", ref),
     isFavorite(actor, "BOOK", book.id),
+    getTags("BOOK", book.id),
   ]);
   return (
     <main className="grid max-w-4xl gap-6 py-6">
@@ -41,6 +45,9 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
         <div>
           <h1 className="text-2xl font-semibold">{book.name}</h1>
           {book.description && <p className="text-muted-foreground mt-1">{book.description}</p>}
+          <div className="mt-2">
+            <TagList tags={tags} />
+          </div>
           {shelves.length > 1 && (
             <p className="text-muted-foreground mt-1 text-xs">On shelves: {shelves.map((s) => s.name).join(", ")}</p>
           )}
@@ -106,7 +113,9 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
                       <Link href={pageUrl(book.slug, p.slug)} className="hover:underline">
                         {p.title}
                       </Link>
-                      {p.status !== "PUBLISHED" && <span className="text-muted-foreground ml-2 text-xs">draft</span>}
+                      <span className="ml-2 inline-flex gap-1">
+                        <StatusBadge status={p.status} editInReview={p.editInReview} isSensitive={p.isSensitive} />
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -117,7 +126,9 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
               <Link href={pageUrl(book.slug, n.slug)} className="hover:underline">
                 {n.title}
               </Link>
-              {n.status !== "PUBLISHED" && <span className="text-muted-foreground ml-2 text-xs">draft</span>}
+              <span className="ml-2 inline-flex gap-1">
+                <StatusBadge status={n.status} editInReview={n.editInReview} isSensitive={n.isSensitive} />
+              </span>
             </li>
           ),
         )}

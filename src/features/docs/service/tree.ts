@@ -44,7 +44,16 @@ export async function getBookTree(actor: Actor, bookId: string): Promise<TreeNod
     db.page.findMany({
       where: { bookId, deletedAt: null },
       orderBy: [{ sortOrder: "asc" }, { title: "asc" }],
-      select: { id: true, slug: true, title: true, status: true, chapterId: true, sortOrder: true, isSensitive: true },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        status: true,
+        chapterId: true,
+        sortOrder: true,
+        isSensitive: true,
+        pendingRevisionId: true,
+      },
     }),
   ]);
   const visiblePages = pages.filter((p) => pageIds.has(p.id));
@@ -59,7 +68,14 @@ export async function getBookTree(actor: Actor, bookId: string): Promise<TreeNod
       sortOrder: c.sortOrder,
       pages: visiblePages
         .filter((p) => p.chapterId === c.id)
-        .map(({ id, slug, title, status, isSensitive }) => ({ id, slug, title, status, isSensitive })),
+        .map(({ id, slug, title, status, isSensitive, pendingRevisionId }) => ({
+          id,
+          slug,
+          title,
+          status,
+          isSensitive,
+          editInReview: status === "PUBLISHED" && !!pendingRevisionId,
+        })),
     });
   }
   for (const p of visiblePages.filter((x) => !x.chapterId)) {
@@ -70,6 +86,7 @@ export async function getBookTree(actor: Actor, bookId: string): Promise<TreeNod
       title: p.title,
       status: p.status,
       isSensitive: p.isSensitive,
+      editInReview: p.status === "PUBLISHED" && !!p.pendingRevisionId,
       sortOrder: p.sortOrder,
     });
   }
@@ -99,7 +116,15 @@ export async function getChapter(actor: Actor, bookSlug: string, chapterSlug: st
   const pages = await db.page.findMany({
     where: { chapterId: chapter.id, deletedAt: null },
     orderBy: [{ sortOrder: "asc" }, { title: "asc" }],
-    select: { id: true, slug: true, title: true, status: true, updatedAt: true },
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      status: true,
+      updatedAt: true,
+      pendingRevisionId: true,
+      isSensitive: true,
+    },
   });
   return { book, chapter, pages: pages.filter((p) => pageIds.has(p.id)) };
 }

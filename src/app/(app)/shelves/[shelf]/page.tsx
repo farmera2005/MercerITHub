@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { DeleteButton } from "@/features/docs/components/delete-button";
 import { FavoriteButton } from "@/features/docs/components/favorite-button";
+import { TagList } from "@/features/docs/components/tag-list";
+import { getTags } from "@/features/docs/service/metadata";
 import { isFavorite } from "@/features/docs/service/personal";
 import { getShelf, resolveOldSlug } from "@/features/docs/service/tree";
 import { bookUrl, shelfUrl } from "@/features/docs/urls";
@@ -24,9 +26,10 @@ export default async function ShelfPage({ params }: PageProps<"/shelves/[shelf]"
     notFound();
   }
   const { shelf, books } = data;
-  const [canAddBook, fav] = await Promise.all([
+  const [canAddBook, fav, tags] = await Promise.all([
     can(actor, "create", { type: "SHELF", id: shelf.id }),
     isFavorite(actor, "SHELF", shelf.id),
+    getTags("SHELF", shelf.id),
   ]);
   const manage = can(actor, "docs.manageShelves");
   return (
@@ -36,6 +39,9 @@ export default async function ShelfPage({ params }: PageProps<"/shelves/[shelf]"
         <div>
           <h1 className="text-2xl font-semibold">{shelf.name}</h1>
           {shelf.description && <p className="text-muted-foreground mt-1 max-w-3xl">{shelf.description}</p>}
+          <div className="mt-2">
+            <TagList tags={tags} />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <FavoriteButton type="SHELF" id={shelf.id} initial={fav} />

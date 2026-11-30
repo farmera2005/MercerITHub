@@ -11,6 +11,13 @@ export interface Schedule {
 
 /** Recurring jobs (BullMQ job schedulers, registered by the worker on every start). */
 export const schedules: Schedule[] = [
+  {
+    id: "rescan-pending-files",
+    queue: "files",
+    job: "rescanPending",
+    cron: "*/10 * * * *",
+    description: "Re-queue uploads still waiting for a virus scan",
+  },
   // Before the 01:30-02:30 backups, so the dump has the fresh directory.
   { id: "entra-sync", queue: "sync", job: "entraUsers", cron: "45 0 * * *", description: "Entra ID directory sync" },
   {

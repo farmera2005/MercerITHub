@@ -2553,12 +2553,17 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] Publishing rebuilds `page_blocks` and `page_links` in the same transaction
 
 ### 7.8 Page metadata
-- [ ] Name/value tags on shelves, books, chapters and pages: autocomplete, tag browser (names → values → items), tag filters
-- [ ] Page owner and review date; a stale-docs report (past due, due within 30 days, grouped by owner) with CSV export. Reminder emails come in Phase 2.
-- [ ] Status badges (Draft, In review, Published, "Edit in review")
-- [ ] Sensitive flag with the rules from section 5.2, and a visible banner on Sensitive pages
-- [ ] "Was this helpful?" (yes or no, with an optional comment) and a feedback report
-- [ ] Attachments: upload limits, ClamAV scan with `PENDING`/`CLEAN`/`INFECTED` states, quarantine, the permission-checked download route
+- [x] Name/value tags on shelves, books, chapters and pages: autocomplete, tag browser (names → values → items), tag filters
+  - Tags match case-insensitively; the browser, suggestions and item lists only show tags on things the viewer can see. Search filters by tag come with §7.9.
+- [x] Page owner and review date; a stale-docs report (past due, due within 30 days, grouped by owner) with CSV export. Reminder emails come in Phase 2.
+  - The page's author is its first owner; owners must be IT staff (roles holding `docs.staleReport`). Pages without a review date can be included with a toggle.
+- [x] Status badges (Draft, In review, Published, "Edit in review")
+- [x] Sensitive flag with the rules from section 5.2, and a visible banner on Sensitive pages
+- [x] "Was this helpful?" (yes or no, with an optional comment) and a feedback report
+- [x] Attachments: upload limits, ClamAV scan with `PENDING`/`CLEAN`/`INFECTED` states, quarantine, the permission-checked download route
+  - Images pasted or dropped into the editor upload to the page, wait for the scan, then insert; other files insert as links and are listed under Attachments.
+  - Every scan outcome is audited. A `files.rescanPending` job (every 10 minutes) re-queues uploads whose scan job was lost.
+  - E2E runs the real worker against `tests/fake-clamd.mjs`, which flags the EICAR marker.
 
 ### 7.9 Search
 - [ ] `page_blocks` and title indexing; a query builder with permission filtering; ranking; `ts_headline` snippets

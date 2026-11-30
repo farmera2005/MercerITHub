@@ -4,7 +4,7 @@ import { systemActor } from "./actor";
 import { audit, changedFields } from "./audit";
 import { db } from "./db";
 import { AuditMissingError } from "./errors";
-import { afterCommit, mutate } from "./mutate";
+import { afterCommit, mutate, unchanged } from "./mutate";
 import { getSetting, setSetting, clearSettingsCache } from "./settings";
 
 const actor = systemActor();
@@ -33,6 +33,12 @@ describe("mutate() + audit()", () => {
       }),
     ).rejects.toBeInstanceOf(AuditMissingError);
     expect(await db.tag.count()).toBe(0);
+  });
+
+  it("allows a no-op mutation without an audit event only when it says unchanged()", async () => {
+    await expect(mutate(actor, async () => unchanged())).resolves.toBeUndefined();
+    expect(await db.auditEvent.count()).toBe(0);
+    expect(() => unchanged()).toThrow(/inside mutate/);
   });
 
   it("rolls back the audit event when the change fails", async () => {

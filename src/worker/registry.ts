@@ -2,6 +2,7 @@ import type { Job } from "bullmq";
 import type { JobName, QueueName } from "@/server/queue";
 import { purgeAuditEvents, purgeRecycleBin, verifyPermissions } from "./jobs/maintenance";
 import { entraUsers } from "./jobs/sync";
+import { rescanPending, scan } from "./jobs/files";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -20,5 +21,9 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
   },
   sync: {
     entraUsers: () => entraUsers(),
+  },
+  files: {
+    scan: (job) => scan(job as never),
+    rescanPending: () => rescanPending(),
   },
 };

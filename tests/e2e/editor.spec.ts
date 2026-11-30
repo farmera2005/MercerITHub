@@ -167,7 +167,7 @@ test.describe("templates", () => {
 
     await page.goto("/books/scale-house/edit");
     await page.getByLabel("Default template for new pages").selectOption({ label: "Site visit checklist template" });
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(/\/books\/scale-house$/);
     await page.goto("/books/scale-house/page/new");
     await expect(page.getByLabel("Start from")).toHaveValue(/.+/);

@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
+import { csvCell } from "@/lib/csv";
 
 export const AuditQuery = z.object({
   q: z.string().trim().max(200).optional(), // matches action, summary, entity id
@@ -61,13 +62,6 @@ const CSV_COLUMNS = [
   "before",
   "after",
 ];
-
-function csvCell(v: unknown): string {
-  const s = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v);
-  // Neutralise spreadsheet formulas (CSV injection) and quote.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 
 /** Streams matching audit events as CSV (max 100k rows), newest first. */
 export function auditCsvStream(q: AuditQuery): ReadableStream<Uint8Array> {

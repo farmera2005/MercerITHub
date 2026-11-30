@@ -50,6 +50,19 @@ export function AppHeader({
               )}
             </Link>
           )}
+          <Link href="/tags" className="hover:bg-accent rounded-md px-3 py-1.5">
+            Tags
+          </Link>
+          {can(actor, "docs.staleReport") && (
+            <Link href="/reports/stale-docs" className="hover:bg-accent rounded-md px-3 py-1.5">
+              Stale docs
+            </Link>
+          )}
+          {can(actor, "docs.review") && (
+            <Link href="/reports/feedback" className="hover:bg-accent rounded-md px-3 py-1.5">
+              Feedback
+            </Link>
+          )}
           {can(actor, "docs.manageTemplates") && (
             <Link href="/templates" className="hover:bg-accent rounded-md px-3 py-1.5">
               Templates

@@ -18,6 +18,7 @@ import { discardDraftAction, heartbeatAction, saveDraftAction } from "../editor-
 import { docExtensions } from "./extensions";
 import { PagePicker } from "./page-picker";
 import { Toolbar } from "./toolbar";
+import { FileUploads } from "./uploads";
 
 type Mode = "WYSIWYG" | "MARKDOWN";
 
@@ -54,10 +55,6 @@ const HEARTBEAT_MS = 15_000;
 
 export function PageEditor(props: PageEditorProps) {
   const router = useRouter();
-  const extensions = useMemo(
-    () => [...docExtensions(), Placeholder.configure({ placeholder: "Start writing, or pick a block type above…" })],
-    [],
-  );
   const [title, setTitle] = useState(props.initialTitle);
   const [mode, setMode] = useState<Mode>(props.initialMode);
   const [markdown, setMarkdown] = useState(() =>
@@ -73,6 +70,16 @@ export function PageEditor(props: PageEditorProps) {
   const [pending, start] = useTransition();
   // The document as of the last mode switch: Markdown parsing reconciles anchors against it.
   const [baseDoc, setBaseDoc] = useState<PMDoc>(props.initialContent);
+  const pageId = props.pageId;
+  const extensions = useMemo(
+    () => [
+      ...docExtensions(),
+      Placeholder.configure({ placeholder: "Start writing, or pick a block type above…" }),
+      // Paste or drop images and files (pages only; templates have nowhere to attach them).
+      FileUploads.configure({ pageId, onError: (message) => setError(message) }),
+    ],
+    [pageId],
+  );
 
   const editor = useEditor({
     extensions,

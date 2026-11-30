@@ -53,3 +53,8 @@ export const ROLE_MATRIX: Record<Role, readonly SystemAction[]> = {
 export function roleAllows(roles: readonly Role[], action: SystemAction): boolean {
   return roles.some((r) => ROLE_MATRIX[r].includes(action));
 }
+
+/** Roles that hold a system action (e.g. who can own docs). Keeps role lists out of queries. */
+export function rolesWith(action: SystemAction): Role[] {
+  return (Object.keys(ROLE_MATRIX) as Role[]).filter((r) => ROLE_MATRIX[r].includes(action));
+}

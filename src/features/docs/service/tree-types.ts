@@ -5,6 +5,16 @@ export type TreeNode =
       id: string;
       slug: string;
       name: string;
-      pages: Array<{ id: string; slug: string; title: string; status: string; isSensitive: boolean }>;
+      pages: TreePage[];
     }
-  | { type: "PAGE"; id: string; slug: string; title: string; status: string; isSensitive: boolean };
+  | ({ type: "PAGE" } & TreePage);
+
+export interface TreePage {
+  id: string;
+  slug: string;
+  title: string;
+  status: string;
+  isSensitive: boolean;
+  /** Published with an edit waiting for review. */
+  editInReview: boolean;
+}

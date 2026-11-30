@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { updateBookAction } from "@/features/docs/actions";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { EntityForm } from "@/features/docs/components/entity-form";
+import { TagsForm } from "@/features/docs/components/tags-form";
+import { getTags } from "@/features/docs/service/metadata";
 import { listTemplates } from "@/features/docs/service/templates";
 import { getBook, listShelves } from "@/features/docs/service/tree";
 import { bookUrl } from "@/features/docs/urls";
@@ -20,6 +22,7 @@ export default async function EditBookPage({ params }: PageProps<"/books/[book]/
   const shelves = manageShelves ? (await listShelves(actor)).map((s) => ({ id: s.id, name: s.name })) : undefined;
   const current = book.shelves.map((s) => s.shelfId);
   const templates = (await listTemplates()).map((t) => ({ id: t.id, name: t.name }));
+  const tags = await getTags("BOOK", book.id);
   async function submit(v: { name: string; description?: string; shelfIds?: string[]; templateId?: string }) {
     "use server";
     return updateBookAction({
@@ -47,6 +50,10 @@ export default async function EditBookPage({ params }: PageProps<"/books/[book]/
         }}
         submitLabel="Save"
       />
+      <section className="mt-4 grid gap-3">
+        <h2 className="font-medium">Tags</h2>
+        <TagsForm entity={{ type: "BOOK", id: book.id }} initial={tags} />
+      </section>
     </main>
   );
 }

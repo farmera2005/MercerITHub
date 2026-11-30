@@ -6,6 +6,7 @@ import { ForbiddenError, NotFoundError } from "../errors";
 import { roleAllows, type SystemAction } from "./matrix";
 
 export type { SystemAction } from "./matrix";
+export { rolesWith } from "./matrix";
 
 /** Content actions on shelves, books, chapters and pages. */
 export type DocAction = "view" | "create" | "update" | "delete";

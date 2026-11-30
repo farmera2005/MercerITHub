@@ -13,6 +13,7 @@ export const queues = {
     description: "Virus-scan uploaded files",
     jobs: {
       scan: z.object({ attachmentId: z.uuid() }),
+      rescanPending: z.object({}).optional(),
     },
   },
   imports: {

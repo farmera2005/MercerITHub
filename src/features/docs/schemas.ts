@@ -44,3 +44,22 @@ export const ReorderBookInput = z.object({
 export const DeleteEntityInput = EntityRefSchema;
 export const RestoreEntityInput = EntityRefSchema;
 export const ToggleFavoriteInput = EntityRefSchema;
+
+// Page metadata (§7.8)
+export const TagInput = z.object({
+  name: z.string().trim().min(1, "Tag name is required.").max(60),
+  value: z.string().trim().max(120).default(""),
+});
+export const SetTagsInput = z.object({ entity: EntityRefSchema, tags: z.array(TagInput).max(50) });
+export const PageMetaInput = z.object({
+  pageId: id,
+  ownerId: id.nullable().optional(),
+  reviewDueAt: z.coerce.date().nullable().optional(),
+  isSensitive: z.boolean().optional(),
+});
+export const FeedbackInput = z.object({
+  pageId: id,
+  helpful: z.boolean(),
+  comment: z.string().trim().max(2000).optional(),
+});
+export const DeleteAttachmentInput = z.object({ id });

@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { DeleteButton } from "@/features/docs/components/delete-button";
 import { FavoriteButton } from "@/features/docs/components/favorite-button";
+import { StatusBadge } from "@/features/docs/components/status-badge";
+import { TagList } from "@/features/docs/components/tag-list";
+import { getTags } from "@/features/docs/service/metadata";
 import { isFavorite } from "@/features/docs/service/personal";
 import { getChapter, resolveOldSlug } from "@/features/docs/service/tree";
 import { bookUrl, chapterUrl, pageUrl } from "@/features/docs/urls";
@@ -25,11 +28,12 @@ export default async function ChapterPage({ params }: PageProps<"/books/[book]/c
   }
   const { book, chapter, pages } = data;
   const ref = { type: "CHAPTER" as const, id: chapter.id };
-  const [canCreate, canUpdate, canDelete, fav] = await Promise.all([
+  const [canCreate, canUpdate, canDelete, fav, tags] = await Promise.all([
     can(actor, "create", ref),
     can(actor, "update", ref),
     can(actor, "delete", ref),
     isFavorite(actor, "CHAPTER", chapter.id),
+    getTags("CHAPTER", chapter.id),
   ]);
   return (
     <main className="grid max-w-4xl gap-6 py-6">
@@ -38,6 +42,9 @@ export default async function ChapterPage({ params }: PageProps<"/books/[book]/c
         <div>
           <h1 className="text-2xl font-semibold">{chapter.name}</h1>
           {chapter.description && <p className="text-muted-foreground mt-1">{chapter.description}</p>}
+          <div className="mt-2">
+            <TagList tags={tags} />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <FavoriteButton type="CHAPTER" id={chapter.id} initial={fav} />
@@ -73,7 +80,13 @@ export default async function ChapterPage({ params }: PageProps<"/books/[book]/c
             <Link href={pageUrl(book.slug, p.slug)} className="hover:underline">
               {p.title}
             </Link>
-            {p.status !== "PUBLISHED" && <span className="text-muted-foreground ml-2 text-xs">draft</span>}
+            <span className="ml-2 inline-flex gap-1">
+              <StatusBadge
+                status={p.status}
+                editInReview={p.status === "PUBLISHED" && !!p.pendingRevisionId}
+                isSensitive={p.isSensitive}
+              />
+            </span>
           </li>
         ))}
       </ul>

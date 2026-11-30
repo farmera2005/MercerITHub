@@ -1,9 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
-import { E2E_BASE_URL, E2E_ENV, E2E_PORT, OIDC_PORT, e2eDatabaseUrl } from "./tests/e2e/env";
+import { CLAMD_PORT, E2E_BASE_URL, E2E_ENV, E2E_PORT, OIDC_PORT, e2eDatabaseUrl } from "./tests/e2e/env";
 
 /**
- * End-to-end tests against a production build, the Entra stand-in (docker/dev/oidc) and a
- * dedicated database (<DATABASE_URL db>_e2e), recreated by tests/e2e/global-setup.ts.
+ * End-to-end tests against a production build, the Entra stand-in (docker/dev/oidc), the real
+ * worker with a fake clamd (tests/fake-clamd.mjs), a dedicated database (<DATABASE_URL db>_e2e,
+ * recreated by tests/e2e/global-setup.ts) and Redis database 1.
  *   pnpm build && pnpm test:e2e
  * Locally, PW_CHROMIUM_PATH can point at a preinstalled Chromium.
  */
@@ -38,6 +39,24 @@ export default defineConfig({
       url: `http://localhost:${OIDC_PORT}/healthz`,
       reuseExistingServer: !process.env.CI,
       env: { OIDC_PORT: String(OIDC_PORT), OIDC_REDIRECT_URIS: `${baseURL}/api/auth/callback/entra` },
+    },
+    {
+      command: `node tests/fake-clamd.mjs ${CLAMD_PORT}`,
+      port: CLAMD_PORT,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      // The real worker (virus scans and other jobs), run from source.
+      command: "pnpm exec tsx --conditions=react-server src/worker/index.ts",
+      wait: { stdout: /worker started/ },
+      stdout: "pipe",
+      timeout: 60_000,
+      env: {
+        ...E2E_ENV,
+        DATABASE_URL: e2eDatabaseUrl(),
+        LOG_LEVEL: "info",
+        WORKER_HEARTBEAT_FILE: ".data/e2e-worker-heartbeat",
+      },
     },
     {
       command: "pnpm start",

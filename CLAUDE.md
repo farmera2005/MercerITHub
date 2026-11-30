@@ -18,7 +18,7 @@ Mercer Landmark IT Hub: a self-hosted IT documentation wiki (BookStack-style) pl
 
 - Validate every input with zod. Share schemas between the UI, the API and OpenAPI (`features/*/schemas.ts`).
 - All permission checks go through one helper: `can(actor, action, resource)` in `src/server/authz`. Never check roles inline, in components, routes or services.
-- Every create, update or delete writes an audit event **in the same transaction**: use `mutate(actor, async (tx) => …)` and call `audit(tx, …)` inside it.
+- Every create, update or delete writes an audit event **in the same transaction**: use `mutate(actor, async (tx) => …)` and call `audit(tx, …)` inside it. A path that turns out to write nothing calls `unchanged()` instead.
 - Feature folders: `src/features/docs`, `src/features/tickets`, `src/features/ai`, `src/features/integrations` (plus `src/features/admin`). Next.js routes in `src/app` stay thin and call feature services.
 - Vitest for unit tests, Playwright for main flows. Keep the seed script (`pnpm db:seed`) producing realistic demo data (sites, docs, tickets).
 - No secrets in the repo: `.env.example` only. Production secrets come from Docker secrets (`/run/secrets/*`).

@@ -1,6 +1,9 @@
 /** Environment for the app under test and the e2e seed (they must share AUTH_SECRET: TOTP secrets are encrypted with it). */
 export const E2E_PORT = 3000;
 export const OIDC_PORT = 4400;
+/** The fake clamd (tests/fake-clamd.mjs); not 3310, so a real local ClamAV doesn't clash. */
+export const CLAMD_PORT = 3311;
+export const E2E_FILES_ROOT = ".data/e2e-files";
 export const E2E_BASE_URL = `http://localhost:${E2E_PORT}`;
 
 export const E2E_ENV: Record<string, string> = {
@@ -15,7 +18,18 @@ export const E2E_ENV: Record<string, string> = {
   BREAKGLASS_ENABLED: "true",
   BREAKGLASS_ALLOWED_CIDRS: "127.0.0.1/32,::1/128",
   LOG_LEVEL: "warn",
+  REDIS_URL: e2eRedisUrl(),
+  CLAMAV_HOST: "127.0.0.1",
+  CLAMAV_PORT: String(CLAMD_PORT),
+  FILES_ROOT: E2E_FILES_ROOT,
 };
+
+/** Redis database 1, so e2e jobs never reach a dev worker on database 0. */
+export function e2eRedisUrl(): string {
+  const url = new URL(process.env.REDIS_URL ?? "redis://localhost:6379");
+  url.pathname = "/1";
+  return url.toString();
+}
 
 export function e2eDatabaseUrl(): string {
   const url = new URL(process.env.DATABASE_URL ?? "postgresql://ithub:ithub@localhost:5432/ithub");

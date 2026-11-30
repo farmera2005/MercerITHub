@@ -56,7 +56,7 @@ test.describe("docs structure and navigation", () => {
     // Rename the chapter; the old URL redirects
     await page.goto("/books/branch-firewalls/chapter/celina/edit");
     await page.getByLabel("Name").fill("Celina HQ");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Celina HQ" })).toBeVisible();
     await page.goto("/books/branch-firewalls/chapter/celina");
     await expect(page).toHaveURL(/\/chapter\/celina-hq$/);

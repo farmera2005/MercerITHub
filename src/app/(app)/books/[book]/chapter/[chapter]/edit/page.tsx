@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { moveChapterAction, updateChapterAction } from "@/features/docs/actions";
 import { Breadcrumbs } from "@/features/docs/components/breadcrumbs";
 import { EntityForm } from "@/features/docs/components/entity-form";
+import { TagsForm } from "@/features/docs/components/tags-form";
+import { getTags } from "@/features/docs/service/metadata";
 import { getChapter, listBooks } from "@/features/docs/service/tree";
 import { bookUrl, chapterUrl } from "@/features/docs/urls";
 import { can } from "@/server/authz";
@@ -16,6 +18,7 @@ export default async function EditChapterPage({ params }: PageProps<"/books/[boo
   const data = await getChapter(actor, bookSlug, slug);
   if (!data || !(await can(actor, "update", { type: "CHAPTER", id: data.chapter.id }))) notFound();
   const { book, chapter } = data;
+  const tags = await getTags("CHAPTER", chapter.id);
   const targets = [];
   for (const b of await listBooks(actor)) {
     if (b.id !== book.id && (await can(actor, "create", { type: "BOOK", id: b.id })))
@@ -42,6 +45,10 @@ export default async function EditChapterPage({ params }: PageProps<"/books/[boo
       <section className="grid gap-4">
         <h1 className="text-xl font-semibold">Edit chapter</h1>
         <EntityForm submit={save} withDescription initial={chapter} submitLabel="Save" />
+      </section>
+      <section className="grid gap-3">
+        <h2 className="font-medium">Tags</h2>
+        <TagsForm entity={{ type: "CHAPTER", id: chapter.id }} initial={tags} />
       </section>
       {targets.length > 0 && (
         <section className="grid gap-4">

@@ -9,6 +9,8 @@ interface MutationContext {
   actor: Actor;
   tx: Tx;
   audits: number;
+  /** Set by unchanged(): the mutation found nothing to write, so no audit event is needed. */
+  unchanged: boolean;
   afterCommit: Array<() => unknown | Promise<unknown>>;
 }
 
@@ -36,9 +38,9 @@ export async function mutate<T>(actor: Actor, fn: (tx: Tx) => Promise<T>, opts: 
   const pending: MutationContext["afterCommit"] = [];
   const result = await db.$transaction(
     async (tx) => {
-      const ctx: MutationContext = { actor, tx, audits: 0, afterCommit: pending };
+      const ctx: MutationContext = { actor, tx, audits: 0, unchanged: false, afterCommit: pending };
       const value = await storage.run(ctx, () => fn(tx));
-      if (ctx.audits === 0) throw new AuditMissingError();
+      if (ctx.audits === 0 && !ctx.unchanged) throw new AuditMissingError();
       return value;
     },
     { timeout: opts.timeout ?? 15_000, maxWait: 5_000, isolationLevel: opts.isolationLevel },
@@ -58,4 +60,14 @@ export function afterCommit(cb: () => unknown | Promise<unknown>): void {
   const ctx = storage.getStore();
   if (!ctx) throw new Error("afterCommit() must be called inside mutate().");
   ctx.afterCommit.push(cb);
+}
+
+/**
+ * Declares that the current mutate() found nothing to change (e.g. saving the same tags again),
+ * so it may finish without an audit event. Only call it on a path that wrote nothing.
+ */
+export function unchanged(): void {
+  const ctx = storage.getStore();
+  if (!ctx) throw new Error("unchanged() must be called inside mutate().");
+  ctx.unchanged = true;
 }
