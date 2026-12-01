@@ -74,10 +74,12 @@ version_ge() { # version_ge 2.24.0 2.20 → true
   done
   return 0
 }
-port_in_use() { # port_in_use 443 → prints what holds it
-  if command -v ss >/dev/null; then ss -Hltnp "sport = :$1" 2>/dev/null | head -n 1
-  elif command -v lsof >/dev/null; then lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | sed -n 2p
+port_in_use() { # port_in_use 443 → prints what holds it; succeeds only if something does
+  local held=""
+  if command -v ss >/dev/null; then held=$(ss -Hltnp "sport = :$1" 2>/dev/null | head -n 1 || true)
+  elif command -v lsof >/dev/null; then held=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | sed -n 2p || true)
   fi
+  [[ -n $held ]] && printf '%s\n' "$held"
 }
 check_machine() { # check_machine <ports…>
   step "Checking this machine"
@@ -256,9 +258,16 @@ check_build_tls() {
   done
 
   # 3. In the browser: a one-time page takes the CA file exported from the firewall.
-  local address
+  local address why=""
   address=$(hostname -I 2>/dev/null | awk '{print $1}')
-  if [[ -n ${2:-} ]] && command -v python3 >/dev/null && command -v openssl >/dev/null && ! port_in_use "$2"; then
+  if [[ -z ${2:-} ]]; then
+    warn "the firewall's certificate authority isn't sent or trusted here; the installer will ask for it in the browser."
+    return
+  fi
+  command -v python3 >/dev/null || why="python3 isn't installed (sudo apt-get install -y python3)"
+  command -v openssl >/dev/null || why="openssl isn't installed (sudo apt-get install -y openssl)"
+  [[ -z $why ]] && port_in_use "$2" >/dev/null && why="port $2 is in use: $(port_in_use "$2")"
+  if [[ -z $why ]]; then
     [[ $2 == 80 ]] || address="${address:-localhost}:$2"
     warn "The firewall doesn't send its certificate authority, and this server doesn't trust it."
     echo
@@ -273,6 +282,7 @@ check_build_tls() {
     return
   fi
 
+  warn "couldn't open the upload page: $why."
   echo "    What the firewall shows for ${failing%% *}:"
   describe_presented "${failing%% *}"
   die "the firewall inspects HTTPS, and its certificate authority couldn't be found: it isn't sent with the
