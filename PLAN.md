@@ -2694,3 +2694,133 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - **The Entra stand-in isn't Entra.** It mirrors Entra's token shape, but your tenant's Conditional Access, consent and app-role assignment can only be confirmed by a real sign-in.
 - **Phase 1 is large** (you chose the whole docs module). I'll report progress section by section (7.1 → 7.13), so you can check the app while it's being built.
 - **Build-on-VM upgrades** depend on GitHub, Docker Hub and npm being reachable at upgrade time. A failed build leaves the running version untouched, because images are only swapped by `up -d` after a successful build.
+
+## 10. Phase 2: ticketing core
+
+Scope (spec): incidents and service requests, queues, the employee portal, quick-create, the priority matrix, SLAs with calendars, email-to-ticket, email notifications, the service catalog with forms and approvals, and canned responses. It also picks up what Phase 1 left for it: page↔ticket links, page-owner reminder emails (decision 7) and the break-glass alert email (decision 8). Answers to the open items are decisions 27 to 32.
+
+Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and AI answers in the portal (Phase 3; Phase 2 leaves their place in the UI); reports, SolarWinds, ADP and imports (Phase 5).
+
+### 10.1 Proposals to approve
+
+| # | Item | Proposal | Why |
+|---|------|----------|-----|
+| A | Mailbox access | Reuse the sign-in app registration. Add Graph `Mail.ReadWrite` and `Mail.Send`, limited to the help desk mailbox in Exchange Online (RBAC for Applications, which Microsoft recommends over the older application access policies). A new **Email** step in the setup wizard (and Admin → Email) shows the exact commands for an Exchange admin, then checks that IT Hub can read and send as that mailbox, and that it can't read another one. | One registration to look after. The check catches a permission that isn't limited to the one mailbox. |
+| B | Switching over from NinjaOne | Email intake stays **off** until an Admin turns it on. It then reads only mail that arrives after that (no backlog), and files each processed message into an "IT Hub" folder in the mailbox, so what it took is visible in Outlook. To switch: stop NinjaOne's pickup of (or forwarding from) the mailbox, then turn intake on. A pilot can point IT Hub at a separate test mailbox first. | Two systems reading one mailbox would turn every email into two tickets (decision 28). |
+| C | Approving by email | An approval email's buttons open the approval page in IT Hub, behind Microsoft sign-in. The decision is made with a button there, never by opening the link. | Mail scanners such as Microsoft Defender Safe Links open every link in a message. A link that approved by itself would approve every request. |
+| D | Who "the manager" is | For catalog items with a manager field (new employee setup, employee departure), the person in that field. Otherwise the requester's manager in Entra (from the nightly sync). If there's neither, the catalog item's fallback approver (default: the Service Desk team lead). | A new employee isn't in Entra yet, so their manager has to come from the form. |
+| E | Graph stand-in for tests | A small local server that imitates the Graph mail endpoints (delta query, messages, attachments, move, sendMail), used in development and tests only, like the Entra stand-in. One test with the real mailbox by you signs off criterion 1. | Email-to-ticket and threading get tested end to end in CI without a real mailbox. |
+| F | Agent features in Phase 2 | All of the spec's agent experience except what needs a later phase: queues with saved filters, bulk actions, keyboard shortcuts, canned responses and macros, @mentions, a collision warning, optional time tracking, merging duplicates, splitting a reply into a new ticket. "Create a problem from incidents" waits for problems (Phase 4). | It's the ticketing core; leaving these out would make Phase 2 hard to use day to day. |
+| G | Replies to closed tickets | Within 3 business days of Resolved, a requester's reply reopens the ticket (spec). After it's Closed, a reply opens a **new** ticket linked to the old one as Related. | A closed ticket's SLA and CSAT stay as they were; the new problem gets its own clock. |
+| H | Notifications | Email (sent from the help desk mailbox) and an in-app notification center, with per-user preferences. Teams in Phase 4. | As the spec, minus the Teams parts. |
+| I | What a new install starts with | Priority matrix and SLA policies from the spec; calendars "Business hours" (Mon to Fri 8:00 to 17:00 Eastern) and "24x7"; no holidays or seasons; the seven catalog items with their forms, approvals and checklists; a starter list of categories and the spec's services; one assignment group, "Service Desk". All editable in Admin. The demo seed adds realistic tickets. | Usable on day one; nothing to set up before the first ticket. |
+| J | Ticket text | Descriptions and replies use the docs editor with a smaller toolbar (bold, lists, links, code, images), without Markdown mode. Stored as sanitized HTML and plain text. Pasted or emailed images become attachments, scanned by ClamAV. | Same editor and sanitizing as the docs; the schema already stores HTML and text. |
+
+### 10.2 Key designs
+
+**Records and status.** Incidents: New, Assigned, In progress, Pending (user, vendor or change), Resolved, Closed. Requests: New, Awaiting approval, Approved, Fulfilling, Fulfilled, Closed, or Rejected. Allowed moves per type live in `features/tickets/state-machines.ts`, unit tested. Resolving needs a resolution code and notes. A job closes Resolved tickets after 3 business days. Numbers come from per-type sequences: INC-001234, REQ-001234.
+
+**Who sees what (`can()`).** Requesters see tickets they raised, that were raised for them, or that they're copied on. Approvers also see what's waiting for their decision. Agents and Admins see all tickets. Internal notes never reach requesters, in the portal or by email. New actions include `ticket.view`, `ticket.create`, `ticket.reply`, `ticket.note`, `ticket.update`, `ticket.assign`, `ticket.resolve`, `ticket.delete`, `approval.decide`, `catalog.manage` and `servicedesk.configure`, each covered by the authz tests.
+
+**Priority.** `priority_rules` holds the impact × urgency matrix, edited as a 3 × 3 grid in Admin. The requester picks urgency; impact starts Low, and an agent confirms or changes it. During a seasonal period, harvest-critical or site-system services at sites in its divisions are raised to the period's impact (and the ticket shows why).
+
+**SLA engine.**
+- Business-time arithmetic is a pure module (`features/tickets/sla/business-time.ts`): add N business minutes to a time, and measure business minutes between two times, against a calendar (weekly hours, holidays, time zone). Tests cover daylight-saving changes, holidays, overnight and weekend spans, and a seasonal calendar taking over mid-clock.
+- Each ticket has a response clock and a resolution clock (`ticket_slas`). P1 uses the 24x7 calendar, P2 to P5 business hours; a site can override its calendar.
+- Pending pauses running clocks; resuming moves the due time later by the business time spent paused. A priority change recalculates due times from the start. Every start, pause, resume, warning, breach and recalculation is an `sla_events` row, shown as the ticket's SLA history.
+- The worker schedules a delayed job for each warning (75%) and due time, plus a once-a-minute sweep as a backstop. Warnings and breaches notify the assignee, the group's team lead and the group's mailbox.
+- Holidays get a repeat rule (a fixed date, or e.g. "fourth Thursday of November"); a yearly job fills in next year's dates. This adds a `rule` column to `calendar_holidays`.
+
+**Email intake** (worker, every 60 s, when turned on).
+- Graph delta query on the Inbox; each message is recorded once (`email_messages`, unique Graph id) and then moved to the "IT Hub" folder.
+- Threading, in order: `[INC-001234]` in the subject; then `In-Reply-To` / `References` against the Message-IDs of mail we sent or received; then Graph's `conversationId`. No match starts a new ticket.
+- Sender: a known user is the requester. Someone in the company's email domains (a setting, filled from the mailbox's domain) who isn't in IT Hub yet is looked up in Graph and added. Anyone else goes to the **review queue**, where an agent turns the email into a ticket or discards it.
+- Cleaning: HTML is sanitized (DOMPurify, as for pages); quoted history and signatures are cut by rules for Outlook, Gmail and Apple Mail, with the full original one click away on the ticket; inline images and attachments are stored and scanned.
+- Skipped, and recorded with the reason: auto-replies (`Auto-Submitted`, `X-Auto-Response-Suppress`, out-of-office subjects), bounces (delivery reports), mail from the help desk mailbox itself or carrying our own `X-ITHub` header, and more than 20 messages an hour from one sender (loop guard; the rest go to the review queue).
+- Outgoing mail: Graph sendMail from the help desk mailbox, `[INC-001234]` in the subject and `In-Reply-To` / `References` set, so replies thread in Outlook and back into IT Hub. Every sent Message-ID is stored.
+- `/api/health/deep` gains `email`: the last successful poll is under 5 minutes old (when intake is on).
+
+**Service catalog.** Each item's form is a list of fields (text, long text, select, multi-select, checkbox, user, date, site, attachment), with required flags, help text and show-if rules; the zod schema that checks a submission is built from that list. On submit, approval steps are resolved to people (design D) and run in order; Approved creates the checklist from task templates (each can depend on a form answer) and moves the request to Fulfilling; when every task is done, the agent marks it Fulfilled. A rejection closes it as Rejected with the approver's comment.
+
+**Portal** (`/portal`, the home page for Requesters).
+- "Describe your problem": keyword search over the docs the person can see. "This solved it" records a deflection. Phase 3 puts AI answers in the same place.
+- A simple form (what's wrong, urgency, site, attachments) and the catalog tiles.
+- My tickets, with a status timeline and the public conversation; replying from the portal; one-click CSAT (1 to 5) when a ticket closes, also from the email.
+- A banner while a major incident is open.
+
+**Agent workspace** (`/tickets`).
+- Queues: My tickets, Unassigned, Breaching soon, one per assignment group, and saved filters (personal or shared). Bulk assign, change status or priority, and merge. Keyboard shortcuts (`j`/`k` to move, `a` assign, `r` reply, `n` internal note, `?` for the list).
+- Ticket page: conversation on the left, with public replies and internal notes clearly colored; properties, SLA clocks, links, tasks and approvals on the right; room for the Phase 3 AI panel.
+- Canned responses insert text and can also set fields (macros). `@name` in a note notifies that agent. A collision warning shows who else has the ticket open or is replying (Redis presence, refreshed every 15 s). Optional time entries per ticket.
+- Quick-create (`/tickets/new`): requester lookup (IT Hub users, then Entra), channel (phone or walk-up), and "resolved on first contact", which creates the ticket resolved.
+- Ticket links: parent/child, related, duplicate of (merge), and "cites KB" page links, shown on the page too.
+- Tickets are in the global search for agents (title and description, trigger-maintained `tsv`).
+
+**Notifications.** Ticket events (created, assigned, replied, status changed, approval needed or decided, SLA warning or breach, mention) go to an outbox job. It writes in-app notifications and queues emails, according to each person's preferences (defaults: requesters get email for their tickets; agents get in-app plus email for assignments and breaches). Email templates are plain, with the ticket number, a short summary and a link.
+
+**API.** `/api/v1/tickets` (create, list, read, reply, update) and `/api/v1/catalog`, declared with `defineEndpoint()` and in the OpenAPI document, so the Phase 5 integrations build on them. Scoped API tokens gain `tickets:read` and `tickets:write`.
+
+**Settings in the browser.** New Admin pages: Services and categories, Assignment groups (team lead, team mailbox), Priority matrix, SLA policies, Calendars (hours, holidays, seasons), Catalog (form builder, approvals, checklists), Canned responses, Email. The setup wizard gains the **Email** step after Microsoft sign-in.
+
+### 10.3 Checklist
+
+#### 10.3.1 Schema and foundations
+- [ ] Migration with the Phase 2 models from §6 (tickets, comments, links, page links, participants, tasks, time entries, canned responses, saved filters, catalog, approvals, priority rules, SLA policies, calendars, seasons, clocks, SLA events, notifications, preferences, email messages, deflections), per-type number sequences, the tickets `tsv` trigger and CHECK constraints; `pnpm db:check-drift` clean.
+- [ ] Bootstrap defaults (proposal I), idempotent, for new and existing installs.
+- [ ] `can()` actions and requester visibility, with authz tests; state machines with tests.
+
+#### 10.3.2 Service desk settings (Admin)
+- [ ] Services, categories (two levels, default group), assignment groups (team lead, mailbox, members).
+- [ ] Priority matrix; SLA policies; calendars with weekly hours, repeating holidays and seasonal periods.
+- [ ] Canned responses and macros.
+
+#### 10.3.3 Tickets
+- [ ] Service: create, update, assign, reply, internal note, status moves, resolve (code and notes), close, auto-close, reopen, reply-after-close (proposal G), links, page links, attachments, merge, split, time entries, soft delete and recycle bin; every change audited.
+- [ ] Activity history on the ticket from the audit log.
+
+#### 10.3.4 SLAs
+- [ ] Business-time module with tests; clocks; pause and resume; recalculation; events; warning and breach jobs plus the sweep; alerts.
+
+#### 10.3.5 Agent workspace
+- [ ] Queues, saved filters, bulk actions, keyboard shortcuts.
+- [ ] Ticket page, canned responses and macros, @mentions, collision warning, time tracking.
+- [ ] Quick-create with requester lookup and first-contact resolution.
+- [ ] Tickets in the global search (agents).
+
+#### 10.3.6 Portal
+- [ ] "Describe your problem" with deflection; the simple form; catalog tiles.
+- [ ] My tickets, status timeline, portal replies, CSAT (portal and email), major incident banner.
+
+#### 10.3.7 Service catalog
+- [ ] Form builder and runtime validation; approval chains (design D) with the approval page and email links (proposal C); checklists from task templates.
+- [ ] The seven catalog items: new employee setup, employee departure, password/MFA reset, software request, hardware request, folder/system access, new site network setup.
+
+#### 10.3.8 Email
+- [ ] Graph mail client and the Graph stand-in (proposal E).
+- [ ] Poller: delta query, threading, sender handling, cleaning, attachments, skip rules, loop guard, filing into the "IT Hub" folder.
+- [ ] Review queue; outgoing mail with threading headers.
+- [ ] Admin → Email and the wizard's Email step (address, company domains, Exchange commands, check, intake on/off); `email` health check.
+
+#### 10.3.9 Notifications
+- [ ] Outbox job, in-app notification center, email templates, preferences page.
+- [ ] Break-glass sign-in alert email (decision 8) and page-owner review reminders (decision 7).
+
+#### 10.3.10 API, seed, docs
+- [ ] Ticket and catalog endpoints with OpenAPI; token scopes.
+- [ ] Demo seed: tickets of every status and channel, with SLA history, approvals and tasks.
+- [ ] Docs: Exchange and Graph setup in `entra-app-registration.md`, switching over from NinjaOne in `install.md`, and a short agent and requester guide in Employee Help.
+
+### 10.4 How Phase 2 acceptance will be checked
+
+| Criterion | How I'll verify it | What you verify |
+|-----------|--------------------|-----------------|
+| An email becomes a ticket within 2 minutes, and a reply threads onto it | Playwright with the Graph stand-in: an email arrives, the ticket appears within 2 minutes (60 s polling); an agent replies, the stand-in receives it with `[INC-…]` and threading headers; the requester's reply lands on the same ticket. Unit tests for threading, cleaning, skip rules and the loop guard. | One email to the real help desk mailbox (or a test mailbox) and one reply |
+| Priority calculates from impact × urgency; the SLA pauses on Pending; breaches alert | Unit tests for the whole matrix and the business-time module. Database tests with a controlled clock: Pending stops the clock and resuming moves the due time by the paused business time; a breach notifies the assignee and the team lead in the app and by email. Playwright shows a paused clock on the ticket. | — |
+| "New employee setup" routes to the manager for approval, then creates its task checklist | Playwright: a request with a manager chosen on the form creates an approval for that manager and an email with a link; the manager approves on the approval page; the request moves to Fulfilling with its checklist (AD account, M365 license, groups, hardware, AgVantage access). | Optionally, one request through the real flow |
+
+### 10.5 Risks and notes
+
+- **The Exchange scoping** is done by an Exchange admin in PowerShell. The Email step shows the exact commands and checks the result, including that another mailbox is refused.
+- **Cutting quoted text and signatures** is rule-based and won't be perfect. The full original is always one click away, and the rules are unit tested against real Outlook, Gmail and Apple Mail samples.
+- **NinjaOne and IT Hub must not read the mailbox at the same time** (proposal B).
+- **Phase 2 is large.** I'll report section by section (10.3.1 → 10.3.10), so you can try parts as they land.
