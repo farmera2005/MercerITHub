@@ -15,6 +15,7 @@ const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
   { href: "/admin/sla", label: "SLA policies", permission: "servicedesk.configure" },
   { href: "/admin/calendars", label: "Calendars", permission: "servicedesk.configure" },
   { href: "/admin/canned-responses", label: "Canned responses", permission: "servicedesk.configure" },
+  { href: "/admin/catalog", label: "Catalog", permission: "catalog.manage" },
   { href: "/admin/users", label: "Users", permission: "admin.users" },
   { href: "/admin/groups", label: "Groups", permission: "admin.groups" },
   { href: "/admin/role-defaults", label: "Role defaults", permission: "admin.roleDefaults" },

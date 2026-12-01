@@ -101,7 +101,10 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
     router.refresh();
   }
 
-  const next = nextStatuses(t.type, t.status);
+  // Approving and rejecting a request waiting for approval is the approver's, on the approval page.
+  const next = nextStatuses(t.type, t.status).filter(
+    (s) => s !== "AWAITING_APPROVAL" && s !== "APPROVED" && !(s === "REJECTED" && t.status === "AWAITING_APPROVAL"),
+  );
   const subcats = o.categories.find((c) => c.id === t.categoryId)?.children ?? [];
   const field = (id: string, label: string, el: React.ReactNode) => (
     <div className="grid gap-1">

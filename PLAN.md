@@ -2776,7 +2776,7 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 
 #### 10.3.3 Tickets
 - [x] Service: create, update, assign, reply, internal note, status moves, resolve (code and notes), close, auto-close, reopen, reply-after-close (proposal G), links, page links, attachments, merge, split, time entries, soft delete and recycle bin; every change audited.
-- [ ] Activity history on the ticket from the audit log.
+- [x] Activity history on the ticket from the audit log (the ticket page's History panel, for agents).
 
 #### 10.3.4 SLAs
 - [x] Business-time module with tests; clocks; pause and resume; recalculation; events; the warning and breach sweep; alerts.
@@ -2788,12 +2788,12 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - [x] Tickets in the global search (agents).
 
 #### 10.3.6 Portal
-- [x] "Describe your problem" with deflection; the simple form. (Catalog tiles arrive with §10.3.7.)
+- [x] "Describe your problem" with deflection; the simple form; catalog tiles (§10.3.7).
 - [x] My tickets, status timeline, portal replies, CSAT in the portal, major incident banner. (CSAT from the email arrives with §10.3.9.)
 
 #### 10.3.7 Service catalog
-- [ ] Form builder and runtime validation; approval chains (design D) with the approval page and email links (proposal C); checklists from task templates.
-- [ ] The seven catalog items: new employee setup, employee departure, password/MFA reset, software request, hardware request, folder/system access, new site network setup.
+- [x] Form builder and runtime validation; approval chains (design D) with the approval page and email links (proposal C); checklists from task templates. (The approval page takes the email's `?via=email` link; the email itself is sent from §10.3.9. A request waiting for approval can't be approved or rejected by a status change: only by its approver.)
+- [x] The seven catalog items: new employee setup, employee departure, password/MFA reset, software request, hardware request, folder/system access, new site network setup. (Seeded once by the bootstrap; Admin → Catalog edits them.)
 
 #### 10.3.8 Email
 - [ ] Graph mail client and the Graph stand-in (proposal E).

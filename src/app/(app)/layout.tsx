@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Siren } from "lucide-react";
 import { AppHeader } from "@/components/shell/app-header";
+import { myPendingApprovals } from "@/features/tickets/service/catalog";
 import { openMajorIncidents } from "@/features/tickets/service/queries";
 import { config } from "@/server/config";
 import { requireActor } from "@/server/session";
@@ -9,10 +10,19 @@ import { reviewQueue } from "@/features/docs/service/revisions";
 /** Every page in (app) requires a signed-in, active user. */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const actor = await requireActor();
-  const [reviews, majors] = await Promise.all([reviewQueue(actor), openMajorIncidents()]);
+  const [reviews, majors, approvals] = await Promise.all([
+    reviewQueue(actor),
+    openMajorIncidents(),
+    myPendingApprovals(actor),
+  ]);
   return (
     <div className="min-h-dvh">
-      <AppHeader actor={actor} appName={config().APP_NAME} reviewCount={reviews.length} />
+      <AppHeader
+        actor={actor}
+        appName={config().APP_NAME}
+        reviewCount={reviews.length}
+        approvalCount={approvals.length}
+      />
       {majors.length > 0 && (
         // Spec: a major incident shows a banner to everyone (Teams broadcast comes in Phase 4).
         <div className="bg-danger text-white" role="alert" data-testid="major-incident-banner">

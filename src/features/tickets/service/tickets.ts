@@ -445,12 +445,21 @@ export async function applyStatus(
     });
   }
   if (FINAL.includes(to)) data.closedAt = now;
+  // A rejection (or cancellation) keeps its reason, shown to the requester like a resolution.
+  if ((to === "REJECTED" || to === "CANCELLED") && change.resolutionNotes) {
+    data.resolutionNotes = change.resolutionNotes;
+    data.resolutionCode = to === "REJECTED" ? "Rejected" : "Withdrawn";
+  }
   const reopening = DONE.includes(from) && !DONE.includes(to) && !FINAL.includes(to);
   if (reopening) {
     data.reopenCount = t.reopenCount + 1;
     data.resolvedAt = null;
   }
   await tx.ticket.update({ where: { id: t.id }, data });
+  if (to === "REJECTED" || to === "CANCELLED") {
+    // Nothing left to decide.
+    await tx.approval.updateMany({ where: { ticketId: t.id, status: "PENDING" }, data: { status: "CANCELLED" } });
+  }
   const sla = { ...t, status: to };
 
   // SLA clocks
@@ -510,6 +519,11 @@ export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = n
   const input = ChangeStatusInput.parse(raw);
   return mutate(actor, async (tx) => {
     const t = await loadForUpdate(tx, actor, input.id, "ticket.update");
+    // Approvals are decided by the approver on the approval page (design D), not by a status change.
+    if (input.status === "AWAITING_APPROVAL" || input.status === "APPROVED")
+      throw new BadRequestError("Approval comes from the approver, on the approval page.");
+    if (input.status === "REJECTED" && (await tx.approval.count({ where: { ticketId: t.id, status: "PENDING" } })))
+      throw new BadRequestError("It's waiting for approval: the approver rejects it on the approval page.");
     const changed = await applyStatus(tx, actor, t, input, now);
     if (!changed) {
       unchanged();

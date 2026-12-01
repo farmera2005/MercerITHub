@@ -19,6 +19,7 @@ import {
   UnlinkTicketsInput,
   UpdateTicketInput,
 } from "./schemas";
+import { DecideInput, decideApproval, setTaskDone, submitRequest, SubmitRequestInput } from "./service/catalog";
 import { DeflectionInput, recordDeflection } from "./service/portal";
 import { pingPresence, searchPeople } from "./service/queries";
 import {
@@ -202,10 +203,10 @@ export const deleteFilterAction = serverAction(
   agent,
 );
 
+/** Agents: the full people search. Everyone else: a directory lookup (see searchPeople). */
 export const searchPeopleAction = serverAction(
   z.object({ q: z.string().max(100), agentsOnly: z.boolean().default(false) }),
   (actor, { q, agentsOnly }) => searchPeople(actor, q, { agentsOnly }),
-  agent,
 );
 
 export const presenceAction = serverAction(
@@ -215,3 +216,26 @@ export const presenceAction = serverAction(
 );
 
 export const recordDeflectionAction = serverAction(DeflectionInput, (actor, input) => recordDeflection(actor, input));
+
+export const submitRequestAction = serverAction(SubmitRequestInput, async (actor, input) => {
+  const r = await submitRequest(actor, input);
+  refresh(r.key);
+  return r;
+});
+
+export const decideApprovalAction = serverAction(DecideInput, async (actor, input) => {
+  const r = await decideApproval(actor, input);
+  refresh();
+  revalidatePath("/approvals");
+  return r;
+});
+
+export const setTaskDoneAction = serverAction(
+  z.object({ taskId: z.uuid(), done: z.boolean() }),
+  async (actor, input) => {
+    const r = await setTaskDone(actor, input);
+    refresh();
+    return r;
+  },
+  agent,
+);

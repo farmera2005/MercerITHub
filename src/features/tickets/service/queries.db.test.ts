@@ -107,8 +107,10 @@ describe("the ticket page", () => {
     await expect(getTicketDetail(alex, "INC-999999")).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("the people picker is for agents, and finds people by name or email", async () => {
-    expect(await searchPeople(kim, "pat")).toEqual([]);
+  it("the people picker finds people by name or email; employees get the plain directory", async () => {
+    // Employees get a directory lookup (a request form's person fields): name, email and title only.
+    const [found] = await searchPeople(kim, "pat");
+    expect(Object.keys(found!).sort()).toEqual(["email", "id", "jobTitle", "name"]);
     expect((await searchPeople(alex, "PAT")).map((p) => p.email)).toEqual(["pat@example.com"]);
     expect((await searchPeople(alex, "example.com", { agentsOnly: true })).map((p) => p.name)).toEqual(["alex"]);
   });

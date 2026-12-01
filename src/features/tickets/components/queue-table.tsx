@@ -221,7 +221,11 @@ export function QueueTable({
     return () => window.removeEventListener("keydown", onKey);
   }, [rows, cursor, router, toggle]);
 
-  useEffect(() => rowRefs.current[cursor]?.scrollIntoView({ block: "nearest" }), [cursor]);
+  // Braces matter: browsers now return a Promise from scrollIntoView, and an effect may only
+  // return a clean-up function.
+  useEffect(() => {
+    rowRefs.current[cursor]?.scrollIntoView({ block: "nearest" });
+  }, [cursor]);
 
   async function bulk(change: Record<string, string | null>) {
     setPending(true);

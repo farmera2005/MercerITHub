@@ -7,6 +7,7 @@ import {
   AssignmentGroupInput,
   CalendarInput,
   CannedResponseInput,
+  CatalogItemInput,
   CategoryInput,
   DeleteByIdInput,
   HolidayInput,
@@ -34,6 +35,7 @@ import {
   setActive,
   setGroupAssignable,
 } from "./service/config";
+import { deleteCatalogItem, saveCatalogItem } from "./service/catalog";
 
 /** Server actions behind Admin → Service desk (PLAN.md §10.3.2). */
 const configure = { permission: "servicedesk.configure" } as const;
@@ -180,4 +182,27 @@ export const deleteCannedResponseAction = serverAction(
     done("/admin/canned-responses");
   },
   { permission: "tickets.work" },
+);
+
+// ── Admin → Catalog (§10.3.7)
+
+const catalog = { permission: "catalog.manage" } as const;
+
+export const saveCatalogItemAction = serverAction(
+  CatalogItemInput,
+  async (actor, input) => {
+    const item = await saveCatalogItem(actor, input);
+    done("/admin/catalog", "/portal");
+    return { id: item.id, slug: item.slug };
+  },
+  catalog,
+);
+
+export const deleteCatalogItemAction = serverAction(
+  DeleteByIdInput,
+  async (actor, { id }) => {
+    await deleteCatalogItem(actor, id);
+    done("/admin/catalog", "/portal");
+  },
+  catalog,
 );

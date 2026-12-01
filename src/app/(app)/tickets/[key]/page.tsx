@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { FileText, Lock, Paperclip } from "lucide-react";
 import { pageUrl } from "@/features/docs/urls";
 import { PriorityBadge, SlaBadge, StatusBadge } from "@/features/tickets/components/badges";
+import { ApprovalSteps } from "@/features/tickets/components/approval-steps";
+import { TaskChecklist } from "@/features/tickets/components/approvals";
 import { PropertiesPanel } from "@/features/tickets/components/properties-panel";
 import { LinksPanel, RateTicket, SplitButton, TimePanel } from "@/features/tickets/components/ticket-widgets";
 import { WorkArea } from "@/features/tickets/components/work-area";
@@ -14,6 +16,7 @@ import {
   listCategoryTree,
   listServices,
 } from "@/features/tickets/service/config";
+import { mayDecide } from "@/features/tickets/service/catalog";
 import { getTicketDetail, type TicketDetail } from "@/features/tickets/service/queries";
 import { describeDue } from "@/features/tickets/service/sla";
 import { DONE, FINAL, STATUS_LABELS, TYPE_LABELS, ticketKey } from "@/features/tickets/state-machines";
@@ -81,6 +84,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[key]">
   const done = DONE.includes(t.status);
   const final = FINAL.includes(t.status);
   const tz = t.slas[0]?.policy.calendar.timezone ?? "America/New_York";
+  const firstPending = t.approvals.find((a) => a.status === "PENDING")?.step;
 
   return (
     <div className="mx-auto grid max-w-screen-2xl gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -221,6 +225,25 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[key]">
             </p>
           )}
         </section>
+        <ApprovalSteps
+          steps={t.approvals.map((a) => ({
+            id: a.id,
+            step: a.step,
+            status: a.status,
+            who: a.approver?.name ?? (a.group ? `anyone in ${a.group.name}` : "—"),
+            decidedBy: a.decidedBy?.name ?? null,
+            decidedAt: a.decidedAt,
+            comment: a.comment,
+            decideHref:
+              a.status === "PENDING" && a.step === firstPending && mayDecide(actor, a) ? `/approvals/${a.id}` : null,
+          }))}
+        />
+        {agent && t.tasks.length > 0 && (
+          <TaskChecklist
+            editable={t.canUpdate && !final}
+            tasks={t.tasks.map((x) => ({ id: x.id, title: x.title, isDone: x.isDone, doneBy: x.doneBy?.name ?? null }))}
+          />
+        )}
         {agent ? (
           <PropertiesPanel
             key={t.updatedAt.toISOString()}

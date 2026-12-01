@@ -21,6 +21,8 @@ import {
   TIME_ZONE,
 } from "@/features/tickets/defaults";
 import type { Level } from "@/generated/prisma/enums";
+import { CATALOG } from "@/features/tickets/catalog/defaults";
+import { seedCatalog } from "@/features/tickets/service/catalog";
 import type { Role } from "@/generated/prisma/enums";
 import { isMainScript } from "./lib/is-main";
 
@@ -91,6 +93,7 @@ export async function bootstrap(): Promise<void> {
   await seedTemplatesOnce();
   await ensurePriorityMatrix();
   await seedServiceDeskOnce();
+  await seedCatalogOnce();
   // Keep resolved permissions complete after every deploy (e.g. new role defaults).
   await recomputeResolvedPermissions(db);
 }
@@ -163,6 +166,16 @@ async function seedServiceDeskOnce(): Promise<void> {
     if (!(await tx.group.findFirst({ where: { name: SERVICE_DESK_GROUP.name, source: "MANUAL" } }))) {
       await tx.group.create({ data: { ...SERVICE_DESK_GROUP, source: "MANUAL", isAssignmentGroup: true } });
     }
+    await tx.systemState.create({ data: { key, value: { at: new Date().toISOString() } } });
+  });
+}
+
+/** The seven catalog items (proposal I), once; Admins' edits and removals are respected. */
+async function seedCatalogOnce(): Promise<void> {
+  const key = "bootstrap.catalog";
+  if (await db.systemState.findUnique({ where: { key } })) return;
+  await db.$transaction(async (tx) => {
+    await seedCatalog(tx, CATALOG);
     await tx.systemState.create({ data: { key, value: { at: new Date().toISOString() } } });
   });
 }

@@ -29,6 +29,16 @@ const eslintConfig = defineConfig([
   {
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      // An effect may only return a clean-up function. `useEffect(() => el.scrollIntoView())` returns
+      // whatever the call returns (now a Promise in browsers), and React crashes on unmount.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.name=/^use(Layout|Insertion)?Effect$/] > ArrowFunctionExpression[expression=true]",
+          message: "Give the effect a { block } body: an effect may only return a clean-up function.",
+        },
+      ],
     },
   },
 ]);

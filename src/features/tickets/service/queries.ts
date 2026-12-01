@@ -288,11 +288,25 @@ export async function openMajorIncidents() {
 
 // ─────────────────────────────────────────────── People picker
 
-/** Active people by name or email (requester lookup, CC, mentions). Agents only. */
+/**
+ * Active people by name or email: the requester lookup, CC and mentions for agents; for everyone
+ * else, the directory lookup of a request form's person fields (name, email and title only).
+ */
 export async function searchPeople(actor: Actor, q: string, opts: { agentsOnly?: boolean } = {}) {
-  if (!can(actor, "tickets.work")) return [];
   const term = q.trim();
   if (term.length < 2) return [];
+  if (!can(actor, "tickets.work")) {
+    return db.user.findMany({
+      where: {
+        isActive: true,
+        kind: "ENTRA",
+        OR: [{ name: { contains: term, mode: "insensitive" } }, { email: { contains: term, mode: "insensitive" } }],
+      },
+      orderBy: { name: "asc" },
+      take: 10,
+      select: { id: true, name: true, email: true, jobTitle: true },
+    });
+  }
   return db.user.findMany({
     where: {
       isActive: true,

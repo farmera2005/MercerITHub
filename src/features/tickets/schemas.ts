@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FieldDef, ShowIf } from "./catalog/forms";
 
 /**
  * Inputs for the service desk: shared by the Admin pages, their server actions, the ticket UI
@@ -372,3 +373,86 @@ export const BulkInput = z.object({
   urgency: z.enum(LEVELS).optional(),
   impact: z.enum(LEVELS).optional(),
 });
+
+// ── The service catalog (§10.3.7): one item, saved whole from Admin → Catalog
+
+export const APPROVER_SOURCES = ["MANAGER", "NAMED_USER", "GROUP"] as const;
+
+export const CatalogItemInput = z
+  .object({
+    id: z.uuid().optional(),
+    slug: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "The web address is lower-case words joined by hyphens (e.g. new-laptop).")
+      .max(60),
+    name: name("item"),
+    description,
+    icon: z.string().trim().max(40).nullish(),
+    serviceId: optionalId,
+    categoryId: optionalId,
+    defaultGroupId: optionalId,
+    defaultUrgency: z.enum(LEVELS).default("MEDIUM"),
+    isActive: z.boolean().default(true),
+    sortOrder: z.number().int().min(0).max(1000).default(0),
+    fields: z.array(FieldDef).max(40),
+    approvals: z
+      .array(
+        z.object({
+          source: z.enum(APPROVER_SOURCES),
+          userId: optionalId,
+          groupId: optionalId,
+        }),
+      )
+      .max(5),
+    tasks: z
+      .array(
+        z.object({
+          id: z.uuid().optional(),
+          title: z.string().trim().min(1, "Give each task a title.").max(200),
+          description,
+          assignmentGroupId: optionalId,
+          condition: ShowIf.nullish(),
+        }),
+      )
+      .max(40),
+  })
+  .superRefine((item, ctx) => {
+    const seen = new Set<string>();
+    item.fields.forEach((f, i) => {
+      if (seen.has(f.key))
+        ctx.addIssue({ code: "custom", path: ["fields", i, "key"], message: `Two fields use the key "${f.key}".` });
+      if ((f.type === "SELECT" || f.type === "MULTI_SELECT") && !f.options?.length)
+        ctx.addIssue({ code: "custom", path: ["fields", i, "options"], message: `"${f.label}" needs some options.` });
+      if (f.showIf && !seen.has(f.showIf.field))
+        ctx.addIssue({
+          code: "custom",
+          path: ["fields", i, "showIf"],
+          message: `"${f.label}" can only depend on a field above it.`,
+        });
+      seen.add(f.key);
+    });
+    item.approvals.forEach((a, i) => {
+      if (a.source === "NAMED_USER" && !a.userId)
+        ctx.addIssue({
+          code: "custom",
+          path: ["approvals", i, "userId"],
+          message: `Approval step ${i + 1}: pick the person.`,
+        });
+      if (a.source === "GROUP" && !a.groupId)
+        ctx.addIssue({
+          code: "custom",
+          path: ["approvals", i, "groupId"],
+          message: `Approval step ${i + 1}: pick the group.`,
+        });
+    });
+    item.tasks.forEach((t, i) => {
+      if (t.condition && !seen.has(t.condition.field))
+        ctx.addIssue({
+          code: "custom",
+          path: ["tasks", i, "condition"],
+          message: `Task "${t.title}" depends on a field that isn't on the form.`,
+        });
+    });
+  });
+export type CatalogItemInput = z.input<typeof CatalogItemInput>;

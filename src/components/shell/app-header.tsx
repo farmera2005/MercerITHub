@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, LifeBuoy, Settings, Ticket } from "lucide-react";
+import { BookOpen, CircleCheck, LifeBuoy, Settings, Ticket } from "lucide-react";
 import { QuickSearch } from "@/features/docs/search/quick-search";
 import { labelRoles } from "@/lib/roles";
 import type { Actor } from "@/server/actor";
@@ -15,10 +15,13 @@ export function AppHeader({
   actor,
   appName,
   reviewCount = 0,
+  approvalCount = 0,
 }: {
   actor: Actor;
   appName: string;
   reviewCount?: number;
+  /** Requests waiting for this person's decision; the link shows only when there are some. */
+  approvalCount?: number;
 }) {
   return (
     <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 no-print sticky top-0 z-40 border-b backdrop-blur">
@@ -41,6 +44,18 @@ export function AppHeader({
             <LifeBuoy className="size-4" aria-hidden />
             Get help
           </Link>
+          {approvalCount > 0 && (
+            <Link href="/approvals" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
+              <CircleCheck className="size-4" aria-hidden />
+              Approvals
+              <span
+                className="bg-primary text-primary-foreground rounded-full px-1.5 text-xs"
+                data-testid="approval-count"
+              >
+                {approvalCount}
+              </span>
+            </Link>
+          )}
           <Link href="/shelves" className="hover:bg-accent rounded-md px-3 py-1.5">
             Docs
           </Link>

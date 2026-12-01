@@ -50,7 +50,9 @@ export function ReplyBox({
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
-  useEffect(() => onReplyingChange?.(html.length > 0), [html, onReplyingChange]);
+  useEffect(() => {
+    onReplyingChange?.(html.length > 0);
+  }, [html, onReplyingChange]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
