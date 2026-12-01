@@ -188,4 +188,7 @@ jobs:
         run: |
           sudo docker compose ps -a || true
           sudo docker compose logs --tail 80 || true
-          docker compose -p ithub-trial ps -a || true
+          trial="docker compose -p ithub-trial -f compose.yaml -f compose.dev.yaml --env-file .data/trial/compose.env"
+          $trial ps -a || true
+          $trial logs --tail 80 || true
+          cat .data/trial/seed.log || true

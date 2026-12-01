@@ -210,7 +210,10 @@ run_trial() {
   wait_for_app 600
   if [[ -z $(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT 1 FROM system_state WHERE key = 'seed.demo'" 2>/dev/null) ]]; then
     step "Loading demo content (13 books, about 60 pages)"
-    dc run --rm -T worker node dist/scripts/seed.mjs --force >/dev/null
+    if ! dc run --rm -T worker node dist/scripts/seed.mjs --force > "$TRIAL_ROOT/seed.log" 2>&1; then
+      tail -n 40 "$TRIAL_ROOT/seed.log"
+      die "loading the demo content failed (log above; all of it is in $TRIAL_ROOT/seed.log)."
+    fi
     ok "demo content loaded"
   fi
   cat <<EOF
