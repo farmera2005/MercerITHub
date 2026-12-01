@@ -2789,7 +2789,7 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 
 #### 10.3.6 Portal
 - [x] "Describe your problem" with deflection; the simple form; catalog tiles (§10.3.7).
-- [x] My tickets, status timeline, portal replies, CSAT in the portal, major incident banner. (CSAT from the email arrives with §10.3.9.)
+- [x] My tickets, status timeline, portal replies, CSAT in the portal and from the email (§10.3.9), major incident banner.
 
 #### 10.3.7 Service catalog
 - [x] Form builder and runtime validation; approval chains (design D) with the approval page and email links (proposal C); checklists from task templates. (The approval page takes the email's `?via=email` link; the email itself is sent from §10.3.9. A request waiting for approval can't be approved or rejected by a status change: only by its approver.)
@@ -2802,8 +2802,8 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - [x] Admin → Email and the wizard's Email step (address, company domains, Exchange commands, check, intake on/off); `email` health check. (One switch covers reading and sending, so IT Hub never sends from the mailbox while NinjaOne still owns it; turning it on needs a tick that NinjaOne has let go of the mailbox.)
 
 #### 10.3.9 Notifications
-- [ ] Outbox job, in-app notification center, email templates, preferences page.
-- [ ] Break-glass sign-in alert email (decision 8) and page-owner review reminders (decision 7).
+- [x] Outbox job, in-app notification center, email templates, preferences page. (Notifications and their emails are written in the event's own transaction; the worker sends the queued emails. Defaults per event in `features/tickets/notifications/events.ts`. The resolved email's star links open the ticket with the rating picked; sending it is a click there, as with approvals.)
+- [x] Break-glass sign-in alert email (decision 8) and page-owner review reminders (decision 7). (Every break-glass sign-in is emailed; failed or blocked attempts at most once per 15 minutes. Owners are reminded at most weekly, daily job at 07:40.)
 
 #### 10.3.10 API, seed, docs
 - [ ] Ticket and catalog endpoints with OpenAPI; token scopes.

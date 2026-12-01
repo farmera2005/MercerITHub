@@ -5,6 +5,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, twoFactor, username, type GenericOAuthConfig } from "better-auth/plugins";
 import { decodeJwt } from "jose";
+import { alertBreakGlass } from "@/features/admin/breakglass-alerts";
 import { evaluateEntraClaims } from "@/features/integrations/entra/claims";
 import { systemActor } from "./actor";
 import { audit } from "./audit";
@@ -65,6 +66,7 @@ async function breakglassEvent(action: string, detail: Record<string, unknown>):
         summary: `Break-glass ${action}${detail.username ? ` (${String(detail.username)})` : ""}`,
         after: detail,
       });
+      await alertBreakGlass(tx, action, detail);
     });
   } catch (err) {
     logger.error({ err }, "failed to audit break-glass event");

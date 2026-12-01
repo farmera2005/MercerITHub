@@ -13,6 +13,7 @@ import { formSchema, isShown, MANAGER_FIELD_KEY, ShowIf, type FieldDef } from ".
 import { CatalogItemInput } from "../schemas";
 import { ticketKey } from "../state-machines";
 import { claimAttachments } from "./files";
+import { absoluteUrl } from "../email/outgoing";
 import { notify } from "./notify";
 import { applyStatus, createTicketTx } from "./tickets";
 
@@ -176,12 +177,20 @@ async function notifyCurrentStep(tx: Tx, ticketId: string) {
     const members = a.groupId
       ? (await tx.groupMember.findMany({ where: { groupId: a.groupId } })).map((m) => m.userId)
       : [];
+    // The email's button opens the approval page; deciding is a click there (proposal C).
+    const decide = await absoluteUrl(`/approvals/${a.id}?via=email`);
     await notify(tx, {
       userIds: [a.approverId, ...members],
       event: "approval.needed",
       title: `Approval needed: ${ticketKey(t)} ${t.title}`,
       link: `/approvals/${a.id}`,
       ticketId,
+      email: {
+        intro: "This request needs your approval:",
+        html: t.descriptionHtml ?? "",
+        buttons: decide ? [{ label: "Review and decide", href: decide }] : [],
+        standalone: true,
+      },
     });
   }
 }

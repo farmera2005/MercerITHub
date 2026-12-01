@@ -162,7 +162,7 @@ describe("email intake", () => {
     expect(t.participants.map((p) => p.userId ?? p.email).sort()).toEqual(
       [alex.userId, "vendor@printers.example"].sort(),
     );
-    expect(await db.emailMessage.findFirstOrThrow()).toMatchObject({
+    expect(await db.emailMessage.findFirstOrThrow({ where: { direction: "INBOUND" } })).toMatchObject({
       status: "NEW_TICKET",
       ticketId: t.id,
       graphMessageId: id,
@@ -320,7 +320,10 @@ describe("outgoing mail", () => {
     // Internal notes never go out.
     await addComment(alex, { ticketId: t.id, bodyHtml: "<p>Probably the dock.</p>", visibility: "INTERNAL" });
 
-    const out = await db.emailMessage.findMany({ where: { direction: "OUTBOUND" } });
+    // The "we've received it" email went first; then the reply, answering the requester's email.
+    const all = await db.emailMessage.findMany({ where: { direction: "OUTBOUND" }, orderBy: { createdAt: "asc" } });
+    expect(all[0]!.bodyHtml).toContain("We've received your ticket");
+    const out = all.filter((m) => m.subject.startsWith("Re:"));
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({
       status: "QUEUED",
@@ -338,14 +341,14 @@ describe("outgoing mail", () => {
   });
 
   it("nothing is queued while email is off; a failed send is retried, then marked failed", async () => {
-    const t = await createTicket(alex, { title: "Phone", requesterId: riley.userId });
     await setSetting(systemActor(), "email.enabled", false);
+    const t = await createTicket(alex, { title: "Phone", requesterId: riley.userId });
     await addComment(alex, { ticketId: t.id, bodyHtml: "<p>Hi</p>" });
     expect(await db.emailMessage.count()).toBe(0);
 
     await setSetting(systemActor(), "email.enabled", true);
     await addComment(alex, { ticketId: t.id, bodyHtml: "<p>Hi again</p>" });
-    const out = await db.emailMessage.findFirstOrThrow();
+    const out = await db.emailMessage.findFirstOrThrow({ where: { direction: "OUTBOUND" } });
     const failing = { ...box.client, sendMime: async () => Promise.reject(new Error("Graph POST failed: HTTP 403")) };
     await expect(sendQueuedEmail(out.id, { client: failing })).rejects.toThrow(/403/);
     expect((await db.emailMessage.findUniqueOrThrow({ where: { id: out.id } })).status).toBe("QUEUED");

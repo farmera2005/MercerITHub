@@ -347,14 +347,41 @@ export function TimePanel({
 }
 
 /** One-click CSAT, for the requester once the work is done. */
-export function RateTicket({ ticketId, score }: { ticketId: string; score: number | null }) {
+export function RateTicket({
+  ticketId,
+  score,
+  suggested,
+}: {
+  ticketId: string;
+  score: number | null;
+  /** The stars picked in the email ("?rate=4"): sent with one more click, never by the link alone. */
+  suggested?: number | null;
+}) {
   const router = useRouter();
   const [hover, setHover] = useState(0);
   const [sent, setSent] = useState(score);
+  const [picked, setPicked] = useState(score ? null : (suggested ?? null));
   const [error, setError] = useState<string>();
+  async function send(n: number) {
+    const res = await rateTicketAction({ ticketId, score: n });
+    if (!res.ok) return setError(res.error);
+    setSent(n);
+    setPicked(null);
+    router.refresh();
+  }
   return (
-    <div className="grid gap-1" data-testid="rate">
+    <div className="grid gap-1" data-testid="rate" id="rate">
       <span className="text-sm font-medium">{sent ? "Thanks for rating!" : "How did we do?"}</span>
+      {picked && !sent && (
+        <div className="flex items-center gap-2 text-sm">
+          <span>
+            You picked {picked} star{picked === 1 ? "" : "s"}.
+          </span>
+          <Button type="button" size="sm" onClick={() => send(picked)} data-testid="send-rating">
+            Send my rating
+          </Button>
+        </div>
+      )}
       <div className="flex gap-0.5" onMouseLeave={() => setHover(0)}>
         {[1, 2, 3, 4, 5].map((n) => (
           <button
@@ -363,17 +390,12 @@ export function RateTicket({ ticketId, score }: { ticketId: string; score: numbe
             aria-label={`${n} star${n === 1 ? "" : "s"}`}
             aria-pressed={sent === n}
             onMouseEnter={() => setHover(n)}
-            onClick={async () => {
-              const res = await rateTicketAction({ ticketId, score: n });
-              if (!res.ok) return setError(res.error);
-              setSent(n);
-              router.refresh();
-            }}
+            onClick={() => send(n)}
           >
             <Star
               className={cn(
                 "size-6",
-                (hover || sent || 0) >= n ? "fill-warning text-warning" : "text-muted-foreground",
+                (hover || sent || picked || 0) >= n ? "fill-warning text-warning" : "text-muted-foreground",
               )}
             />
           </button>

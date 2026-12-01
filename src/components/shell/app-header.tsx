@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, CircleCheck, LifeBuoy, Settings, Ticket } from "lucide-react";
+import { Bell, BookOpen, CircleCheck, LifeBuoy, Settings, Ticket } from "lucide-react";
 import { QuickSearch } from "@/features/docs/search/quick-search";
 import { labelRoles } from "@/lib/roles";
 import type { Actor } from "@/server/actor";
@@ -16,12 +16,15 @@ export function AppHeader({
   appName,
   reviewCount = 0,
   approvalCount = 0,
+  unreadCount = 0,
 }: {
   actor: Actor;
   appName: string;
   reviewCount?: number;
   /** Requests waiting for this person's decision; the link shows only when there are some. */
   approvalCount?: number;
+  /** Unread notifications (the bell). */
+  unreadCount?: number;
 }) {
   return (
     <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 no-print sticky top-0 z-40 border-b backdrop-blur">
@@ -99,6 +102,22 @@ export function AppHeader({
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <QuickSearch />
+          <Link
+            href="/notifications"
+            className="hover:bg-accent relative rounded-md p-2"
+            aria-label={unreadCount ? `Notifications: ${unreadCount} unread` : "Notifications"}
+            data-testid="notifications-bell"
+          >
+            <Bell className="size-4" aria-hidden />
+            {unreadCount > 0 && (
+              <span
+                className="bg-primary text-primary-foreground absolute -top-0.5 -right-0.5 min-w-4 rounded-full px-1 text-center text-[10px] leading-4"
+                data-testid="unread-count"
+              >
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </Link>
           <UserMenu name={actor.displayName} roles={roleLabels(actor)} isBreakGlass={!!actor.isBreakGlass} />
         </div>
       </div>

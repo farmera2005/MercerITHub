@@ -30,8 +30,8 @@ import { effectiveImpact, priorityFor, type Matrix } from "../sla/seasons";
 import { canMove, DONE, FINAL, initialStatus, PAUSES_SLA, parseTicketKey, ticketKey } from "../state-machines";
 import { htmlToText, preview } from "../text";
 import { claimAttachments } from "./files";
-import { queueTicketEmail } from "../email/outgoing";
-import { notify } from "./notify";
+import { absoluteUrl } from "../email/outgoing";
+import { notify, type NotifyInput } from "./notify";
 import { cancelClocks, loadSeasons, markMet, pauseClocks, recalculateClocks, resumeClocks, startClocks } from "./sla";
 
 /**
@@ -41,6 +41,8 @@ import { cancelClocks, loadSeasons, markMet, pauseClocks, recalculateClocks, res
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const link = (t: { type: TicketType; number: number }) => `/tickets/${ticketKey(t)}`;
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 // ─────────────────────────────────────────────── Loading and access
 
@@ -315,7 +317,22 @@ export async function createTicketTx(
     link: link(t),
     ticketId: t.id,
   });
-  if (requesterId !== actor.userId) {
+  if (channel === "EMAIL" || requesterId === actor.userId) {
+    // The requester raised it (in the portal or by email): confirm, with the key to reply on.
+    if (!opts.catalog) {
+      await notify(tx, {
+        userIds: [requesterId],
+        event: "ticket.received",
+        title: `We've received ${key}: ${t.title}`,
+        link: link(t),
+        ticketId: t.id,
+        email: {
+          intro: `We've received your ticket. Someone in IT will pick it up; reply to this email to add anything.`,
+          html: html,
+        },
+      });
+    }
+  } else {
     await notify(tx, {
       userIds: [requesterId],
       actorId: actor.userId,
@@ -323,6 +340,7 @@ export async function createTicketTx(
       title: `IT logged ${key} for you: ${t.title}`,
       link: link(t),
       ticketId: t.id,
+      email: { intro: `${actor.displayName} in IT logged this for you:`, html },
     });
   }
   return { id: t.id, key, status: t.status, priority: t.priority };
@@ -492,7 +510,7 @@ export async function applyStatus(
     before: { status: from },
     after: { status: to, pendingReason: data.pendingReason, resolutionCode: data.resolutionCode },
   });
-  const tell = (event: string, title: string, body?: string | null) =>
+  const tell = (event: string, title: string, body?: string | null, email?: NotifyInput["email"]) =>
     notify(tx, {
       userIds: [t.requesterId, t.onBehalfOfId],
       actorId: actor.userId,
@@ -501,17 +519,33 @@ export async function applyStatus(
       body: body ?? undefined,
       link: link(t),
       ticketId: t.id,
+      email,
     });
   if (to === "RESOLVED" || to === "FULFILLED") {
+    // "How did we do?": each star opens the ticket with that rating picked; sending it is a
+    // click there (mail scanners open every link in a message).
+    const stars = await Promise.all(
+      [1, 2, 3, 4, 5].map(async (n) => ({
+        label: "★".repeat(n),
+        href: (await absoluteUrl(`/tickets/${key}?rate=${n}#rate`)) ?? `/tickets/${key}?rate=${n}`,
+      })),
+    );
     await tell(
       "ticket.resolved",
       `${key} is ${to === "RESOLVED" ? "resolved" : "done"}: ${t.title}`,
       change.resolutionNotes,
+      {
+        intro: to === "RESOLVED" ? "We've resolved your ticket." : "Your request is done.",
+        html: `${change.resolutionNotes ? `<p>${escapeHtml(change.resolutionNotes).replace(/\n/g, "<br>")}</p>` : ""}<p>Still not right? Reply to this email and it reopens. How did we do?</p>`,
+        buttons: stars,
+      },
     );
   } else if (to === "REJECTED")
     await tell("ticket.rejected", `${key} was rejected: ${t.title}`, change.resolutionNotes);
   else if (to === "PENDING" && data.pendingReason === "USER") {
-    await tell("ticket.waiting_for_you", `${key} is waiting for your reply: ${t.title}`);
+    await tell("ticket.waiting_for_you", `${key} is waiting for your reply: ${t.title}`, null, {
+      intro: "IT is waiting for your answer on this ticket. Reply to this email, or in IT Hub.",
+    });
   }
   return true;
 }
@@ -534,32 +568,6 @@ export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = n
 }
 
 // ─────────────────────────────────────────────── Replies and notes
-
-/** An agent's public reply, by email to the requester; people copied on the ticket are on Cc. */
-async function emailReply(
-  tx: Tx,
-  t: { id: string; title: string; requesterId: string; onBehalfOfId: string | null },
-  key: string,
-  actor: Actor,
-  html: string,
-) {
-  const people = await tx.user.findMany({
-    where: { id: { in: [t.requesterId, t.onBehalfOfId].filter((x): x is string => !!x) }, isActive: true },
-    select: { email: true },
-  });
-  const copied = await tx.ticketParticipant.findMany({
-    where: { ticketId: t.id, role: "CC" },
-    select: { email: true, user: { select: { email: true, isActive: true } } },
-  });
-  await queueTicketEmail(tx, {
-    ticket: { id: t.id, key, title: t.title },
-    to: people.map((p) => p.email),
-    cc: copied.flatMap((c) => (c.user ? (c.user.isActive ? [c.user.email] : []) : c.email ? [c.email] : [])),
-    intro: `${actor.displayName} replied:`,
-    bodyHtml: html,
-    reply: true,
-  });
-}
 
 export async function addComment(
   actor: Actor,
@@ -658,6 +666,11 @@ export async function addComment(
         ticketId: t.id,
       });
     } else if (agent) {
+      // In the app, and by email threaded on the conversation; people copied from outside get it too.
+      const external = await tx.ticketParticipant.findMany({
+        where: { ticketId: t.id, role: "CC", userId: null, email: { not: null } },
+        select: { email: true },
+      });
       await notify(tx, {
         userIds: [t.requesterId, t.onBehalfOfId, ...t.participants.map((p) => p.userId)],
         actorId: actor.userId,
@@ -666,9 +679,8 @@ export async function addComment(
         body: preview(text),
         link: link(t),
         ticketId: t.id,
+        email: { intro: `${actor.displayName} replied:`, html, reply: true, cc: external.map((p) => p.email) },
       });
-      // The reply goes out by email too, threaded on the conversation (PLAN.md §10.2).
-      await emailReply(tx, t, key, actor, html);
     } else {
       const members = t.assignmentGroupId
         ? (await tx.groupMember.findMany({ where: { groupId: t.assignmentGroupId }, select: { userId: true } })).map(

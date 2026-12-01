@@ -3,6 +3,7 @@ import type { JobName, QueueName } from "@/server/queue";
 import { purgeAuditEvents, purgeRecycleBin, verifyPermissions } from "./jobs/maintenance";
 import { entraUsers } from "./jobs/sync";
 import { purgeDeletedFiles } from "@/features/docs/service/attachments";
+import { sendReviewReminders } from "@/features/docs/service/reminders";
 import { purgeExpiredExports } from "@/features/docs/export/jobs";
 import { runBookStackImportJob } from "@/features/integrations/bookstack/jobs";
 import { render } from "./jobs/exports";
@@ -29,6 +30,7 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     purgeRecycleBin: () => purgeRecycleBin(),
     purgeExpiredExports: () => purgeExpiredExports(),
     purgeDeletedFiles: () => purgeDeletedFiles(),
+    reviewReminders: () => sendReviewReminders(),
   },
   sync: {
     entraUsers: () => entraUsers(),

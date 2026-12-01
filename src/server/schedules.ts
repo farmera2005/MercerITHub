@@ -44,6 +44,13 @@ export const schedules: Schedule[] = [
     description: "Read new mail in the help desk mailbox (when email is on)",
   },
   {
+    id: "review-reminders",
+    queue: "maintenance",
+    job: "reviewReminders",
+    cron: "40 7 * * *",
+    description: "Remind page owners of pages due for review (at most weekly each)",
+  },
+  {
     id: "rescan-pending-files",
     queue: "files",
     job: "rescanPending",

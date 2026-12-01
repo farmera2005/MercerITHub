@@ -487,3 +487,18 @@ export const EmailSwitchInput = z.object({
   ninjaOneStopped: z.boolean().optional(),
 });
 export type EmailSwitchInput = z.input<typeof EmailSwitchInput>;
+
+// ── Notifications (§10.3.9)
+
+export const MarkReadInput = z.union([
+  z.object({ ids: z.array(z.uuid()).min(1).max(200) }),
+  z.object({ all: z.literal(true) }),
+]);
+export type MarkReadInput = z.input<typeof MarkReadInput>;
+
+export const NotificationPrefsInput = z.object({
+  prefs: z
+    .array(z.object({ event: z.string().max(60), channel: z.enum(["IN_APP", "EMAIL"]), enabled: z.boolean() }))
+    .max(100),
+});
+export type NotificationPrefsInput = z.input<typeof NotificationPrefsInput>;

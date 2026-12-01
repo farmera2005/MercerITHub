@@ -94,8 +94,9 @@ export function SettingsForm({ values, onSaved }: { values: GeneralSettings; onS
           placeholder="it-security@mercerlandmark.com"
         />
         <p className="text-muted-foreground text-xs">
-          One address per line. The emails start once email is set up (Phase 2). Until then, alert on the{" "}
-          <code>auth.breakglass</code> log lines in SolarWinds; every attempt is also in the audit log.
+          One address per line. Every sign-in is emailed, and failed attempts at most once per 15 minutes, from the help
+          desk mailbox once email is on (Admin → Email). You can also alert on the <code>auth.breakglass</code> log
+          lines in SolarWinds; every attempt is in the audit log.
         </p>
       </div>
       {error && (

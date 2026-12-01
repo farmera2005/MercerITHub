@@ -57,6 +57,7 @@ export const queues = {
       purgeExpiredExports: z.object({}).optional(),
       purgeDeletedFiles: z.object({}).optional(),
       verifyPermissions: z.object({}).optional(),
+      reviewReminders: z.object({}).optional(),
     },
   },
 } as const;

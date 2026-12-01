@@ -75,8 +75,9 @@ function FullEmail({ id, ticketKey: key }: { id?: string; ticketKey: string }) {
 }
 
 /** One ticket: the conversation on the left, properties and the rest on the right. */
-export default async function TicketPage({ params }: PageProps<"/tickets/[key]">) {
+export default async function TicketPage({ params, searchParams }: PageProps<"/tickets/[key]">) {
   const { key } = await params;
+  const rate = Number((await searchParams).rate);
   const { actor, t } = await load(key);
   const now = new Date();
   const agent = t.internal;
@@ -218,7 +219,13 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[key]">
       </main>
 
       <aside className="grid content-start gap-5" aria-label="Ticket details">
-        {!agent && (done || t.status === "CLOSED") && t.canRate && <RateTicket ticketId={t.id} score={t.csatScore} />}
+        {!agent && (done || t.status === "CLOSED") && t.canRate && (
+          <RateTicket
+            ticketId={t.id}
+            score={t.csatScore}
+            suggested={Number.isInteger(rate) && rate >= 1 && rate <= 5 ? rate : null}
+          />
+        )}
         <section className="grid gap-1 text-sm">
           <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">Requester</h3>
           <p className="font-medium">{t.requester.name}</p>

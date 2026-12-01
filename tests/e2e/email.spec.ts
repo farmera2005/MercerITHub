@@ -94,13 +94,17 @@ test.describe.serial("email to and from the help desk mailbox", () => {
 
     let reply: Sent | undefined;
     await expect(async () => {
-      reply = (await sent()).find((m) => m.subject.includes(`[${key}]`));
+      reply = (await sent()).find((m) => m.subject.startsWith(`Re: [${key}]`));
       expect(reply).toBeTruthy();
     }).toPass({ timeout: 60_000 });
     expect(reply!.subject).toBe(`Re: [${key}] ${subject}`);
     expect(reply!.to).toEqual(["requester@ithub.test"]);
     expect(reply!.inReplyTo).toBe(firstMessageId);
     expect(reply!.html).toContain("Which scanner profile do you pick?");
+    // Before it, the requester got the "we've received it" email with the key to reply on.
+    expect((await sent()).find((m) => m.subject === `[${key}] ${subject}`)?.html).toContain(
+      "We've received your ticket",
+    );
 
     // The requester answers from Outlook: quoted history below their text.
     await deliver({
