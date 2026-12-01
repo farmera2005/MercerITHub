@@ -4,7 +4,7 @@ This guide sets up the production stack on the HQ Linux VM. It assumes Ubuntu Se
 
 Related: [secrets.md](secrets.md) · [entra-app-registration.md](entra-app-registration.md) · [../ops/upgrade.md](../ops/upgrade.md) · [../ops/backup.md](../ops/backup.md)
 
-**In short:** prepare the VM (sections 1 to 4), clone the code, run `sudo ./install.sh`. To look around first, run `./install.sh --trial` on any computer with Docker ([Trying it first](#trying-it-first)).
+**In short:** prepare the VM (sections 1 to 4), clone the code, run `sudo ./install.sh`, then finish in the browser with the [setup wizard](#7-finish-in-the-browser-setup-wizard). To look around first, run `./install.sh --trial` on any computer with Docker ([Trying it first](#trying-it-first)).
 
 ## 1. The VM
 
@@ -97,8 +97,7 @@ It checks the machine first (Docker and Compose versions, memory, free disk, por
 |---|---|
 | Address | The internal DNS name, e.g. `ithub.mercerlandmark.com` (decision 3). |
 | Certificates | See [Certificates](#certificates) below. Let's Encrypt through Cloudflare is the default. |
-| Entra tenant ID, client ID, client secret | From the app registration ([entra-app-registration.md](entra-app-registration.md)). **Leave them blank if the registration isn't ready**: you can add them later. |
-| Break-glass addresses | Only asked when the break-glass admin is on. It's on automatically until Microsoft sign-in is set up. Give the admin workstations' addresses, e.g. `10.10.20.15/32`. |
+| Break-glass addresses | The admin workstations allowed to use the emergency (break-glass) admin account, e.g. `10.10.20.15/32`. You use it to sign in the first time, before Microsoft sign-in is set up. |
 | Time zone | Default `America/New_York`. |
 
 If HTTPS from the VM fails certificate checks (a FortiGate inspecting TLS), it also asks for the firewall's CA certificate, which image builds need.
@@ -108,12 +107,12 @@ Then it does the rest and reports each step:
 1. Writes the settings to `.env` and the secrets to `/srv/ithub/secrets` (readable only by root and the app).
 2. Builds the images: 5 to 15 minutes the first time.
 3. Starts the stack and waits until the database is migrated and the app and worker are healthy.
-4. Checks HTTPS through Caddy, and that the app can reach Microsoft Entra ID so sign-in can start (if the Entra details are set). If it can't, it says why; see [If "Sign in with Microsoft" doesn't work](#if-sign-in-with-microsoft-doesnt-work).
+4. Checks HTTPS through Caddy, and, once Microsoft sign-in is set up, that the app can reach Microsoft Entra ID. If it can't, it says why; see [If "Sign in with Microsoft" doesn't work](#if-sign-in-with-microsoft-doesnt-work).
 5. Creates the break-glass admin if it's on, and shows its password, TOTP secret and backup codes **once**. Store them in the password vault, and enrol the TOTP secret in an authenticator app kept with the vault.
 6. Takes the first backup.
-7. Prints the address, how to sign in and what's left to do.
+7. Prints the address and how to sign in to finish setting up.
 
-**Run it again any time** to change something, for example to add the Entra details once the registration exists. Current values are the defaults, and pressing Enter at a secret keeps the stored one. Nothing is lost on a re-run: data, secrets, the break-glass account and anything you added to `.env` yourself all stay.
+**Run it again any time** to change something, for example the certificate. Current values are the defaults, and pressing Enter at a secret keeps the stored one. Nothing is lost on a re-run: data, secrets, the break-glass account and anything you added to `.env` yourself all stay.
 
 ### Certificates
 
@@ -125,11 +124,11 @@ Then it does the rest and reports each step:
 
 ### Unattended install
 
-`--yes` asks nothing. Settings come from `.env` (start from [`compose.env.example`](../../compose.env.example)) or from environment variables with the same names. Secret values come from `CLOUDFLARE_API_TOKEN`, `ENTRA_CLIENT_SECRET`, and `TLS_CERT_FILE` / `TLS_KEY_FILE` (file paths):
+`--yes` asks nothing. Settings come from `.env` (start from [`compose.env.example`](../../compose.env.example)) or from environment variables with the same names. Secret values come from `CLOUDFLARE_API_TOKEN` and `TLS_CERT_FILE` / `TLS_KEY_FILE` (file paths). Microsoft sign-in is normally set up in the setup wizard; an unattended install can set it instead with `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` and `ENTRA_CLIENT_SECRET`, which then take priority over the wizard:
 
 ```bash
-sudo cp compose.env.example .env && sudo nano .env      # APP_HOST, TLS_MODE, ACME_EMAIL, ENTRA_*, BREAKGLASS_ALLOWED_CIDRS
-sudo --preserve-env=CLOUDFLARE_API_TOKEN,ENTRA_CLIENT_SECRET ./install.sh --yes
+sudo cp compose.env.example .env && sudo nano .env      # APP_HOST, TLS_MODE, ACME_EMAIL, BREAKGLASS_ALLOWED_CIDRS
+sudo --preserve-env=CLOUDFLARE_API_TOKEN ./install.sh --yes
 ```
 
 Read secrets into variables with `read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN` so they don't end up in shell history.
@@ -152,24 +151,38 @@ sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs create bre
 sudo docker compose run --rm backup once
 ```
 
-## 7. After installing
+## 7. Finish in the browser (setup wizard)
+
+Open the address from one of the break-glass addresses, choose **Emergency access** and sign in with the break-glass account the installer showed (password and authenticator code). The setup wizard opens, and keeps opening for admins until someone finishes it:
+
+| Step | What you do |
+|---|---|
+| Microsoft sign-in | Register the app in Entra ID (the page lists each step, with the redirect URI and role names to copy), then enter the tenant ID, client ID and secret. **Save and check** tests each part with Microsoft and says exactly what's wrong, such as a wrong secret or missing admin consent. **Test a Microsoft sign-in** waits while you sign in as an Admin in a private window. |
+| Sites | Your sites, their division, and the Entra office locations that mean each one. People are matched straight away; office locations the directory sync found without a site are listed to pick from. |
+| Settings and alerts | Upload size, page review interval, the "due soon" window, who to email about break-glass use. |
+| BookStack import | Optional: the old BookStack's address and an API token. Start with a dry run. |
+| Finish | A summary. Once an Admin has signed in with Microsoft, you can turn the break-glass account off here, or keep it for emergencies. |
+
+Any step can be skipped. Everything stays editable afterwards under Admin (Microsoft sign-in, Sites, Settings), and Admin → Setup wizard reopens it. The client secret is stored encrypted in the database (decision 24); a secret file from the installer, if there is one, takes priority.
+
+## 8. After installing
 
 - **DNS:** create the A record for the address on the internal DNS servers, pointing at the VM.
-- **Microsoft sign-in:** if you skipped the Entra details, register the app ([entra-app-registration.md](entra-app-registration.md)) with the redirect URI `https://<address>/api/auth/callback/entra`, then run `sudo ./install.sh` again. Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
-- **Break-glass (decision 8):** sign-in is only offered to addresses in `BREAKGLASS_ALLOWED_CIDRS`. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, re-run the installer and answer "no" to keeping the break-glass account, or keep it for emergencies.
+- **Microsoft sign-in:** if you skipped it in the wizard, finish it under Admin → Microsoft sign-in ([entra-app-registration.md](entra-app-registration.md) has the full registration guide). Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
+- **Break-glass (decision 8):** sign-in is only offered to addresses in `BREAKGLASS_ALLOWED_CIDRS`. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
 - **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
 - **Updates:** see [Updating](#updating) below.
 
 ### If "Sign in with Microsoft" doesn't work
 
-When the button shows "The server can't reach Microsoft right now", the app can't fetch Entra's sign-in metadata. The reason is on the `entra` line of `https://<address>/api/health/deep`, and the installer prints it too:
+When the button shows "The server can't reach Microsoft right now", the app can't fetch Entra's sign-in metadata. Admin → Microsoft sign-in → **Check** says why; so does the `entra` line of `https://<address>/api/health/deep`, and the installer:
 
 | Reason | Fix |
 |---|---|
 | The certificate isn't trusted | The firewall inspects TLS. Run `sudo ./install.sh` again; when asked, give it the firewall's CA certificate (or set `EXTRA_CA_FILE` in `.env` first). |
 | Can't connect, or no answer | Allow outbound HTTPS from the VM to `login.microsoftonline.com` (and `graph.microsoft.com`) on the FortiGate. |
 | The name doesn't resolve | Fix DNS on the VM (`/etc/resolv.conf`); containers use the same servers. |
-| HTTP 400 | `ENTRA_TENANT_ID` is wrong: run the installer again with the tenant ID from the app registration. |
+| HTTP 400 | The tenant ID is wrong: correct it under Admin → Microsoft sign-in. |
 
 The app retries on every sign-in, so once the network is fixed the button works without a restart. A new firewall CA needs the installer re-run (it restarts the app).
 
@@ -190,7 +203,7 @@ sudo ./install.sh --yes
 
 If `git pull` says "You are not currently on a branch", the clone is pinned to a release tag: update with `scripts/upgrade.sh <tag>` instead ([upgrade.md](../ops/upgrade.md)), or go back to following the branch with `sudo git checkout <branch>` first.
 
-## 8. Monitoring (SolarWinds)
+## 9. Monitoring (SolarWinds)
 
 Add an HTTP(S) monitor on `https://<APP_HOST>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check: when it's down, nobody can sign in with Microsoft. Container logs are JSON on stdout (`docker compose logs -f web worker`).
 

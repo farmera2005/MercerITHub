@@ -92,11 +92,3 @@ function buildDatabaseUrl(): string | undefined {
 export function resetConfigForTests(): void {
   cached = undefined;
 }
-
-/**
- * Microsoft (Entra ID) sign-in can work: tenant, client id and a client secret are set.
- * A fresh install can run without it (break-glass only) until the app registration exists.
- */
-export function entraConfigured(c: Config = config()): boolean {
-  return !!(c.ENTRA_TENANT_ID && c.ENTRA_CLIENT_ID && readSecret("entra_client_secret"));
-}

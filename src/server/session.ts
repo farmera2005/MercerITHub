@@ -35,14 +35,14 @@ export async function resolveActor(request: Request): Promise<Actor | null> {
     if (!actor) throw new UnauthorizedError("Invalid or expired API token.");
     return actor;
   }
-  const session = await getAuth().api.getSession({ headers: request.headers });
+  const session = await (await getAuth()).api.getSession({ headers: request.headers });
   return session ? loadActor(session.user.id) : null;
 }
 
 /** The signed-in Actor for server components and server actions (memoised per request). */
 export const getActor = cache(async (): Promise<Actor | null> => {
   const requestHeaders = await headers(); // read first: marks the render as dynamic
-  const session = await getAuth().api.getSession({ headers: requestHeaders });
+  const session = await (await getAuth()).api.getSession({ headers: requestHeaders });
   return session ? loadActor(session.user.id) : null;
 });
 

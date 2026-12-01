@@ -177,6 +177,14 @@ wait_for_app() {
   done
 }
 
+# Microsoft sign-in was set up in the setup wizard (stored in the database), not in .env.
+entra_in_app() {
+  [[ -n $(dc ps -q postgres 2>/dev/null) ]] || return 1
+  [[ $(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT
+        (SELECT count(*) FROM settings WHERE key IN ('entra.tenantId', 'entra.clientId') AND value <> '\"\"'::jsonb) = 2
+        AND EXISTS (SELECT 1 FROM stored_secrets WHERE name = 'entra_client_secret')" 2>/dev/null) == t ]]
+}
+
 # The app's own check that it can fetch Entra's sign-in metadata: "ok|…", "down|<reason>" or
 # "unknown|<why>". Microsoft sign-in can't start while it's down.
 entra_health() {
@@ -347,30 +355,30 @@ run_install() {
       ;;
   esac
 
-  if can_ask; then
-    echo
-    echo "  Microsoft sign-in (Entra ID). Leave these blank to set it up later; until then an"
-    echo "  emergency (break-glass) admin account is used. Guide: docs/deploy/entra-app-registration.md"
-  fi
-  ask ENTRA_TENANT_ID "Directory (tenant) ID" "$(env_get ENTRA_TENANT_ID)"
-  ask ENTRA_CLIENT_ID "Application (client) ID" "$(env_get ENTRA_CLIENT_ID)"
+  # Microsoft sign-in is set up in the browser, in the setup wizard (decision 24). Values already in
+  # .env, or given to an unattended install as variables, still apply and take priority there.
+  ENTRA_TENANT_ID=$(env_get ENTRA_TENANT_ID)
+  ENTRA_CLIENT_ID=$(env_get ENTRA_CLIENT_ID)
   for v in ENTRA_TENANT_ID ENTRA_CLIENT_ID; do
     [[ -z ${!v} || ${!v} =~ $GUID_RE ]] || die "$v must look like 00000000-0000-0000-0000-000000000000."
   done
   local entra_secret=""
   entra_secret=$(printenv ENTRA_CLIENT_SECRET || true)
-  if [[ -z $entra_secret && -n $ENTRA_CLIENT_ID ]]; then
-    ask_secret entra_secret "Client secret value" "$(secret_set entra_client_secret && echo true || echo false)"
-  fi
   local entra_ready=false
   if [[ -n $ENTRA_TENANT_ID && -n $ENTRA_CLIENT_ID ]] && { [[ -n $entra_secret ]] || secret_set entra_client_secret; }; then
+    entra_ready=true
+  elif entra_in_app; then
     entra_ready=true
   fi
 
   BREAKGLASS_ENABLED=$(env_get BREAKGLASS_ENABLED)
   if [[ $entra_ready == false ]]; then
     BREAKGLASS_ENABLED=true
-    can_ask && note "Microsoft sign-in isn't complete, so the break-glass admin account is turned on."
+    if can_ask; then
+      echo
+      note "Microsoft sign-in is set up afterwards, in the browser. Until then you sign in with an"
+      note "emergency (break-glass) admin account, which only works from the addresses you give here."
+    fi
   elif can_ask; then
     if confirm "Keep an emergency (break-glass) admin account for when Microsoft sign-in is down?" "$([[ $BREAKGLASS_ENABLED == true ]] && echo y || echo n)"; then
       BREAKGLASS_ENABLED=true
@@ -398,7 +406,7 @@ run_install() {
     echo "  ${B}Summary${N}"
     echo "    Address:       $APP_URL"
     echo "    Certificates:  $TLS_MODE"
-    echo "    Sign-in:       $([[ $entra_ready == true ]] && echo "Microsoft (Entra ID)" || echo "Microsoft not set up yet")$([[ $BREAKGLASS_ENABLED == true ]] && echo ", break-glass from $BREAKGLASS_ALLOWED_CIDRS")"
+    echo "    Sign-in:       $([[ $entra_ready == true ]] && echo "Microsoft (Entra ID)" || echo "break-glass first, then Microsoft via the setup wizard")$([[ $BREAKGLASS_ENABLED == true ]] && echo ", break-glass from $BREAKGLASS_ALLOWED_CIDRS")"
     echo "    Data folder:   $ROOT"
     confirm "Install with these settings?" y || die "nothing was changed."
   fi
@@ -539,10 +547,9 @@ EOF
 EOF
   else
     cat <<EOF
-  ${B}Sign in${N} for now with the break-glass account ("Emergency access" on the sign-in page,
-  from $BREAKGLASS_ALLOWED_CIDRS). To turn on Microsoft sign-in, register the app
-  (docs/deploy/entra-app-registration.md; redirect URI $APP_URL/api/auth/callback/entra),
-  then run ${B}sudo ./install.sh${N} again and enter its IDs and secret.
+  ${B}Finish setting up in the browser.${N} Open $APP_URL from an allowed address
+  ($BREAKGLASS_ALLOWED_CIDRS), choose "Emergency access" and sign in with the break-glass account.
+  The setup wizard opens and walks through Microsoft sign-in, sites, settings and the BookStack import.
 EOF
   fi
   cat <<EOF

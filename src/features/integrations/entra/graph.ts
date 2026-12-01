@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { config, readSecret } from "@/server/config";
+import { config } from "@/server/config";
+import { entraReady, loadEntraSettings, type EntraSettings } from "@/server/entra";
 
 /**
  * Microsoft Graph client (application permissions, client-credentials flow).
@@ -43,19 +44,17 @@ const USER_SELECT =
 
 type FetchFn = typeof fetch;
 
-export function graphConfigured(): boolean {
-  const c = config();
-  if (c.ENTRA_GRAPH_DISABLED) return false;
-  return !!(c.ENTRA_TENANT_ID && c.ENTRA_CLIENT_ID && readSecret("entra_client_secret"));
+/** Graph is usable: Microsoft sign-in is set up (installer or setup wizard) and not the dev stand-in. */
+export async function graphConfigured(): Promise<boolean> {
+  if (config().ENTRA_GRAPH_DISABLED) return false;
+  return entraReady(await loadEntraSettings());
 }
 
-/** Real Graph client. `fetchFn` is injectable for tests. */
-export function createGraphClient(fetchFn: FetchFn = fetch): GraphClient {
-  const c = config();
-  const tenant = c.ENTRA_TENANT_ID;
-  const clientId = c.ENTRA_CLIENT_ID;
-  const secret = readSecret("entra_client_secret");
-  if (!tenant || !clientId || !secret) throw new Error("Graph is not configured (tenant, client id, client secret).");
+/** Real Graph client. `fetchFn` and `settings` are injectable for tests and the setup check. */
+export async function createGraphClient(fetchFn: FetchFn = fetch, settings?: EntraSettings): Promise<GraphClient> {
+  const s = settings ?? (await loadEntraSettings());
+  if (!entraReady(s)) throw new Error("Graph is not configured (tenant, client id, client secret).");
+  const { tenantId: tenant, clientId, clientSecret: secret } = s;
 
   let token: { value: string; expiresAt: number } | undefined;
 

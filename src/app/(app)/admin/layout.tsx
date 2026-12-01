@@ -4,6 +4,10 @@ import { can, type SystemAction } from "@/server/authz";
 import { requireActor } from "@/server/session";
 
 const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
+  { href: "/setup", label: "Setup wizard", permission: "admin.settings" },
+  { href: "/admin/microsoft", label: "Microsoft sign-in", permission: "admin.settings" },
+  { href: "/admin/sites", label: "Sites", permission: "admin.settings" },
+  { href: "/admin/settings", label: "Settings", permission: "admin.settings" },
   { href: "/admin/users", label: "Users", permission: "admin.users" },
   { href: "/admin/groups", label: "Groups", permission: "admin.groups" },
   { href: "/admin/role-defaults", label: "Role defaults", permission: "admin.roleDefaults" },

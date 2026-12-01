@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { AlertCircle, BookOpen, Info } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { config, entraConfigured } from "@/server/config";
+import { config } from "@/server/config";
+import { entraReady, loadEntraSettings } from "@/server/entra";
 import { cidrList, clientIp, ipInList } from "@/server/net";
 import { getActor } from "@/server/session";
 import { MicrosoftSignInButton } from "./microsoft-button";
@@ -64,14 +65,14 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
                 </span>
               </AlertDescription>
             </Alert>
-          ) : entraConfigured(c) ? (
+          ) : entraReady(await loadEntraSettings()) ? (
             <MicrosoftSignInButton appUrl={c.APP_URL} />
           ) : (
             <Alert data-testid="entra-not-configured">
               <Info />
               <AlertTitle>Microsoft sign-in isn&apos;t set up yet</AlertTitle>
               <AlertDescription>
-                An administrator finishes it by running the installer again with the Entra app registration details.{" "}
+                An administrator finishes it in the setup wizard, after signing in with the break-glass account.{" "}
                 {showBreakGlass
                   ? "Until then, use emergency access below."
                   : "Until then, sign in with the break-glass account from an allowed admin workstation."}

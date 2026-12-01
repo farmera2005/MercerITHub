@@ -66,7 +66,7 @@ export default async function GroupsPage() {
           ))}
         </TableBody>
       </Table>
-      <RegisterGroupForm graphConfigured={graphConfigured()} />
+      <RegisterGroupForm graphConfigured={await graphConfigured()} />
     </section>
   );
 }

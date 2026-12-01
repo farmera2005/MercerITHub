@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Config } from "./config";
-import { checkEntraDiscovery, describeFetchError, entraDiscoveryUrl } from "./entra";
+import { checkEntraDiscovery, describeFetchError, entraDiscoveryUrl, entraReady, type EntraSettings } from "./entra";
 
 const TENANT = "11111111-2222-4333-8444-555555555555";
-// ENTRA_CLIENT_SECRET in the environment stands in for the secret file.
-process.env.ENTRA_CLIENT_SECRET_FILE = "/nonexistent";
-process.env.ENTRA_CLIENT_SECRET = "s3cret";
-
-const cfg = (over: Partial<Config> = {}) => ({ ENTRA_TENANT_ID: TENANT, ENTRA_CLIENT_ID: "client", ...over }) as Config;
+const cfg = (over: Partial<Config> = {}) => ({ ...over }) as Config;
+const ready: EntraSettings = {
+  tenantId: TENANT,
+  clientId: "22222222-3333-4444-8555-666666666666",
+  clientSecret: "s3cret",
+  source: { tenantId: "app", clientId: "app", clientSecret: "app" },
+};
 
 const metadata = {
   authorization_endpoint: "https://login.example/authorize",
@@ -22,35 +24,42 @@ const failWith = (code: string) =>
 
 describe("Entra sign-in metadata", () => {
   it("uses the tenant's Microsoft URL unless a stand-in is configured", () => {
-    expect(entraDiscoveryUrl(cfg())).toBe(
+    expect(entraDiscoveryUrl(TENANT, cfg())).toBe(
       `https://login.microsoftonline.com/${TENANT}/v2.0/.well-known/openid-configuration`,
     );
-    expect(entraDiscoveryUrl(cfg({ OIDC_DISCOVERY_URL: "http://oidc.localhost:4400/x" }))).toBe(
+    expect(entraDiscoveryUrl(TENANT, cfg({ OIDC_DISCOVERY_URL: "http://oidc.localhost:4400/x" }))).toBe(
       "http://oidc.localhost:4400/x",
     );
   });
 
+  it("needs all three values before Microsoft sign-in is offered", () => {
+    expect(entraReady(ready)).toBe(true);
+    expect(entraReady({ ...ready, clientSecret: undefined })).toBe(false);
+    expect(entraReady({ ...ready, tenantId: undefined })).toBe(false);
+  });
+
   it("is fine when Microsoft sign-in isn't set up", async () => {
-    const r = await checkEntraDiscovery(cfg({ ENTRA_CLIENT_ID: undefined }), failWith("ENOTFOUND"));
+    const r = await checkEntraDiscovery({ ...ready, clientId: undefined }, failWith("ENOTFOUND"), cfg());
     expect(r).toEqual({ status: "ok", detail: "not set up (break-glass only)" });
   });
 
   it("is ok when the metadata has the sign-in endpoints", async () => {
-    expect(await checkEntraDiscovery(cfg(), answer(metadata))).toEqual({ status: "ok" });
+    expect(await checkEntraDiscovery(ready, answer(metadata), cfg())).toEqual({ status: "ok" });
   });
 
   it("explains each way it can fail", async () => {
     const host = "login.microsoftonline.com";
-    expect((await checkEntraDiscovery(cfg(), failWith("SELF_SIGNED_CERT_IN_CHAIN"))).detail).toMatch(
+    const check = (f: typeof fetch) => checkEntraDiscovery(ready, f, cfg());
+    expect((await check(failWith("SELF_SIGNED_CERT_IN_CHAIN"))).detail).toMatch(
       new RegExp(`^${host}: the certificate isn't trusted .*firewall's CA certificate`),
     );
-    expect((await checkEntraDiscovery(cfg(), failWith("ENOTFOUND"))).detail).toMatch(/doesn't resolve.*DNS/);
-    expect((await checkEntraDiscovery(cfg(), failWith("ECONNREFUSED"))).detail).toMatch(/can't connect.*outbound/);
-    expect((await checkEntraDiscovery(cfg(), answer({ error: "invalid_tenant" }, 400))).detail).toBe(
-      `${host} answered HTTP 400. Check ENTRA_TENANT_ID.`,
+    expect((await check(failWith("ENOTFOUND"))).detail).toMatch(/doesn't resolve.*DNS/);
+    expect((await check(failWith("ECONNREFUSED"))).detail).toMatch(/can't connect.*outbound/);
+    expect((await check(answer({ error: "invalid_tenant" }, 400))).detail).toBe(
+      `${host} answered HTTP 400. Check the tenant ID.`,
     );
-    expect((await checkEntraDiscovery(cfg(), answer({ issuer: "x" }))).detail).toMatch(/without the sign-in endpoints/);
-    expect((await checkEntraDiscovery(cfg(), failWith("ECONNREFUSED"))).status).toBe("down");
+    expect((await check(answer({ issuer: "x" }))).detail).toMatch(/without the sign-in endpoints/);
+    expect((await check(failWith("ECONNREFUSED"))).status).toBe("down");
   });
 
   it("reports a timeout plainly", () => {

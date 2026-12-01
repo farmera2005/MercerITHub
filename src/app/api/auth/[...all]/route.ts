@@ -13,7 +13,7 @@ function handler(request: Request): Promise<Response> {
       ipAddress: clientIp(request.headers),
       userAgent: request.headers.get("user-agent") ?? undefined,
     },
-    () => getAuth().handler(request),
+    async () => (await getAuth()).handler(request),
   );
 }
 

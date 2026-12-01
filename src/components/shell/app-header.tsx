@@ -1,20 +1,13 @@
 import Link from "next/link";
 import { BookOpen, Settings } from "lucide-react";
 import { QuickSearch } from "@/features/docs/search/quick-search";
+import { labelRoles } from "@/lib/roles";
 import type { Actor } from "@/server/actor";
 import { can } from "@/server/authz";
 import { UserMenu } from "./user-menu";
 
-const ROLE_LABELS: Record<string, string> = {
-  AGENT: "Agent",
-  APPROVER: "Approver",
-  KNOWLEDGE_MANAGER: "Knowledge Manager",
-  ADMIN: "Admin",
-};
-
 export function roleLabels(actor: Actor): string[] {
-  const labels = actor.roles.filter((r) => r !== "REQUESTER").map((r) => ROLE_LABELS[r] ?? r);
-  return labels.length ? labels : ["Requester"];
+  return labelRoles(actor.roles);
 }
 
 /** Top bar for every signed-in page. Server component: permission checks via can(). */

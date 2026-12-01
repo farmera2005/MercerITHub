@@ -438,6 +438,19 @@ model Setting {
   @@map("settings")
 }
 
+// Secrets entered in the app (the setup wizard, Admin → Microsoft sign-in), encrypted with
+// app_encryption_key (AES-256-GCM, server/crypto.ts). A Docker secret file of the same name
+// takes priority (decision 24). Changes are audited without the value.
+model StoredSecret {
+  name           String   @id // the Docker secret name it stands in for, e.g. entra_client_secret
+  valueEncrypted String   @map("value_encrypted")
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("stored_secrets")
+}
+
 // Machine-written state: mail delta link, last backup result, last Entra sync...
 model SystemState {
   key       String   @id

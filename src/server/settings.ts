@@ -2,14 +2,22 @@ import "server-only";
 import { z } from "zod";
 import type { Actor } from "./actor";
 import { audit } from "./audit";
-import { db } from "./db";
-import { mutate } from "./mutate";
+import { db, type Tx } from "./db";
+import { afterCommit, mutate, unchanged } from "./mutate";
+
+const optionalGuid = z.union([
+  z.literal(""),
+  z.uuid({ message: "Enter an ID like 00000000-0000-0000-0000-000000000000." }),
+]);
 
 /**
  * Admin-editable settings. Every key has a zod schema and a default; values live in the
- * `settings` table. Never put secrets here (they are Docker secrets).
+ * `settings` table. Never put secrets here: they go to stored-secrets.ts (or Docker secrets).
  */
 export const settingDefinitions = {
+  // Microsoft sign-in, when the installer didn't set them (.env wins; see server/entra.ts).
+  "entra.tenantId": { schema: optionalGuid, default: "" },
+  "entra.clientId": { schema: optionalGuid, default: "" },
   "files.maxUploadMb": { schema: z.number().int().min(1).max(500), default: 50 },
   "docs.reviewIntervalMonths": { schema: z.number().int().min(1).max(60), default: 12 },
   "docs.staleDueSoonDays": { schema: z.number().int().min(1).max(365), default: 30 },
@@ -34,24 +42,35 @@ export async function getSetting<K extends SettingKey>(key: K): Promise<SettingV
 }
 
 export async function setSetting<K extends SettingKey>(actor: Actor, key: K, value: SettingValue<K>): Promise<void> {
+  await mutate(actor, async (tx) => {
+    if (!(await writeSetting(tx, actor, key, value))) unchanged();
+  });
+}
+
+/**
+ * Writes one setting inside the caller's mutate() (so several settings, or a setting and a
+ * stored secret, save together). Audited when the value changes; otherwise nothing is written.
+ */
+export async function writeSetting<K extends SettingKey>(
+  tx: Tx,
+  actor: Actor,
+  key: K,
+  value: SettingValue<K>,
+): Promise<boolean> {
   const def = settingDefinitions[key];
   const parsed = def.schema.parse(value);
-  await mutate(actor, async (tx) => {
-    const before = await tx.setting.findUnique({ where: { key } });
-    await tx.setting.upsert({
-      where: { key },
-      create: { key, value: parsed, updatedById: actor.userId },
-      update: { value: parsed, updatedById: actor.userId },
-    });
-    await audit(tx, {
-      action: "setting.update",
-      entityType: "setting",
-      entityId: key,
-      before: before?.value ?? def.default,
-      after: parsed,
-    });
+  const before = await tx.setting.findUnique({ where: { key } });
+  const previous = before?.value ?? def.default;
+  if (JSON.stringify(previous) === JSON.stringify(parsed)) return false;
+  await tx.setting.upsert({
+    where: { key },
+    create: { key, value: parsed, updatedById: actor.userId },
+    update: { value: parsed, updatedById: actor.userId },
   });
+  await audit(tx, { action: "setting.update", entityType: "setting", entityId: key, before: previous, after: parsed });
+  afterCommit(() => cache.delete(key));
   cache.delete(key);
+  return true;
 }
 
 export function clearSettingsCache(): void {

@@ -40,8 +40,8 @@ export async function getGroup(id: string) {
 
 /** Searches Entra groups by name (needs Graph). Returns [] when Graph isn't configured. */
 export async function searchEntraGroups(query: string): Promise<GraphGroup[]> {
-  if (!graphConfigured() || query.trim().length < 2) return [];
-  return createGraphClient().searchGroups(query.trim());
+  if (!(await graphConfigured()) || query.trim().length < 2) return [];
+  return (await createGraphClient()).searchGroups(query.trim());
 }
 
 /**
@@ -52,8 +52,8 @@ export async function registerGroup(actor: Actor, input: z.output<typeof Registe
   const oid = input.entraObjectId.toLowerCase();
   let name = input.name?.trim();
   let description: string | undefined;
-  if (graphConfigured()) {
-    const g = await createGraphClient().getGroup(oid);
+  if (await graphConfigured()) {
+    const g = await (await createGraphClient()).getGroup(oid);
     if (!g) throw new NotFoundError("No group with that Object ID in Entra ID.");
     name = g.displayName;
     description = g.description ?? undefined;
@@ -93,5 +93,5 @@ export async function requestDirectorySync(actor: Actor) {
     await audit(tx, { action: "entra.sync.requested", entityType: "system" });
     afterCommit(() => enqueue("sync", "entraUsers", {}));
   });
-  return { graphConfigured: graphConfigured() };
+  return { graphConfigured: await graphConfigured() };
 }

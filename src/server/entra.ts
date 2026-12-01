@@ -1,12 +1,61 @@
 import "server-only";
-import { config, entraConfigured, type Config } from "./config";
+import { config, type Config } from "./config";
+import { getSetting } from "./settings";
+import { resolveSecret, type SecretSource } from "./stored-secrets";
+
+/** Where a Microsoft sign-in value comes from: the installer (.env / secret file), the app, or nowhere. */
+export interface EntraSettings {
+  tenantId?: string;
+  clientId?: string;
+  clientSecret?: string;
+  source: { tenantId: SecretSource; clientId: SecretSource; clientSecret: SecretSource };
+}
+
+export const NO_ENTRA: EntraSettings = {
+  source: { tenantId: "none", clientId: "none", clientSecret: "none" },
+};
+
+const TTL_MS = 15_000;
+let cached: { value: EntraSettings; at: number } | undefined;
+
+/**
+ * The Microsoft sign-in settings in effect. Values set on the server by the installer win;
+ * otherwise the ones entered in the setup wizard (decision 24). Cached briefly per process;
+ * saving in the app calls invalidateEntraSettings() so this process sees it at once.
+ */
+export async function loadEntraSettings(c: Config = config()): Promise<EntraSettings> {
+  if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
+  const [tenant, client, secret] = await Promise.all([
+    c.ENTRA_TENANT_ID ? Promise.resolve(c.ENTRA_TENANT_ID) : getSetting("entra.tenantId"),
+    c.ENTRA_CLIENT_ID ? Promise.resolve(c.ENTRA_CLIENT_ID) : getSetting("entra.clientId"),
+    resolveSecret("entra_client_secret"),
+  ]);
+  const value: EntraSettings = {
+    tenantId: tenant || undefined,
+    clientId: client || undefined,
+    clientSecret: secret.value,
+    source: {
+      tenantId: c.ENTRA_TENANT_ID ? "server" : tenant ? "app" : "none",
+      clientId: c.ENTRA_CLIENT_ID ? "server" : client ? "app" : "none",
+      clientSecret: secret.source,
+    },
+  };
+  cached = { value, at: Date.now() };
+  return value;
+}
+
+export function invalidateEntraSettings(): void {
+  cached = undefined;
+}
+
+/** All three values are there, so Microsoft sign-in can be offered. */
+export function entraReady(s: EntraSettings): s is EntraSettings & Required<Omit<EntraSettings, "source">> {
+  return !!(s.tenantId && s.clientId && s.clientSecret);
+}
 
 /** Entra's (or the dev stand-in's) OpenID metadata. Microsoft sign-in can't start without it. */
-export function entraDiscoveryUrl(c: Config = config()): string {
-  return (
-    c.OIDC_DISCOVERY_URL ??
-    `https://login.microsoftonline.com/${c.ENTRA_TENANT_ID}/v2.0/.well-known/openid-configuration`
-  );
+export function entraDiscoveryUrl(tenantId: string | undefined, c: Config = config()): string {
+  return c.OIDC_DISCOVERY_URL ?? `https://login.microsoftonline.com/${tenantId}/v2.0/.well-known/openid-configuration`;
 }
 
 /** Node reports every network failure as "fetch failed"; the reason is in `cause.code`. */
@@ -36,14 +85,19 @@ export interface EntraCheck {
  * Can this server fetch the sign-in metadata? Better Auth needs it to start Microsoft sign-in
  * (it retries on each attempt), so while this fails the sign-in button can't work.
  */
-export async function checkEntraDiscovery(c: Config = config(), fetchImpl: typeof fetch = fetch): Promise<EntraCheck> {
-  if (!entraConfigured(c)) return { status: "ok", detail: "not set up (break-glass only)" };
-  const url = entraDiscoveryUrl(c);
+export async function checkEntraDiscovery(
+  settings?: EntraSettings,
+  fetchImpl: typeof fetch = fetch,
+  c: Config = config(),
+): Promise<EntraCheck> {
+  const s = settings ?? (await loadEntraSettings(c));
+  if (!entraReady(s)) return { status: "ok", detail: "not set up (break-glass only)" };
+  const url = entraDiscoveryUrl(s.tenantId, c);
   const host = new URL(url).host;
   try {
     const res = await fetchImpl(url, { signal: AbortSignal.timeout(4_000) });
     if (!res.ok) {
-      const hint = res.status === 400 || res.status === 404 ? " Check ENTRA_TENANT_ID." : "";
+      const hint = res.status === 400 || res.status === 404 ? " Check the tenant ID." : "";
       return { status: "down", detail: `${host} answered HTTP ${res.status}.${hint}` };
     }
     const doc = (await res.json()) as Record<string, unknown>;

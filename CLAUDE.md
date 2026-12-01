@@ -21,7 +21,7 @@ Mercer Landmark IT Hub: a self-hosted IT documentation wiki (BookStack-style) pl
 - Every create, update or delete writes an audit event **in the same transaction**: use `mutate(actor, async (tx) => …)` and call `audit(tx, …)` inside it. A path that turns out to write nothing calls `unchanged()` instead.
 - Feature folders: `src/features/docs`, `src/features/tickets`, `src/features/ai`, `src/features/integrations` (plus `src/features/admin`). Next.js routes in `src/app` stay thin and call feature services.
 - Vitest for unit tests, Playwright for main flows. Keep the seed script (`pnpm db:seed`) producing realistic demo data (sites, docs, tickets).
-- No secrets in the repo: `.env.example` only. Production secrets come from Docker secrets (`/run/secrets/*`).
+- No secrets in the repo: `.env.example` only. Production secrets come from Docker secrets (`/run/secrets/*`). Secrets an admin enters in the app (the setup wizard) go through `src/server/stored-secrets.ts`: encrypted with the app key, never logged or audited, and a Docker secret file of the same name wins (decision 24).
 
 ## Project rules (from the plan)
 

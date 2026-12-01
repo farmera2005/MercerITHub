@@ -16,12 +16,14 @@ Entra admin center → **Identity → Applications → App registrations → New
 
 After it's created, copy from **Overview**:
 
-- **Directory (tenant) ID**: the installer asks for it (`ENTRA_TENANT_ID` in `.env`)
-- **Application (client) ID**: likewise (`ENTRA_CLIENT_ID`)
+- **Directory (tenant) ID**
+- **Application (client) ID**
+
+You enter both in the setup wizard's Microsoft sign-in step (later: Admin → Microsoft sign-in). The wizard shows the redirect URI and role values to copy, so you can follow it instead of this page.
 
 ## 2. Client secret
 
-**Certificates & secrets → Client secrets → New client secret.** Pick 24 months, note the expiry date in your calendar, and copy the **Value** (not the ID). Enter it when the installer asks for the client secret. It's stored in `/srv/ithub/secrets/entra_client_secret` (see [secrets.md](secrets.md)).
+**Certificates & secrets → Client secrets → New client secret.** Pick 24 months, note the expiry date in your calendar, and copy the **Value** (not the ID). Paste it into the wizard's **Client secret** field. It's stored encrypted in the database and never shown again; enter a new one there before this one expires. (An unattended install can use `/srv/ithub/secrets/entra_client_secret` instead, see [secrets.md](secrets.md); a non-empty file takes priority.)
 
 ## 3. App roles
 
@@ -80,8 +82,8 @@ MFA is enforced by your existing Conditional Access policies. Make sure a policy
 
 ## 8. Check it
 
-1. Run `sudo ./install.sh` on the VM and enter the tenant ID, client ID and secret (press Enter to keep the other answers). It restarts what needs restarting. By hand: set `.env` and the secret file, then `sudo docker compose up -d --force-recreate web worker`.
-2. Open `https://<APP_HOST>` and click **Sign in with Microsoft**.
+1. In the wizard (or Admin → Microsoft sign-in), click **Save and check**. It checks the tenant, the client ID and secret, and the Graph admin consent with Microsoft, and says what to fix. No restart is needed.
+2. Click **Test a Microsoft sign-in**, then in a private window open `https://<APP_HOST>` and click **Sign in with Microsoft** as an Admin. The wizard confirms who signed in and with which roles.
 3. As an IT staff member, you should see the shelves your role allows. Your role is shown in the user menu.
 4. Admin → Users shows your account with its roles and last sign-in time.
 5. To start the first directory sync now, rather than waiting for 00:45: Admin → Jobs → Sync → Run now.

@@ -974,6 +974,19 @@ model Setting {
   @@map("settings")
 }
 
+// Secrets entered in the app (the setup wizard, Admin → Microsoft sign-in), encrypted with
+// app_encryption_key (AES-256-GCM, server/crypto.ts). A Docker secret file of the same name
+// takes priority (decision 24). Changes are audited without the value.
+model StoredSecret {
+  name           String   @id // the Docker secret name it stands in for, e.g. entra_client_secret
+  valueEncrypted String   @map("value_encrypted")
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("stored_secrets")
+}
+
 // Machine-written state: mail delta link, last backup result, last Entra sync...
 model SystemState {
   key       String   @id
@@ -2626,6 +2639,13 @@ Each item is done when its tests pass. The phase is done when every item is chec
   - export
   - BookStack import
   - `tests/e2e/acceptance.spec.ts` covers criterion 1 with a group-restricted shelf (Agent, Requester and an IT-Security member).
+
+### 7.14 First-run setup wizard (owner request, decision 24)
+
+- [x] `stored_secrets` (encrypted with the app key; Docker secret file wins) and `server/entra.ts`: the Microsoft sign-in settings in effect, from `.env` or the wizard. Better Auth, the Graph client and the health check use them; the auth instance rebuilds when they change.
+- [x] `/setup/[step]`: welcome, Microsoft sign-in (registration steps, save and check with Microsoft, live test sign-in), sites (immediate office-location mapping, unmatched locations from Entra), settings and alerts, BookStack import, finish (summary, optional break-glass off).
+- [x] Admin → Microsoft sign-in, Sites, Settings: the same forms after setup. Admins are redirected to the wizard until it's finished; the demo and e2e seeds mark it finished.
+- [x] Tests: `entra-setup.db.test.ts` (Microsoft's error cases), `setup.db.test.ts`, `stored-secrets.db.test.ts`, `tests/e2e/setup-wizard.spec.ts`.
 
 ## 8. How Phase 1 acceptance will be checked
 

@@ -28,7 +28,7 @@ git pull
 sudo ./install.sh
 ```
 
-It asks for the address, how to get HTTPS certificates, and the Entra app registration details (these can wait). Then it builds, starts, checks and backs up everything, and prints what to do next. Run it again any time to change a setting. Unattended installs use `--yes`. Full guide: [`docs/deploy/install.md`](docs/deploy/install.md).
+It asks for the address, how to get HTTPS certificates and which workstations may use the emergency admin account. Then it builds, starts, checks and backs up everything. Finish in the browser: sign in with that account and the **setup wizard** walks through Microsoft sign-in, sites, settings and the BookStack import. Run it again any time to change a setting. Unattended installs use `--yes`. Full guide: [`docs/deploy/install.md`](docs/deploy/install.md).
 
 To update the server to the latest code (details in [Updating](docs/deploy/install.md#updating)):
 

@@ -25,6 +25,8 @@ async function main() {
   });
   await db.groupMember.create({ data: { groupId: group.id, userId: samUser.id, source: "ENTRA" } });
 
+  // The other specs expect admins to land on the home page; setup-wizard.spec.ts reopens the wizard.
+  await db.systemState.create({ data: { key: "setup", value: { completedAt: new Date().toISOString(), steps: {} } } });
   const creds = await provisionBreakGlass("breakglass", { password: BREAKGLASS_PASSWORD });
   mkdirSync(dirname(BREAKGLASS_STATE_FILE), { recursive: true });
   writeFileSync(

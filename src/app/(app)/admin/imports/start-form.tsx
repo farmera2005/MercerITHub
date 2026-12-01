@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -8,10 +9,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { startBookStackImportAction } from "@/features/integrations/bookstack/actions";
 
-/** Starts a BookStack import. The token goes to the server once and is wiped when the job ends. */
-export function StartImportForm() {
+/**
+ * Starts a BookStack import. The token goes to the server once and is wiped when the job ends.
+ * `stayOnPage` (the setup wizard): confirm and stay, instead of opening the import's report.
+ */
+export function StartImportForm({ stayOnPage = false }: { stayOnPage?: boolean }) {
   const router = useRouter();
   const [error, setError] = useState<string>();
+  const [started, setStarted] = useState<string>();
   const [pending, setPending] = useState(false);
 
   async function submit(form: FormData) {
@@ -25,7 +30,9 @@ export function StartImportForm() {
     });
     setPending(false);
     if (!res.ok) return setError(res.fieldErrors ? Object.values(res.fieldErrors).join(" ") : res.error);
-    router.push(res.data.url);
+    if (!stayOnPage) return router.push(res.data.url);
+    setStarted(res.data.url);
+    router.refresh();
   }
 
   return (
@@ -55,6 +62,19 @@ export function StartImportForm() {
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {started && (
+        <Alert data-testid="import-started">
+          <AlertDescription>
+            <span>
+              Started. It runs in the background; follow it and read its report in{" "}
+              <Link href={started} className="underline">
+                Admin → Imports
+              </Link>
+              .
+            </span>
+          </AlertDescription>
         </Alert>
       )}
       <div>

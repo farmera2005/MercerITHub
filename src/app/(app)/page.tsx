@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { roleLabels } from "@/components/shell/app-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { setupNeeded } from "@/features/admin/setup";
 import { FavoritesList } from "@/features/docs/components/favorites-list";
 import { listFavorites, recentlyViewed } from "@/features/docs/service/personal";
 import { myPendingRevisions } from "@/features/docs/service/revisions";
@@ -11,6 +13,8 @@ import { requireActor } from "@/server/session";
 
 export default async function Home() {
   const actor = await requireActor();
+  // First run: send admins to the setup wizard until someone finishes it.
+  if (await setupNeeded(actor)) redirect("/setup");
   const [updated, viewed, favorites, mine] = await Promise.all([
     recentlyUpdated(actor, 10),
     recentlyViewed(actor, 10),

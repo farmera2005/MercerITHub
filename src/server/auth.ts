@@ -8,9 +8,10 @@ import { decodeJwt } from "jose";
 import { evaluateEntraClaims } from "@/features/integrations/entra/claims";
 import { systemActor } from "./actor";
 import { audit } from "./audit";
-import { config, entraConfigured, readSecret } from "./config";
+import { config, readSecret } from "./config";
+import { sha256Hex } from "./crypto";
 import { db } from "./db";
-import { entraDiscoveryUrl } from "./entra";
+import { entraDiscoveryUrl, entraReady, loadEntraSettings, NO_ENTRA, type EntraSettings } from "./entra";
 import { logger } from "./logger";
 import { mutate } from "./mutate";
 import { cidrList, clientIp, ipInList } from "./net";
@@ -73,12 +74,12 @@ async function breakglassEvent(action: string, detail: Record<string, unknown>):
  * email, last login), audits it, then wipes the stored tokens: we never need them again.
  * Runs after Better Auth creates the session; a fresh `idToken` on the account marks a new sign-in.
  */
-async function applyEntraSignIn(userId: string): Promise<void> {
+async function applyEntraSignIn(userId: string, tenantId: string): Promise<void> {
   const account = await db.account.findFirst({
     where: { userId, providerId: ENTRA_PROVIDER_ID, idToken: { not: null } },
   });
   if (!account?.idToken) return;
-  const verdict = evaluateEntraClaims(decodeJwt(account.idToken), { tenantId: config().ENTRA_TENANT_ID ?? "" });
+  const verdict = evaluateEntraClaims(decodeJwt(account.idToken), { tenantId });
   if (!verdict.ok) {
     await db.session.deleteMany({ where: { userId } });
     throw new APIError("FORBIDDEN", { message: "Sign-in refused.", code: verdict.reason });
@@ -130,7 +131,8 @@ async function applyEntraSignIn(userId: string): Promise<void> {
   });
 }
 
-function createAuth(opts: { forScripts?: boolean } = {}) {
+function createAuth(opts: { forScripts?: boolean; entra: EntraSettings }) {
+  const { entra } = opts;
   const c = config();
   const secret = readSecret("auth_secret");
   if (!secret && c.NODE_ENV === "production") throw new Error("auth_secret is not configured");
@@ -139,9 +141,9 @@ function createAuth(opts: { forScripts?: boolean } = {}) {
   const entraProvider: GenericOAuthConfig = {
     providerId: ENTRA_PROVIDER_ID,
     name: "Microsoft",
-    discoveryUrl: entraDiscoveryUrl(c),
-    clientId: c.ENTRA_CLIENT_ID ?? "not-configured",
-    clientSecret: readSecret("entra_client_secret") ?? "not-configured",
+    discoveryUrl: entraDiscoveryUrl(entra.tenantId, c),
+    clientId: entra.clientId ?? "not-configured",
+    clientSecret: entra.clientSecret ?? "not-configured",
     scopes: ["openid", "profile", "email"],
     pkce: true,
     authentication: "post",
@@ -214,7 +216,7 @@ function createAuth(opts: { forScripts?: boolean } = {}) {
       session: {
         create: {
           after: async (session) => {
-            await applyEntraSignIn(session.userId);
+            await applyEntraSignIn(session.userId, entra.tenantId ?? "");
           },
         },
       },
@@ -269,7 +271,7 @@ function createAuth(opts: { forScripts?: boolean } = {}) {
     plugins: [
       // No provider until Entra is configured: a fresh install runs break-glass only, without
       // Better Auth trying (and logging failures for) a discovery URL with an empty tenant.
-      genericOAuth({ config: entraConfigured(c) ? [entraProvider] : [] }),
+      genericOAuth({ config: entraReady(entra) ? [entraProvider] : [] }),
       username({ minUsernameLength: 3, maxUsernameLength: 64 }),
       twoFactor({ issuer: c.APP_NAME, skipVerificationOnEnable: true }),
       ...(opts.forScripts ? [] : [nextCookies()]), // nextCookies must stay last
@@ -278,15 +280,25 @@ function createAuth(opts: { forScripts?: boolean } = {}) {
 }
 
 type Auth = ReturnType<typeof createAuth>;
-const globalForAuth = globalThis as unknown as { __ithubAuth?: Auth };
+const globalForAuth = globalThis as unknown as { __ithubAuth?: { key: string; auth: Auth } };
 
-/** The Better Auth instance, created on first use (never at import/build time). */
-export function getAuth(): Auth {
-  globalForAuth.__ithubAuth ??= createAuth();
-  return globalForAuth.__ithubAuth as Auth;
+/** Changes whenever the Microsoft sign-in settings do (the secret only as a hash). */
+function entraKey(e: EntraSettings): string {
+  return [e.tenantId ?? "", e.clientId ?? "", e.clientSecret ? sha256Hex(e.clientSecret) : ""].join("|");
 }
 
-/** An instance for CLI scripts and tests (no Next.js request, so no next/headers cookies). */
+/**
+ * The Better Auth instance, created on first use (never at import/build time) and rebuilt when
+ * the Microsoft sign-in settings change, e.g. after the setup wizard saves them.
+ */
+export async function getAuth(): Promise<Auth> {
+  const entra = await loadEntraSettings();
+  const key = entraKey(entra);
+  if (globalForAuth.__ithubAuth?.key !== key) globalForAuth.__ithubAuth = { key, auth: createAuth({ entra }) };
+  return globalForAuth.__ithubAuth.auth;
+}
+
+/** An instance for CLI scripts and tests (no Next.js request, so no next/headers cookies, no Entra). */
 export function createScriptAuth() {
-  return createAuth({ forScripts: true });
+  return createAuth({ forScripts: true, entra: NO_ENTRA });
 }
