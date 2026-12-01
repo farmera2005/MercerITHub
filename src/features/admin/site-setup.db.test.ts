@@ -9,7 +9,7 @@ import { resetConfigForTests } from "@/server/config";
 import { db } from "@/server/db";
 import { BadRequestError } from "@/server/errors";
 import { clearSettingsCache } from "@/server/settings";
-import { appUrl, invalidateSiteSettings } from "@/server/site";
+import { appUrl, invalidateSiteSettings, plannedUrl } from "@/server/site";
 import { finishSetup } from "./setup";
 import { getSiteSetup, saveSiteSettings, writeCaddyConfig } from "./site-setup";
 
@@ -72,8 +72,12 @@ describe("Address and HTTPS", () => {
     expect(caddyfile()).toMatch(/^:80 \{\n\timport app/m);
   });
 
-  it("an address without HTTPS: plain HTTP links", async () => {
+  it("an address is only planned during setup, and enforced once the wizard is finished", async () => {
     await saveSiteSettings(admin, { host: "ithub.example.com", tls: "none" });
+    expect(await plannedUrl()).toBe("http://ithub.example.com");
+    expect(await appUrl()).toBeUndefined(); // any address still works, so nobody is locked out
+    await finishSetup(admin, {});
+    invalidateSiteSettings();
     expect(await appUrl()).toBe("http://ithub.example.com");
   });
 

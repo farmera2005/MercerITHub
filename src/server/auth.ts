@@ -165,9 +165,9 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: st
 
   return betterAuth({
     appName: c.APP_NAME,
-    // Before the address is set (a fresh install, over plain HTTP), whatever host the browser
-    // used; afterwards only the address (decision 25).
-    baseURL: url ?? { allowedHosts: ["*"], protocol: "http" },
+    // Until the address is enforced (a fresh install, and during the setup wizard): whatever host
+    // and scheme the browser used, as Caddy reports them. Afterwards only the address (decision 25).
+    baseURL: url ?? { allowedHosts: ["*"], protocol: "auto" },
     secret: secret ?? "development-only-auth-secret-change-me-0000",
     trustedOrigins: url ? [url] : (request) => [request ? requestOrigin(request.headers) : undefined],
     database: prismaAdapter(db, { provider: "postgresql" }),
@@ -185,6 +185,10 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: st
       cookiePrefix: "ithub",
       database: { generateId: "uuid" }, // Prisma's @default(uuid(7)) fills ids
       ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
+      // No enforced address yet: plain cookie names, so a session works over HTTP and HTTPS alike
+      // and survives saving an HTTPS address mid-setup; X-Forwarded-Proto/Host come from Caddy,
+      // the only way in. With the address enforced: Secure "__Secure-" cookies for HTTPS.
+      ...(url ? {} : { useSecureCookies: false, trustedProxyHeaders: true }),
     },
     rateLimit: {
       window: 60,

@@ -219,7 +219,7 @@ export function SiteForm({ view }: { view: SiteSetupView }) {
           <AlertDescription>
             {tls === "none"
               ? "Saved. IT Hub stays on plain HTTP."
-              : "Saved. Caddy is switching to HTTPS; this takes a few seconds (up to a minute for Let's Encrypt)."}
+              : "Saved. Caddy is switching to HTTPS; this takes a few seconds (up to a minute for Let's Encrypt). You can carry on here: this address keeps working until you finish the setup."}
           </AlertDescription>
         </Alert>
       )}
@@ -256,7 +256,7 @@ export function SiteForm({ view }: { view: SiteSetupView }) {
                 <a href={`${httpsUrl}/setup/address`} className="font-medium underline">
                   {httpsUrl}
                 </a>{" "}
-                once its DNS record points here; you&apos;ll sign in again there.
+                once its DNS record points here (you sign in again there), or carry on here.
               </>
             )}
           </span>

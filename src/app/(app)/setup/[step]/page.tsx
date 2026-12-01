@@ -184,12 +184,14 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
     }
 
     case "finish": {
-      const [state, entra, msAdmin, breakGlass] = await Promise.all([
+      const [state, entra, msAdmin, breakGlass, site] = await Promise.all([
         getSetupState(),
         getEntraSetup(),
         microsoftAdminHasSignedIn(),
         breakGlassAccounts(),
+        getSiteSetup(),
       ]);
+      const continueAt = !site.onServer && site.url?.startsWith("https://") ? site.url : undefined;
       const activeBreakGlass = breakGlass.filter((b) => b.isActive);
       return (
         <>
@@ -224,6 +226,14 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
                   : "set up, but no Admin has signed in with Microsoft yet. Test it on the Microsoft sign-in step."}
             </p>
             <p>
+              <strong>Address:</strong>{" "}
+              {site.onServer
+                ? `${site.url} (set on the server).`
+                : site.url
+                  ? `${site.url}. After finishing, IT Hub answers only there (plain HTTP redirects to it), and everyone signs in again there, you included.`
+                  : "not set: IT Hub answers on any address, over plain HTTP."}
+            </p>
+            <p>
               <strong>Break-glass:</strong>{" "}
               {activeBreakGlass.length > 0 ? `on (${activeBreakGlass.map((b) => b.username).join(", ")}).` : "off."}
             </p>
@@ -238,6 +248,7 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
             <FinishSetupForm
               canDisableBreakGlass={msAdmin && activeBreakGlass.length > 0}
               signedInWithBreakGlass={!!actor.isBreakGlass}
+              continueAt={continueAt}
             />
           )}
         </>

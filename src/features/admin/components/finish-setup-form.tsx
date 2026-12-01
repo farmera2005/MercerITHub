@@ -13,9 +13,12 @@ import { finishSetupAction } from "../setup-actions";
 export function FinishSetupForm({
   canDisableBreakGlass,
   signedInWithBreakGlass,
+  continueAt,
 }: {
   canDisableBreakGlass: boolean;
   signedInWithBreakGlass: boolean;
+  /** The HTTPS address, which becomes the only one when setup is finished: sign in again there. */
+  continueAt?: string;
 }) {
   const router = useRouter();
   const [disable, setDisable] = useState(false);
@@ -28,6 +31,8 @@ export function FinishSetupForm({
     const res = await finishSetupAction({ disableBreakGlass: disable });
     setPending(false);
     if (!res.ok) return setError(res.error);
+    // From now on only the address works, with its own (secure) session cookies: sign in there.
+    if (continueAt) return window.location.assign(new URL("/sign-in", continueAt).href);
     // Turning break-glass off ends this session too when it's the break-glass one.
     router.push(disable && signedInWithBreakGlass ? "/sign-in" : "/");
     router.refresh();
