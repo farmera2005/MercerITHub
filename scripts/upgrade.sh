@@ -27,6 +27,9 @@ git -c advice.detachedHead=false checkout --quiet "${TAG}"
 export APP_VERSION="${TAG}"
 if [[ "${SKIP_BUILD}" != "--skip-build" ]]; then
   echo "== Building images (the running version keeps serving until 'up')"
+  # Refresh the build's copy of the firewall CA (EXTRA_CA_FILE in .env), if there is one.
+  EXTRA_CA_FILE="$(sed -n 's/^EXTRA_CA_FILE=//p' .env 2>/dev/null | tail -n 1)" ITHUB_ROOT="$ROOT" \
+    bash scripts/compose-init.sh >/dev/null
   "${COMPOSE[@]}" build
 fi
 

@@ -229,9 +229,11 @@ volumes:
   clamav-db:
 
 secrets:
-  # Build-time only: extra CA bundle for TLS-inspecting firewalls (empty file = none).
+  # Build-time only: CA for TLS-inspecting firewalls. scripts/compose-init.sh (run by install.sh)
+  # copies EXTRA_CA_FILE here, inside the project, because builds can't read files outside it.
+  # Empty = none.
   extra_ca:
-    file: ${EXTRA_CA_FILE:-/dev/null}
+    file: ./.data/build-ca.pem
   db_password:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/db_password
   auth_secret:

@@ -40,7 +40,7 @@ Files are restored from the snapshot of the same night.
 docker compose run --rm backup once
 ```
 
-Run this before risky maintenance. `scripts/upgrade.sh` also takes its own `pre-upgrade-*.dump` before every upgrade.
+Run this before risky maintenance, and before updating with `git pull` ([upgrade.md](upgrade.md)). `scripts/upgrade.sh` also takes its own `pre-upgrade-*.dump` before every upgrade.
 
 ## Changing the schedule or retention
 

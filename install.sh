@@ -194,7 +194,7 @@ run_trial() {
     echo "APP_URL=http://localhost:3000"
     echo "ITHUB_ROOT=$TRIAL_ROOT"
     echo "LOG_LEVEL=warn"
-    for k in DOCKERHUB_PREFIX BUILD_NETWORK BUILD_HTTPS_PROXY EXTRA_CA_FILE; do
+    for k in DOCKERHUB_PREFIX BUILD_NETWORK BUILD_HTTPS_PROXY; do
       [[ -n $(printenv "$k" 2>/dev/null || true) ]] && echo "$k=$(printenv "$k")"
     done
   } > "$TRIAL_ENV"
@@ -422,7 +422,7 @@ run_install() {
   chmod 640 "$ENV_FILE"
   ok ".env written"
 
-  ITHUB_ROOT=$ROOT QUIET_PLACEHOLDERS=1 bash scripts/compose-init.sh | sed 's/^/  /'
+  EXTRA_CA_FILE=$(env_get EXTRA_CA_FILE) ITHUB_ROOT=$ROOT QUIET_PLACEHOLDERS=1 bash scripts/compose-init.sh | sed 's/^/  /'
   [[ -n $cf_token ]] && put_secret cloudflare_api_token "$cf_token"
   [[ -n $entra_secret ]] && put_secret entra_client_secret "$entra_secret"
   if [[ -n $cert_file ]]; then

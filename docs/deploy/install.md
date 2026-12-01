@@ -80,8 +80,9 @@ The repository is private. Use a read-only deploy key or a fine-grained token wi
 ```bash
 sudo git clone https://github.com/farmera2005/MercerITHub.git /srv/ithub/app
 cd /srv/ithub/app
-sudo git checkout <release tag>
 ```
+
+The clone follows the repository's default branch, so later updates are a `git pull` ([Updating](#updating)). Once releases are tagged, you can pin one instead with `sudo git checkout <tag>` and move between tags with `scripts/upgrade.sh` ([upgrade.md](../ops/upgrade.md)).
 
 ## 6. Run the installer
 
@@ -141,6 +142,7 @@ For reference, or if you'd rather not use it:
 
 ```bash
 sudo scripts/compose-init.sh                     # folders and ownership; generates internal secrets
+                                                 # (behind a TLS-inspecting firewall: sudo EXTRA_CA_FILE=/path/ca.pem scripts/compose-init.sh)
 sudo cp compose.env.example .env && sudo nano .env
 # fill in the secret files you need in /srv/ithub/secrets (see secrets.md)
 sudo docker compose build
@@ -156,7 +158,22 @@ sudo docker compose run --rm backup once
 - **Microsoft sign-in:** if you skipped the Entra details, register the app ([entra-app-registration.md](entra-app-registration.md)) with the redirect URI `https://<address>/api/auth/callback/entra`, then run `sudo ./install.sh` again. Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
 - **Break-glass (decision 8):** sign-in is only offered to addresses in `BREAKGLASS_ALLOWED_CIDRS`. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, re-run the installer and answer "no" to keeping the break-glass account, or keep it for emergencies.
 - **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
-- **Upgrades:** `scripts/upgrade.sh <tag>` ([upgrade.md](../ops/upgrade.md)).
+- **Updates:** see [Updating](#updating) below.
+
+### Updating
+
+To get the latest version, pull the code and run the installer again:
+
+```bash
+cd /srv/ithub/app
+sudo docker compose run --rm backup once     # a backup first, in case you need to go back
+sudo git pull
+sudo ./install.sh --yes
+```
+
+`--yes` keeps every setting in `.env` and every stored secret, so it asks nothing. It rebuilds the images for the new code (5 to 15 minutes; the current version keeps serving meanwhile), applies database changes, restarts, and checks health and HTTPS. Each build is tagged with its commit (for example `ithub-web:476c07b`), and `.env` records it in `APP_VERSION`.
+
+If `git pull` says "You are not currently on a branch", the clone is pinned to a release tag: update with `scripts/upgrade.sh <tag>` instead ([upgrade.md](../ops/upgrade.md)), or go back to following the branch with `sudo git checkout <branch>` first.
 
 ## 8. Monitoring (SolarWinds)
 

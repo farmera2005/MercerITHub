@@ -1,8 +1,21 @@
 # Upgrading and rolling back
 
-Releases are git tags (`v0.2.0`, …). The VM builds its own images (decision 10), and each build is tagged with its release, e.g. `ithub-web:v0.2.0`.
+The VM builds its own images (decision 10). There are two ways to move to a new version: follow the branch with `git pull`, or move between release tags (`v0.2.0`, …) with `scripts/upgrade.sh`.
 
-## Upgrade
+## Update to the latest code (git pull)
+
+For a clone that follows a branch (the default after [installing](../deploy/install.md#5-get-the-code)):
+
+```bash
+cd /srv/ithub/app
+sudo docker compose run --rm backup once     # a backup first, in case you need to go back
+sudo git pull
+sudo ./install.sh --yes
+```
+
+The installer keeps the settings in `.env` and the stored secrets, rebuilds the images (tagged with the commit, e.g. `ithub-web:476c07b`), restarts, and checks health and HTTPS. To go back, check out the previous commit and run `sudo ./install.sh --yes --no-build` (its images are still on the VM); restore the backup only if the newer version changed the database in a way the older one can't read (see [Roll back](#roll-back)).
+
+## Upgrade to a release tag
 
 ```bash
 cd /srv/ithub/app

@@ -15,7 +15,12 @@ All you need is Docker (Engine with the Compose plugin, or Docker Desktop) and t
 ./install.sh --trial
 ```
 
-Then open http://localhost:3000. Remove it again with `./install.sh --trial-remove`.
+Then open http://localhost:3000. Remove it again with `./install.sh --trial-remove`. To update it to the latest code:
+
+```bash
+git pull
+./install.sh --trial
+```
 
 **Install on the server** (Linux VM; the guide covers the VM, disk encryption and firewall first):
 
@@ -24,6 +29,13 @@ sudo ./install.sh
 ```
 
 It asks for the address, how to get HTTPS certificates, and the Entra app registration details (these can wait). Then it builds, starts, checks and backs up everything, and prints what to do next. Run it again any time to change a setting. Unattended installs use `--yes`. Full guide: [`docs/deploy/install.md`](docs/deploy/install.md).
+
+To update the server to the latest code (details in [Updating](docs/deploy/install.md#updating)):
+
+```bash
+sudo git pull
+sudo ./install.sh --yes
+```
 
 ## Development quick start
 
