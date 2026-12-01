@@ -19,6 +19,22 @@ export interface BookStackConfig {
   fetchImpl?: typeof fetch;
 }
 
+/*
+ * BookStack leaves fields empty (null) more often than its docs say: a page whose author's
+ * account was deleted has created_by/updated_by/owned_by null, older rows have null timestamps
+ * and priorities. Only what the import can't do without (ids, names, slugs) is required.
+ */
+const Timestamp = z
+  .string()
+  .nullish()
+  .transform((v) => v ?? undefined);
+const Priority = z
+  .number()
+  .nullish()
+  .transform((v) => v ?? 0);
+/** A user: an id in listings, { id, name, slug } in detail calls, null once the user is deleted. */
+const Person = z.union([z.number(), z.object({ name: z.string().nullish() })]).nullish();
+
 const Tag = z.object({
   name: z.string(),
   value: z
@@ -42,8 +58,8 @@ export const BsBook = z.object({
   slug: z.string(),
   description: z.string().nullish(),
   tags: z.array(Tag).optional(),
-  created_at: z.string().optional(),
-  updated_at: z.string().optional(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
 });
 export const BsChapter = z.object({
   id: z.number(),
@@ -51,7 +67,7 @@ export const BsChapter = z.object({
   name: z.string(),
   slug: z.string(),
   description: z.string().nullish(),
-  priority: z.number().default(0),
+  priority: Priority,
   tags: z.array(Tag).optional(),
 });
 export const BsPage = z.object({
@@ -63,23 +79,27 @@ export const BsPage = z.object({
     .transform((v) => v || null),
   name: z.string(),
   slug: z.string(),
-  priority: z.number().default(0),
-  draft: z.boolean().optional(),
-  template: z.boolean().optional(),
-  html: z.string().optional(),
+  priority: Priority,
+  draft: z.boolean().nullish(),
+  template: z.boolean().nullish(),
+  html: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
   markdown: z.string().nullish(),
   tags: z.array(Tag).optional(),
-  created_at: z.string().optional(),
-  updated_at: z.string().optional(),
-  created_by: z.union([z.number(), z.object({ name: z.string() })]).optional(),
-  updated_by: z.union([z.number(), z.object({ name: z.string() })]).optional(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+  created_by: Person,
+  updated_by: Person,
+  owned_by: Person,
 });
 export const BsAttachment = z.object({
   id: z.number(),
   name: z.string(),
   extension: z.string().nullish(),
   uploaded_to: z.number(),
-  external: z.boolean(),
+  external: z.coerce.boolean(), // 0/1 in some versions
   content: z.string().optional(), // base64 for files, the URL for links (read endpoint)
 });
 export type BsShelf = z.output<typeof BsShelf>;
@@ -105,6 +125,41 @@ export class BookStackError extends Error {
   }
 }
 
+/** BookStack answered, but an item isn't shaped as expected. The import skips it and says so. */
+export class BookStackDataError extends BookStackError {
+  constructor(
+    readonly path: string,
+    readonly problem: string,
+  ) {
+    super(`BookStack's ${path} has unexpected data: ${problem}`);
+    this.name = "BookStackDataError";
+  }
+}
+
+/** "created_by: expected a number or an object, got null" rather than zod's JSON. */
+export function describeIssues(err: z.ZodError): string {
+  return err.issues
+    .slice(0, 3)
+    .map((i) => {
+      const where = i.path.join(".") || "item";
+      if (i.code === "invalid_union") {
+        const first = i.errors.flat()[0]?.message ?? "";
+        const received = first.match(/received (\w+)/)?.[1];
+        return `${where}: not a value the import understands${received ? ` (got ${received})` : ""}`;
+      }
+      return `${where}: ${i.message.replace(/^Invalid input: /, "")}`;
+    })
+    .join("; ");
+}
+
+/** An item a listing returned that couldn't be read: skipped, and named in the import report. */
+export interface SkippedItem {
+  endpoint: string;
+  id?: number;
+  name?: string;
+  problem: string;
+}
+
 export class BookStackClient {
   private readonly base: string;
   private readonly auth: string;
@@ -112,6 +167,8 @@ export class BookStackClient {
   private readonly fetchImpl: typeof fetch;
   private nextAt = 0;
   requests = 0;
+  /** Listing items that couldn't be read (see list()). */
+  readonly skipped: SkippedItem[] = [];
 
   constructor(cfg: BookStackConfig) {
     this.base = cfg.baseUrl.replace(/\/+$/, "");
@@ -178,7 +235,9 @@ export class BookStackClient {
 
   async json<T extends z.ZodType>(path: string, schema: T): Promise<z.output<T>> {
     const res = (await this.request(path))!;
-    return schema.parse(await res.json());
+    const parsed = schema.safeParse(await res.json());
+    if (!parsed.success) throw new BookStackDataError(path.split("?")[0]!, describeIssues(parsed.error));
+    return parsed.data;
   }
 
   /** Every item of a listing endpoint, 500 at a time. */
@@ -187,13 +246,28 @@ export class BookStackClient {
     const extra = Object.entries(filter)
       .map(([k, v]) => `&filter[${encodeURIComponent(k)}]=${encodeURIComponent(String(v))}`)
       .join("");
-    for (let offset = 0; ; offset += 500) {
+    // Items are checked one by one, so one odd item doesn't stop the whole import.
+    const Item = z.object({ id: z.number().optional(), name: z.string().nullish() }).loose();
+    for (let offset = 0, seen = 0; ; offset += 500) {
       const page = await this.json(
         `/api/${endpoint}?count=500&offset=${offset}&sort=+id${extra}`,
-        z.object({ data: z.array(schema), total: z.number() }),
+        z.object({ data: z.array(z.unknown()), total: z.number() }),
       );
-      out.push(...page.data);
-      if (page.data.length < 500 || out.length >= page.total) return out;
+      for (const raw of page.data) {
+        const parsed = schema.safeParse(raw);
+        if (parsed.success) out.push(parsed.data);
+        else {
+          const item = Item.safeParse(raw);
+          this.skipped.push({
+            endpoint,
+            id: item.success ? item.data.id : undefined,
+            name: item.success ? (item.data.name ?? undefined) : undefined,
+            problem: describeIssues(parsed.error),
+          });
+        }
+      }
+      seen += page.data.length;
+      if (page.data.length < 500 || seen >= page.total) return out;
     }
   }
 

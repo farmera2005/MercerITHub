@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BookStackClient, BookStackError, BsBook } from "./client";
+import { BookStackClient, BookStackDataError, BookStackError, BsBook, BsPage } from "./client";
 
 function fakeFetch(handler: (url: string, init: RequestInit) => Response | Promise<Response>) {
   const calls: Array<{ url: string; auth: string | null }> = [];
@@ -104,5 +104,63 @@ describe("BookStackClient", () => {
       fetchImpl: impl,
     });
     expect(await c.features()).toEqual({ shelves: true, attachments: true, imageGallery: false, exportHtml: true });
+  });
+
+  describe("data BookStack leaves empty", () => {
+    const client = (handler: (url: string) => Response) =>
+      new BookStackClient({
+        baseUrl: "https://bs",
+        tokenId: "i",
+        tokenSecret: "s",
+        perMinute: 60_000,
+        fetchImpl: fakeFetch(handler).impl,
+      });
+    // What BookStack sends for a page whose author's account was later deleted.
+    const orphanPage = {
+      id: 7,
+      book_id: 1,
+      chapter_id: 0,
+      name: "Old VPN notes",
+      slug: "old-vpn-notes",
+      priority: null,
+      draft: false,
+      template: false,
+      html: "<p>Hi</p>",
+      created_at: null,
+      updated_at: "2021-03-04T10:00:00.000000Z",
+      created_by: null,
+      updated_by: null,
+      owned_by: null,
+    };
+
+    it("reads a page whose author was deleted (created_by and updated_by null)", async () => {
+      const c = client(() => json(orphanPage));
+      const p = await c.page(7);
+      expect(p).toMatchObject({ id: 7, created_by: null, updated_by: null, priority: 0, chapter_id: null });
+      expect(p.created_at).toBeUndefined();
+      expect(BsPage.parse({ ...orphanPage, created_by: 3, updated_by: { id: 3, name: "Kim" } }).updated_by).toEqual({
+        name: "Kim",
+      });
+    });
+
+    it("skips a listing item it can't read, names it, and keeps the rest", async () => {
+      const c = client(() =>
+        json({ data: [orphanPage, { id: 8, name: "Broken page", slug: null }, { ...orphanPage, id: 9 }], total: 3 }),
+      );
+      const pages = await c.list("pages", BsPage);
+      expect(pages.map((p) => p.id)).toEqual([7, 9]);
+      expect(c.skipped).toEqual([
+        { endpoint: "pages", id: 8, name: "Broken page", problem: expect.stringMatching(/^book_id: /) },
+      ]);
+    });
+
+    it("explains an unreadable item in words, not zod's JSON", async () => {
+      const c = client(() => json({ ...orphanPage, created_by: "someone" }));
+      const err = await c.page(7).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BookStackDataError);
+      expect((err as Error).message).toBe(
+        "BookStack's /api/pages/7 has unexpected data: created_by: not a value the import understands (got string)",
+      );
+    });
   });
 });

@@ -126,6 +126,15 @@ describe.runIf(!!URL_)("BookStack import (pre-v23 fixture)", () => {
     expect(veeam.taggings.map((t) => t.tag.name).sort()).toEqual(["criticality", "system"]);
     expect(veeam.publishedRevision!.html).toContain('href="https://veeam.example.com/"');
     expect(veeam.publishedRevision!.summary).toMatch(/^Imported from BookStack/);
+
+    // Its author's BookStack account was deleted: BookStack sends created_by/updated_by as null.
+    const orphan = await db.page.findFirstOrThrow({
+      where: { title: "Reset your password" },
+      include: { publishedRevision: true },
+    });
+    expect(orphan.status).toBe("PUBLISHED");
+    expect(orphan.publishedRevision!.summary).not.toMatch(/edited by/);
+    expect(first.warnings.filter((w) => w.type === "source")).toEqual([]);
   });
 
   it("every image is stored, scanned and loads", async () => {

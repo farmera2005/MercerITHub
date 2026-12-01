@@ -24,6 +24,7 @@ import { logger } from "@/server/logger";
 import { mutate } from "@/server/mutate";
 import {
   BookStackClient,
+  BookStackDataError,
   BsAttachment,
   BsBook,
   BsChapter,
@@ -66,7 +67,7 @@ const hash = (...parts: unknown[]) => createHash("sha256").update(JSON.stringify
 const tagsOf = (tags: BsTag[] | undefined) =>
   (tags ?? []).map((t) => ({ name: t.name.slice(0, 60), value: (t.value ?? "").slice(0, 120) })).filter((t) => t.name);
 const byPriority = <T extends { priority: number; id: number }>(a: T, b: T) => a.priority - b.priority || a.id - b.id;
-const personName = (p: BsPage["created_by"]) => (p && typeof p === "object" ? p.name : undefined);
+const personName = (p: BsPage["created_by"]) => (p && typeof p === "object" ? (p.name ?? undefined) : undefined);
 
 async function getRef(kind: Kind, externalId: string | number) {
   return db.externalRef.findUnique({
@@ -146,20 +147,49 @@ export async function importFromBookStack(client: BookStackClient, opts: ImportO
   const warn = (type: string, message: string, source?: string) => report.warnings.push({ type, message, source });
   const progress = (phase: string, done: number, total: number) => opts.onProgress?.({ phase, done, total });
 
-  // ── 1. Read the source tree (items' tags come from their detail calls).
+  // ── 1. Read the source tree (items' tags come from their detail calls). An item BookStack
+  // sends in a shape the import can't read is skipped and named in the report; the rest goes on.
   await progress("Reading BookStack", 0, 1);
+  const readable = async <T>(kind: keyof ImportReport["counts"], name: string, read: () => Promise<T>) => {
+    try {
+      return await read();
+    } catch (err) {
+      if (!(err instanceof BookStackDataError)) throw err;
+      report.counts[kind].failed++;
+      warn("source", `Skipped: ${err.problem}`, name);
+      return null;
+    }
+  };
+  const detailsOf = async <T extends { id: number; name: string }, D>(
+    kind: keyof ImportReport["counts"],
+    items: T[],
+    read: (id: number) => Promise<D>,
+  ) => (await Promise.all(items.map((x) => readable(kind, x.name, () => read(x.id))))).filter((d) => d !== null);
   const shelves = features.shelves
-    ? await Promise.all((await client.list("shelves", BsShelf)).map((s) => client.shelf(s.id)))
+    ? await detailsOf("shelves", await client.list("shelves", BsShelf), (id) => client.shelf(id))
     : [];
-  const books = await Promise.all((await client.list("books", BsBook)).map((b) => client.book(b.id)));
-  const chapters = await Promise.all((await client.list("chapters", BsChapter)).map((c) => client.chapter(c.id)));
+  const books = await detailsOf("books", await client.list("books", BsBook), (id) => client.book(id));
+  const chapters = await detailsOf("chapters", await client.list("chapters", BsChapter), (id) => client.chapter(id));
   const pageList = (await client.list("pages", BsPage)).filter((p) => !p.draft && !p.template);
   const pages: BsPage[] = [];
   for (const [i, p] of pageList.entries()) {
-    pages.push(await client.page(p.id));
+    const page = await readable("pages", p.name, () => client.page(p.id));
+    if (page) pages.push(page);
     if (i % 20 === 0) await progress("Reading pages", i, pageList.length);
   }
   const attachments = features.attachments ? await client.list("attachments", BsAttachment) : [];
+  const countKey = {
+    shelves: "shelves",
+    books: "books",
+    chapters: "chapters",
+    pages: "pages",
+    attachments: "attachments",
+  } as const;
+  for (const s of client.skipped) {
+    const kind = countKey[s.endpoint as keyof typeof countKey];
+    if (kind) report.counts[kind].failed++;
+    warn("source", `Skipped: ${s.problem}`, s.name ?? `${s.endpoint} #${s.id ?? "?"}`);
+  }
   const bookById = new Map(books.map((b) => [b.id, b]));
   const pageById = new Map(pages.map((p) => [p.id, p]));
 

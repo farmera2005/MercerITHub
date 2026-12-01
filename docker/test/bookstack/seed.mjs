@@ -1,7 +1,8 @@
 // Seeds the pre-v23 BookStack fixture (docker/test/bookstack/compose.yaml) for the import tests:
 // an API token (via artisan) and content covering everything the importer must handle:
 //   2 shelves, 3 books, chapters; a Markdown page and WYSIWYG pages; images and attachments;
-//   cross-page links (path, /link/<id>, absolute) and anchor links; an include; tags; callouts.
+//   cross-page links (path, /link/<id>, absolute) and anchor links; an include; tags; callouts;
+//   a page whose author's account was deleted (BookStack then sends created_by/updated_by null).
 // Idempotent: does nothing if the content is already there. Prints the token and ids as JSON.
 //   node docker/test/bookstack/seed.mjs [container]
 import { execFileSync } from "node:child_process";
@@ -15,6 +16,19 @@ const RED_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==";
 const BLUE_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkYPjPwMDAwMDAwMDAAAAOHgEDf2l5QgAAAABJRU5ErkJggg==";
+
+function tinker(php) {
+  execFileSync("docker", ["exec", container, "php", "/app/www/artisan", "tinker", `--execute=${php}`], {
+    stdio: "pipe",
+  });
+}
+
+/** As if the page's author had left and their BookStack account was deleted. */
+function orphanAuthor(pageId) {
+  tinker(
+    `\\Illuminate\\Support\\Facades\\DB::table('pages')->where('id', ${pageId})->update(['created_by' => 99999, 'updated_by' => 99999, 'owned_by' => 99999]); echo 'ok';`,
+  );
+}
 
 function createToken() {
   const php = [
@@ -189,6 +203,8 @@ async function seed() {
   form.set("file", new Blob(["job,time\nnightly,01:00\n"], { type: "text/csv" }), "schedule.csv");
   await api("POST", "attachments", form);
   await api("POST", "attachments", { name: "Veeam portal", uploaded_to: veeam.id, link: "https://veeam.example.com/" });
+
+  orphanAuthor(password.id);
 
   return { seeded: true, pages: { fortigate: fortigate.id, vpn: vpn.id, overview: overview.id, veeam: veeam.id } };
 }
