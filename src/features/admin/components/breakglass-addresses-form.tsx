@@ -41,6 +41,7 @@ export function BreakGlassAddressesForm({
 
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         void save(new FormData(e.currentTarget));

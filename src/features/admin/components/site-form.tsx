@@ -84,6 +84,7 @@ export function SiteForm({ view }: { view: SiteSetupView }) {
 
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         void save(new FormData(e.currentTarget));

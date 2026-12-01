@@ -197,6 +197,7 @@ export function MicrosoftSignInForm({ view }: { view: EntraSetupView }) {
       </details>
 
       <form
+        method="post"
         onSubmit={(e) => {
           e.preventDefault();
           void save(new FormData(e.currentTarget));

@@ -53,6 +53,7 @@ export function PageDetailsForm({
 
   return (
     <form
+      method="post"
       className="grid gap-6"
       onSubmit={(e) => {
         e.preventDefault();

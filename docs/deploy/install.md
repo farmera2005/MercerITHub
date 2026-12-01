@@ -119,7 +119,7 @@ sudo docker compose run --rm backup once
 
 ### First visit: the admin account
 
-Open `http://<this server's IP>/`. A brand-new install shows **Welcome to IT Hub**: choose a username and password, then add the account to an authenticator app (scan the QR code) and keep the backup codes in the password vault. This is the emergency (break-glass) admin account (decision 8). Its sign-in works only from the address you created it from, to start with; the wizard lets you add others.
+Open `http://<this server's IP>/`. A brand-new install shows **Welcome to IT Hub**: choose a username and password, then add the account to an authenticator app (scan the QR code) and keep the backup codes in the password vault (copy or download them). Then sign in with the password and the authenticator's code. This is the emergency (break-glass) admin account (decision 8); if the phone is lost, **Use a backup code** on its sign-in page works instead of the code, once per code. Its sign-in works only from the address you created it from, to start with; the wizard lets you add others.
 
 This page only exists until that account (or any admin) has signed in. If someone created an account but never signed in with it, the next visitor can start over.
 

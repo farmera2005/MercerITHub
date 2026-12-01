@@ -61,6 +61,7 @@ export function FeedbackWidget({
           </div>
           {stage === "comment" && vote !== null && (
             <form
+              method="post"
               className="grid gap-2"
               onSubmit={(e) => {
                 e.preventDefault();

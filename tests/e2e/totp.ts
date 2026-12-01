@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 export function totp(base32Secret: string, at = Date.now()): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = "";
-  for (const ch of base32Secret.replace(/=+$/, "").toUpperCase()) {
+  for (const ch of base32Secret.replace(/\s+|=+$/g, "").toUpperCase()) {
     const v = alphabet.indexOf(ch);
     if (v < 0) throw new Error("invalid base32");
     bits += v.toString(2).padStart(5, "0");

@@ -168,7 +168,7 @@ jobs:
         run: |
           sudo ./install.sh --no-build < /dev/null 2>&1 | tee rerun.log
           grep -q "IT Hub answers on port 80" rerun.log
-          ! grep -q "Taking the first backup" rerun.log
+          if grep -q "Taking the first backup" rerun.log; then echo "took the first backup again"; exit 1; fi
       - name: First visit over plain HTTP
         run: |
           curl -fsS http://localhost/api/health
@@ -177,6 +177,19 @@ jobs:
           curl -sS http://localhost/api/health/deep | tee deep.json
           jq -e '[.checks[] | select(.name == "database" or .name == "backup" or .name == "worker")] | length == 3 and all(.status == "ok")' deep.json
           sudo docker compose exec -T caddy cat /etc/caddy/live/Caddyfile | grep -q '^:80 {'   # Caddy runs the app's config
+      - name: First visit by the server's network address, in a browser
+        # Browsers treat localhost specially; people open http://<server IP>/. Every script and
+        # stylesheet must load from there over plain HTTP (no upgrade to https://, no errors).
+        run: |
+          ip=$(hostname -I | awk '{print $1}')
+          curl -fsSI "http://$ip/welcome" | tee welcome.headers
+          grep -qi '^content-security-policy:' welcome.headers
+          if grep -i '^content-security-policy:' welcome.headers | grep -q upgrade-insecure-requests; then
+            echo "plain HTTP sends browsers to https://"; exit 1
+          fi
+          (cd "$RUNNER_TEMP" && npm install --no-save --no-audit --no-fund playwright@1.65.1 > /dev/null &&
+            npx playwright install --with-deps chromium > /dev/null)
+          IP=$ip NODE_PATH="$RUNNER_TEMP/node_modules" node .github/scripts/first-visit.cjs
       - name: Trial mode
         run: |
           ./install.sh --trial 2>&1 | tee trial.log

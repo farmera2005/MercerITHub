@@ -385,6 +385,7 @@ function ExternalLinkInput({ onSet }: { onSet: (url: string) => void }) {
   const [url, setUrl] = useState("https://");
   return (
     <form
+      method="post"
       className="flex gap-2"
       onSubmit={(e) => {
         e.preventDefault();

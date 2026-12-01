@@ -9,6 +9,11 @@ import { NextResponse, type NextRequest } from "next/server";
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV !== "production";
+  // Only over HTTPS: on plain HTTP (a new install, by IP address) the browser would fetch every
+  // script and stylesheet over https://, where nothing answers yet. Caddy sets X-Forwarded-Proto.
+  const https =
+    (request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || request.nextUrl.protocol.replace(/:$/, "")) ===
+    "https";
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
@@ -22,7 +27,7 @@ export function proxy(request: NextRequest) {
     "form-action 'self'",
     "frame-ancestors 'self'",
     "worker-src 'self' blob:",
-    ...(isDev ? [] : ["upgrade-insecure-requests"]),
+    ...(https && !isDev ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
 
   const requestId = request.headers.get("x-request-id") ?? crypto.randomUUID();

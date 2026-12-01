@@ -20,6 +20,7 @@ export function TagsForm({
   const [pending, start] = useTransition();
   return (
     <form
+      method="post"
       className="grid gap-3"
       aria-label="Tags"
       onSubmit={(e) => {

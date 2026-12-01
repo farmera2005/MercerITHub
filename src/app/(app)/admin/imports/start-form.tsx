@@ -37,6 +37,7 @@ export function StartImportForm({ stayOnPage = false }: { stayOnPage?: boolean }
 
   return (
     <form
+      method="post"
       onSubmit={(e) => {
         e.preventDefault();
         void submit(new FormData(e.currentTarget));

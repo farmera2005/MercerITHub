@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AlertCircle, BookOpen, Info } from "lucide-react";
+import { AlertCircle, Info } from "lucide-react";
+import { AuthShell } from "@/components/auth/auth-shell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { config } from "@/server/config";
@@ -41,11 +42,10 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const showBreakGlass = await breakGlassAllowedFor(clientIp(h));
 
   return (
-    <main className="bg-muted/40 flex min-h-dvh items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="items-center text-center">
-          <BookOpen className="text-primary mx-auto size-10" aria-hidden />
-          <CardTitle className="text-xl">{c.APP_NAME}</CardTitle>
+    <AuthShell appName={c.APP_NAME}>
+      <Card className="mx-auto max-w-sm shadow-lg">
+        <CardHeader className="text-center">
+          <CardTitle className="text-xl">Sign in</CardTitle>
           <CardDescription>IT documentation and service desk</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -91,6 +91,6 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
           )}
         </CardContent>
       </Card>
-    </main>
+    </AuthShell>
   );
 }

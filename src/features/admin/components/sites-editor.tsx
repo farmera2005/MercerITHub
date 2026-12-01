@@ -149,7 +149,7 @@ export function SitesEditor({
         </TableBody>
       </Table>
 
-      <form onSubmit={save} className="grid max-w-xl gap-4 rounded-lg border p-4" aria-label="Site">
+      <form method="post" onSubmit={save} className="grid max-w-xl gap-4 rounded-lg border p-4" aria-label="Site">
         <h2 className="font-medium">{draft.id ? `Edit ${draft.name}` : "Add a site"}</h2>
         <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
           <div className="grid gap-1.5">
