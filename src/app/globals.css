@@ -147,6 +147,47 @@
   }
 }
 
+/* ── Ticket text: descriptions, replies, notes, canned responses (editor and display) ── */
+@layer components {
+  .rich-text {
+    @apply leading-6 break-words;
+  }
+  .rich-text > * + * {
+    @apply mt-2;
+  }
+  .rich-text a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .rich-text ul {
+    @apply list-disc pl-5;
+  }
+  .rich-text ol {
+    @apply list-decimal pl-5;
+  }
+  .rich-text li > p {
+    @apply my-0;
+  }
+  .rich-text blockquote {
+    @apply text-muted-foreground border-l-4 pl-3;
+  }
+  .rich-text code {
+    @apply bg-muted rounded px-1 py-0.5 font-mono text-[0.9em];
+  }
+  .rich-text pre {
+    @apply bg-muted overflow-x-auto rounded-md p-3 font-mono text-xs;
+  }
+  .rich-text pre code {
+    @apply bg-transparent p-0;
+  }
+  .rich-text img {
+    @apply max-h-96 rounded border;
+  }
+  .rich-text p.is-editor-empty:first-child::before {
+    @apply text-muted-foreground pointer-events-none float-left h-0;
+    content: attr(data-placeholder);
+  }
+}
+
 /* ── Rendered docs content (page view, editor, exports) ─────────────────────────── */
 @layer components {
   .upload-placeholder {

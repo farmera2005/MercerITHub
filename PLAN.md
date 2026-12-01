@@ -2770,9 +2770,9 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - [x] `can()` actions and requester visibility, with authz tests; state machines with tests.
 
 #### 10.3.2 Service desk settings (Admin)
-- [ ] Services, categories (two levels, default group), assignment groups (team lead, mailbox, members).
-- [ ] Priority matrix; SLA policies; calendars with weekly hours, repeating holidays and seasonal periods.
-- [ ] Canned responses and macros.
+- [x] Services, categories (two levels, default group), assignment groups (team lead, mailbox, members).
+- [x] Priority matrix; SLA policies; calendars with weekly hours, repeating holidays and seasonal periods.
+- [x] Canned responses and macros.
 
 #### 10.3.3 Tickets
 - [ ] Service: create, update, assign, reply, internal note, status moves, resolve (code and notes), close, auto-close, reopen, reply-after-close (proposal G), links, page links, attachments, merge, split, time entries, soft delete and recycle bin; every change audited.
