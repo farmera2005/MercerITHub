@@ -6,6 +6,7 @@ import { systemActor, type Actor } from "@/server/actor";
 import { audit, changedFields } from "@/server/audit";
 import { can, rolesWith, type TicketAccess } from "@/server/authz";
 import { db, type Tx } from "@/server/db";
+import type { z } from "zod";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { mutate, unchanged } from "@/server/mutate";
@@ -176,130 +177,154 @@ export interface CreateOptions {
   emailConversationId?: string;
   /** Links the new ticket to another one (a reply to a closed ticket). */
   relatedTo?: string;
+  /** A catalog request: the item, its answers and its routing. */
+  catalog?: {
+    itemId: string;
+    formData: Record<string, unknown>;
+    assignmentGroupId?: string | null;
+    serviceId?: string | null;
+    categoryId?: string | null;
+  };
   now?: Date;
 }
 
 export async function createTicket(actor: Actor, raw: CreateTicketInput, opts: CreateOptions = {}) {
   const input = CreateTicketInput.parse(raw);
-  const now = opts.now ?? new Date();
-  const agent = can(actor, "tickets.work");
-  if (!agent) {
+  if (!can(actor, "tickets.work")) {
     // Requesters raise tickets for themselves (or for someone, as on-behalf-of); the rest is IT's.
     if (input.requesterId && input.requesterId !== actor.userId) throw new ForbiddenError();
     if (input.impact || input.assigneeId || input.assignmentGroupId || input.channel || input.resolvedOnFirstContact) {
       throw new ForbiddenError();
     }
   }
-  const { html, text } = textOf(input.descriptionHtml);
-  return mutate(actor, async (tx) => {
-    const requesterId = opts.requesterId ?? (agent ? input.requesterId : undefined) ?? actor.userId;
-    const requester = await tx.user.findUnique({ where: { id: requesterId } });
-    if (!requester) throw new BadRequestError("Pick who the ticket is from.");
-    const siteId = input.siteId ?? requester.siteId;
-    const refs = await references(tx, { ...input, siteId });
-    await assertAgent(tx, input.assigneeId);
-    const impact = input.impact ?? "LOW";
-    const divisionId = refs.divisionId ?? null;
-    const { priority, seasonalBoost } = await priorityOf(
-      tx,
-      { impact, urgency: input.urgency, serviceId: input.serviceId, divisionId },
-      now,
-    );
-    const assignmentGroupId = input.assignmentGroupId ?? (await defaultGroup(tx, input));
-    const channel = opts.channel ?? input.channel ?? "PORTAL";
-    const firstContact = input.resolvedOnFirstContact;
-    let status: TicketStatus = initialStatus(input.type);
-    if (input.assigneeId && input.type === "INCIDENT") status = "ASSIGNED";
-    if (firstContact) status = input.type === "INCIDENT" ? "RESOLVED" : "FULFILLED";
+  return mutate(actor, (tx) => createTicketTx(tx, actor, input, opts));
+}
 
-    const t = await tx.ticket.create({
-      data: {
-        type: input.type,
-        number: 0, // next in the type's sequence (trigger)
-        title: input.title,
-        descriptionHtml: html,
-        descriptionText: text,
-        status,
-        channel,
-        requesterId,
-        onBehalfOfId: input.onBehalfOfId,
-        createdById: actor.kind === "system" ? null : actor.userId,
-        siteId,
-        divisionId,
-        serviceId: input.serviceId,
-        categoryId: input.categoryId,
-        subcategoryId: input.subcategoryId,
-        impact,
-        impactConfirmed: agent && !!input.impact,
-        urgency: input.urgency,
-        priority,
-        seasonalBoost,
-        assignmentGroupId,
-        assigneeId: input.assigneeId ?? (firstContact && agent ? actor.userId : null),
-        emailConversationId: opts.emailConversationId,
-        firstContactResolution: !!firstContact,
-        ...(firstContact
-          ? {
-              resolutionCode: firstContact.code,
-              resolutionNotes: firstContact.notes,
-              resolvedAt: now,
-              resolvedById: actor.userId,
-            }
-          : {}),
-        createdAt: now,
-      },
+/**
+ * createTicket inside the caller's mutate(), after its permission checks (catalog requests add
+ * their approvals in the same transaction).
+ */
+export async function createTicketTx(
+  tx: Tx,
+  actor: Actor,
+  input: z.output<typeof CreateTicketInput>,
+  opts: CreateOptions = {},
+) {
+  const now = opts.now ?? new Date();
+  const agent = can(actor, "tickets.work");
+  const { html, text } = textOf(input.descriptionHtml);
+  const requesterId = opts.requesterId ?? (agent ? input.requesterId : undefined) ?? actor.userId;
+  const requester = await tx.user.findUnique({ where: { id: requesterId } });
+  if (!requester) throw new BadRequestError("Pick who the ticket is from.");
+  const siteId = input.siteId ?? requester.siteId;
+  const serviceId = input.serviceId ?? opts.catalog?.serviceId ?? null;
+  const categoryId = input.categoryId ?? opts.catalog?.categoryId ?? null;
+  const refs = await references(tx, { ...input, siteId, serviceId, categoryId });
+  await assertAgent(tx, input.assigneeId);
+  const impact = input.impact ?? "LOW";
+  const divisionId = refs.divisionId ?? null;
+  const { priority, seasonalBoost } = await priorityOf(
+    tx,
+    { impact, urgency: input.urgency, serviceId, divisionId },
+    now,
+  );
+  const assignmentGroupId =
+    input.assignmentGroupId ?? opts.catalog?.assignmentGroupId ?? (await defaultGroup(tx, { ...input, categoryId }));
+  const channel = opts.channel ?? input.channel ?? "PORTAL";
+  const firstContact = input.resolvedOnFirstContact;
+  let status: TicketStatus = initialStatus(input.type);
+  if (input.assigneeId && input.type === "INCIDENT") status = "ASSIGNED";
+  if (firstContact) status = input.type === "INCIDENT" ? "RESOLVED" : "FULFILLED";
+
+  const t = await tx.ticket.create({
+    data: {
+      type: input.type,
+      number: 0, // next in the type's sequence (trigger)
+      title: input.title,
+      descriptionHtml: html,
+      descriptionText: text,
+      status,
+      channel,
+      requesterId,
+      onBehalfOfId: input.onBehalfOfId,
+      createdById: actor.kind === "system" ? null : actor.userId,
+      siteId,
+      divisionId,
+      serviceId,
+      categoryId,
+      subcategoryId: input.subcategoryId,
+      catalogItemId: opts.catalog?.itemId,
+      formData: opts.catalog?.formData as Prisma.InputJsonValue | undefined,
+      impact,
+      impactConfirmed: agent && !!input.impact,
+      urgency: input.urgency,
+      priority,
+      seasonalBoost,
+      assignmentGroupId,
+      assigneeId: input.assigneeId ?? (firstContact && agent ? actor.userId : null),
+      emailConversationId: opts.emailConversationId,
+      firstContactResolution: !!firstContact,
+      ...(firstContact
+        ? {
+            resolutionCode: firstContact.code,
+            resolutionNotes: firstContact.notes,
+            resolvedAt: now,
+            resolvedById: actor.userId,
+          }
+        : {}),
+      createdAt: now,
+    },
+  });
+  const key = ticketKey(t);
+  for (const userId of new Set(input.ccUserIds.filter((u) => u !== requesterId))) {
+    await tx.ticketParticipant.create({ data: { ticketId: t.id, userId, role: "CC" } });
+  }
+  await claimAttachments(tx, actor, input.attachmentIds, { ticketId: t.id });
+  if (opts.relatedTo) {
+    await tx.ticketLink.create({
+      data: { fromTicketId: t.id, toTicketId: opts.relatedTo, kind: "RELATED", createdById: actor.userId },
     });
-    const key = ticketKey(t);
-    for (const userId of new Set(input.ccUserIds.filter((u) => u !== requesterId))) {
-      await tx.ticketParticipant.create({ data: { ticketId: t.id, userId, role: "CC" } });
-    }
-    await claimAttachments(tx, actor, input.attachmentIds, { ticketId: t.id });
-    if (opts.relatedTo) {
-      await tx.ticketLink.create({
-        data: { fromTicketId: t.id, toTicketId: opts.relatedTo, kind: "RELATED", createdById: actor.userId },
-      });
-    }
-    await startClocks(tx, t, now);
-    // Logged by IT while talking to the person: that's the first response.
-    if (agent && (channel === "PHONE" || channel === "WALK_UP")) await markMet(tx, t.id, "RESPONSE", now);
-    if (firstContact) {
-      await markMet(tx, t.id, "RESPONSE", now);
-      await markMet(tx, t.id, "RESOLUTION", now);
-    }
-    await audit(tx, {
-      action: "ticket.create",
-      entityType: "ticket",
-      entityId: t.id,
-      summary: `${key} created: ${t.title}`,
-      after: { type: t.type, channel, priority, status, requesterId, assignmentGroupId, assigneeId: t.assigneeId },
-    });
-    const group = assignmentGroupId
-      ? await tx.group.findUnique({
-          where: { id: assignmentGroupId },
-          select: { members: { select: { userId: true } } },
-        })
-      : null;
+  }
+  await startClocks(tx, t, now);
+  // Logged by IT while talking to the person: that's the first response.
+  if (agent && (channel === "PHONE" || channel === "WALK_UP")) await markMet(tx, t.id, "RESPONSE", now);
+  if (firstContact) {
+    await markMet(tx, t.id, "RESPONSE", now);
+    await markMet(tx, t.id, "RESOLUTION", now);
+  }
+  await audit(tx, {
+    action: "ticket.create",
+    entityType: "ticket",
+    entityId: t.id,
+    summary: `${key} created: ${t.title}`,
+    after: { type: t.type, channel, priority, status, requesterId, assignmentGroupId, assigneeId: t.assigneeId },
+  });
+  const group = assignmentGroupId
+    ? await tx.group.findUnique({
+        where: { id: assignmentGroupId },
+        select: { members: { select: { userId: true } } },
+      })
+    : null;
+  await notify(tx, {
+    userIds: t.assigneeId ? [t.assigneeId] : (group?.members ?? []).map((m) => m.userId),
+    actorId: actor.userId,
+    event: t.assigneeId ? "ticket.assigned" : "ticket.created",
+    title: `${key}: ${t.title}`,
+    body: preview(text),
+    link: link(t),
+    ticketId: t.id,
+  });
+  if (requesterId !== actor.userId) {
     await notify(tx, {
-      userIds: t.assigneeId ? [t.assigneeId] : (group?.members ?? []).map((m) => m.userId),
+      userIds: [requesterId],
       actorId: actor.userId,
-      event: t.assigneeId ? "ticket.assigned" : "ticket.created",
-      title: `${key}: ${t.title}`,
-      body: preview(text),
+      event: "ticket.created_for_you",
+      title: `IT logged ${key} for you: ${t.title}`,
       link: link(t),
       ticketId: t.id,
     });
-    if (requesterId !== actor.userId) {
-      await notify(tx, {
-        userIds: [requesterId],
-        actorId: actor.userId,
-        event: "ticket.created_for_you",
-        title: `IT logged ${key} for you: ${t.title}`,
-        link: link(t),
-        ticketId: t.id,
-      });
-    }
-    return { id: t.id, key, status: t.status, priority: t.priority };
-  });
+  }
+  return { id: t.id, key, status: t.status, priority: t.priority };
 }
 
 // ─────────────────────────────────────────────── Update fields
@@ -386,7 +411,7 @@ type StatusChange = {
  * Moves a ticket to a status in the caller's transaction: checks the flow, sets the fields that
  * go with it and drives the SLA clocks. Shared by agents, macros, replies and the auto-close job.
  */
-async function applyStatus(
+export async function applyStatus(
   tx: Tx,
   actor: Actor,
   t: Ticket,
@@ -676,12 +701,14 @@ async function applyMacro(tx: Tx, actor: Actor, ticketId: string, steps: MacroAc
 
 // ─────────────────────────────────────────────── Links
 
-export async function linkTickets(actor: Actor, raw: { fromId: string; toId: string; kind: string }) {
+export async function linkTickets(actor: Actor, raw: { fromId: string; to: string; kind: string }) {
   const input = LinkTicketsInput.parse(raw);
-  if (input.fromId === input.toId) throw new BadRequestError("A ticket can't be linked to itself.");
   return mutate(actor, async (tx) => {
+    const toId = await findTicketId(tx, input.to);
+    if (!toId) throw new NotFoundError(`There's no ticket ${input.to}.`);
+    if (input.fromId === toId) throw new BadRequestError("A ticket can't be linked to itself.");
     const from = await loadForUpdate(tx, actor, input.fromId, "ticket.update");
-    const to = await loadForUpdate(tx, actor, input.toId, "ticket.update");
+    const to = await loadForUpdate(tx, actor, toId, "ticket.update");
     if (input.kind === "PARENT_OF") {
       if (to.parentId === from.id) {
         unchanged();

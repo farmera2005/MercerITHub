@@ -306,7 +306,8 @@ export type AddCommentInput = z.input<typeof AddCommentInput>;
 
 export const LinkTicketsInput = z.object({
   fromId: z.uuid(),
-  toId: z.uuid(),
+  /** The other ticket: its id or its key ("INC-000123"). */
+  to: z.string().trim().min(1).max(40),
   kind: z.enum(["RELATED", "CAUSED_BY", "DUPLICATE_OF", "PARENT_OF"]),
 });
 export const UnlinkTicketsInput = z.object({ fromId: z.uuid(), linkId: z.uuid() });
@@ -334,4 +335,40 @@ export const RateInput = z.object({
   ticketId: z.uuid(),
   score: z.number().int().min(1).max(5),
   comment: z.string().trim().max(2000).nullish(),
+});
+
+// ── Queues and saved filters (§10.3.5)
+
+export const QUEUES = ["mine", "unassigned", "breaching", "group", "all"] as const;
+
+export const TicketFilter = z.object({
+  queue: z.enum(QUEUES).default("mine"),
+  groupId: z.uuid().optional(),
+  /** Open: not resolved or closed. Done: resolved or fulfilled. */
+  status: z.enum(["open", "done", "closed", "any"]).default("open"),
+  type: z.enum(TICKET_TYPES_P2).optional(),
+  priority: z.enum(PRIORITIES).optional(),
+  assigneeId: z.uuid().optional(),
+  siteId: z.uuid().optional(),
+  q: z.string().trim().max(200).optional(),
+  sort: z.enum(["due", "priority", "updated", "created"]).default("due"),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
+export type TicketFilter = z.input<typeof TicketFilter>;
+
+export const SavedFilterInput = z.object({
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1, "Name the queue.").max(60),
+  filter: TicketFilter,
+  /** Shared with every agent (needs tickets.manageSharedFilters). */
+  shared: z.boolean().default(false),
+});
+
+export const BulkInput = z.object({
+  ids: z.array(z.uuid()).min(1).max(100),
+  assigneeId: optionalId.optional(),
+  assignmentGroupId: optionalId.optional(),
+  status: z.enum(["ASSIGNED", "IN_PROGRESS", "PENDING", "CLOSED"]).optional(),
+  urgency: z.enum(LEVELS).optional(),
+  impact: z.enum(LEVELS).optional(),
 });

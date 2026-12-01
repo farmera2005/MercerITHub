@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BookOpen, Settings } from "lucide-react";
+import { BookOpen, LifeBuoy, Settings, Ticket } from "lucide-react";
 import { QuickSearch } from "@/features/docs/search/quick-search";
 import { labelRoles } from "@/lib/roles";
 import type { Actor } from "@/server/actor";
@@ -31,6 +31,16 @@ export function AppHeader({
           className="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto text-sm whitespace-nowrap"
           aria-label="Main"
         >
+          {can(actor, "tickets.work") && (
+            <Link href="/tickets" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
+              <Ticket className="size-4" aria-hidden />
+              Tickets
+            </Link>
+          )}
+          <Link href="/portal" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
+            <LifeBuoy className="size-4" aria-hidden />
+            Get help
+          </Link>
           <Link href="/shelves" className="hover:bg-accent rounded-md px-3 py-1.5">
             Docs
           </Link>

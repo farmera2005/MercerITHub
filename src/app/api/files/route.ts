@@ -5,10 +5,14 @@ import { clientIp } from "@/server/net";
 import { runWithRequestContext } from "@/server/request-context";
 import { resolveActor } from "@/server/session";
 import { uploadAttachment } from "@/features/docs/service/attachments";
+import { uploadTicketFile } from "@/features/tickets/service/files";
 
 export const dynamic = "force-dynamic";
 
-/** Upload (multipart/form-data: file, pageId). Returns { id, url, filename, kind }. */
+/**
+ * Upload (multipart/form-data): `file` plus `pageId` for a docs page, or `for=ticket` (and
+ * `ticketId` once the ticket exists) for a ticket. Returns { id, url, filename, kind }.
+ */
 export async function POST(request: Request) {
   return runWithRequestContext(
     {
@@ -28,6 +32,13 @@ export async function POST(request: Request) {
         const file = form.get("file");
         const pageId = String(form.get("pageId") ?? "");
         if (!(file instanceof File)) throw new BadRequestError("No file in the upload.");
+        if (form.get("for") === "ticket") {
+          const ticketId = String(form.get("ticketId") ?? "");
+          if (ticketId && !/^[0-9a-f-]{36}$/i.test(ticketId)) throw new BadRequestError("Bad ticketId.");
+          return Response.json(await uploadTicketFile(actor, { file, ticketId: ticketId || undefined }), {
+            status: 201,
+          });
+        }
         if (!/^[0-9a-f-]{36}$/i.test(pageId)) throw new BadRequestError("Missing pageId.");
         return Response.json(await uploadAttachment(actor, { pageId, file }), { status: 201 });
       } catch (err) {

@@ -2782,14 +2782,14 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - [x] Business-time module with tests; clocks; pause and resume; recalculation; events; the warning and breach sweep; alerts.
 
 #### 10.3.5 Agent workspace
-- [ ] Queues, saved filters, bulk actions, keyboard shortcuts.
-- [ ] Ticket page, canned responses and macros, @mentions, collision warning, time tracking.
-- [ ] Quick-create with requester lookup and first-contact resolution.
-- [ ] Tickets in the global search (agents).
+- [x] Queues, saved filters, bulk actions, keyboard shortcuts.
+- [x] Ticket page, canned responses and macros, @mentions, collision warning, time tracking.
+- [x] Quick-create with requester lookup and first-contact resolution.
+- [x] Tickets in the global search (agents).
 
 #### 10.3.6 Portal
-- [ ] "Describe your problem" with deflection; the simple form; catalog tiles.
-- [ ] My tickets, status timeline, portal replies, CSAT (portal and email), major incident banner.
+- [x] "Describe your problem" with deflection; the simple form. (Catalog tiles arrive with §10.3.7.)
+- [x] My tickets, status timeline, portal replies, CSAT in the portal, major incident banner. (CSAT from the email arrives with §10.3.9.)
 
 #### 10.3.7 Service catalog
 - [ ] Form builder and runtime validation; approval chains (design D) with the approval page and email links (proposal C); checklists from task templates.

@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, FileText, FolderOpen, Lock, Search } from "lucide-react";
+import { BookOpen, FileText, FolderOpen, Lock, Search, Ticket } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -17,6 +17,7 @@ export function QuickSearch() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [tickets, setTickets] = useState<Array<{ id: string; key: string; title: string; status: string }>>([]);
   const [total, setTotal] = useState(0);
   const [active, setActive] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -40,6 +41,7 @@ export function QuickSearch() {
     const n = ++seq.current;
     if (!value.trim()) {
       setResults([]);
+      setTickets([]);
       setTotal(0);
       setLoading(false);
       return;
@@ -52,6 +54,7 @@ export function QuickSearch() {
       setLoading(false);
       if (res.ok) {
         setResults(res.data.results);
+        setTickets(res.data.tickets);
         setTotal(res.data.total);
       }
     }, 150);
@@ -63,6 +66,8 @@ export function QuickSearch() {
   }
 
   const fullUrl = `/search?q=${encodeURIComponent(q)}`;
+  // One list for the arrow keys: tickets (agents) first, then docs.
+  const urls = [...tickets.map((t) => `/tickets/${t.key}`), ...results.map((r) => r.url)];
 
   return (
     <>
@@ -90,32 +95,54 @@ export function QuickSearch() {
               onKeyDown={(e) => {
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  setActive((a) => Math.min(a + 1, results.length - 1));
+                  setActive((a) => Math.min(a + 1, urls.length - 1));
                 } else if (e.key === "ArrowUp") {
                   e.preventDefault();
                   setActive((a) => Math.max(a - 1, 0));
                 } else if (e.key === "Enter" && q.trim()) {
                   e.preventDefault();
-                  const r = results[active];
-                  go(r && !e.shiftKey ? r.url : fullUrl);
+                  const url = urls[active];
+                  go(url && !e.shiftKey ? url : fullUrl);
                 }
               }}
               placeholder="Search docs…  (try type:page or tag:system=Plex)"
               aria-label="Search docs"
               role="combobox"
-              aria-expanded={results.length > 0}
+              aria-expanded={urls.length > 0}
               aria-controls="quick-search-results"
-              aria-activedescendant={results[active] ? `qs-${results[active].id}` : undefined}
+              aria-activedescendant={urls[active] ? `qs-${active}` : undefined}
               className="h-12 w-full bg-transparent text-sm outline-none"
             />
           </div>
           <ul id="quick-search-results" role="listbox" className="max-h-[60vh] overflow-y-auto p-2">
-            {results.map((r, i) => {
+            {tickets.map((t, i) => (
+              <li
+                key={t.id}
+                id={`qs-${i}`}
+                role="option"
+                aria-selected={i === active}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => go(`/tickets/${t.key}`)}
+                className={cn("cursor-pointer rounded-md px-3 py-2", i === active && "bg-accent")}
+                data-testid="quick-search-ticket"
+              >
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <Ticket className="text-muted-foreground size-4 shrink-0" aria-hidden />
+                  <span className="text-muted-foreground font-mono text-xs">{t.key}</span>
+                  <span className="truncate">{t.title}</span>
+                  <span className="text-muted-foreground ml-auto shrink-0 text-xs font-normal">
+                    {t.status.toLowerCase().replace("_", " ")}
+                  </span>
+                </div>
+              </li>
+            ))}
+            {results.map((r, j) => {
               const Icon = ICON[r.type];
+              const i = tickets.length + j;
               return (
                 <li
                   key={r.id}
-                  id={`qs-${r.id}`}
+                  id={`qs-${i}`}
                   role="option"
                   aria-selected={i === active}
                   onMouseEnter={() => setActive(i)}

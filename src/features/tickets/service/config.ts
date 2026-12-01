@@ -180,7 +180,8 @@ export function listOtherGroups() {
 /** People who work tickets (for members, team leads, assignees). */
 export function listAgents() {
   return db.user.findMany({
-    where: { isActive: true, kind: { not: "SYSTEM" }, roles: { hasSome: rolesWith("tickets.work") } },
+    // People only: not the SYSTEM users, nor the break-glass account (an emergency login, not a person).
+    where: { isActive: true, kind: "ENTRA", roles: { hasSome: rolesWith("tickets.work") } },
     orderBy: { name: "asc" },
     select: { id: true, name: true, email: true },
   });

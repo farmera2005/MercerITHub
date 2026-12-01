@@ -194,7 +194,9 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: st
       window: 60,
       max: 300,
       customRules: {
-        "/sign-in/social": { window: 60, max: 60 },
+        // Only a redirect to Microsoft (no password here), and a site behind NAT shares one
+        // address: a busy morning there mustn't run into the limit.
+        "/sign-in/social": { window: 60, max: 600 },
         "/sign-in/username": { window: 60, max: 5 },
         "/two-factor/*": { window: 60, max: 10 },
       },

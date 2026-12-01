@@ -1,23 +1,34 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { E2E_BASE_URL } from "./env";
 import { expectSignedIn, query, signInAs } from "./helpers";
 
-/** Admin → service desk settings (PLAN.md §10.3.2). */
-test.describe("Admin: service desk settings", () => {
-  test.beforeEach(async ({ page }) => {
+/**
+ * Admin → service desk settings (PLAN.md §10.3.2). One sign-in for the whole file: signing in
+ * before every test would run into the sign-in rate limit on a full CI run.
+ */
+test.describe.serial("Admin: service desk settings", () => {
+  let page: Page;
+
+  test.beforeAll(async ({ browser }) => {
+    page = await (await browser.newContext({ baseURL: E2E_BASE_URL })).newPage();
     await signInAs(page, "admin@ithub.test");
     await expectSignedIn(page, "Ada Admin");
   });
 
-  test("agents can't open the settings", async ({ browser, baseURL }) => {
-    const ctx = await browser.newContext({ baseURL });
-    const page = await ctx.newPage();
-    await signInAs(page, "agent@ithub.test");
-    await expectSignedIn(page, "Alex Agent");
-    expect((await page.goto("/admin/sla"))?.status()).toBe(404);
+  test.afterAll(async () => {
+    await page.context().close();
+  });
+
+  test("agents can't open the settings", async ({ browser }) => {
+    const ctx = await browser.newContext({ baseURL: E2E_BASE_URL });
+    const agent = await ctx.newPage();
+    await signInAs(agent, "agent@ithub.test");
+    await expectSignedIn(agent, "Alex Agent");
+    expect((await agent.goto("/admin/sla"))?.status()).toBe(404);
     await ctx.close();
   });
 
-  test("services, categories and an assignment group", async ({ page }) => {
+  test("services, categories and an assignment group", async () => {
     await page.goto("/admin/services");
     await expect(page.getByTestId("services")).toContainText("AgVantage");
     const service = page.getByRole("form", { name: "Service" });
@@ -44,7 +55,7 @@ test.describe("Admin: service desk settings", () => {
     await expect(page.getByTestId("assignment-groups")).toContainText("Alex Agent");
   });
 
-  test("priority matrix and SLA policies", async ({ page }) => {
+  test("priority matrix and SLA policies", async () => {
     await page.goto("/admin/priority");
     const cell = page.getByLabel("Impact Low, urgency High");
     await expect(cell).toHaveValue("P3");
@@ -68,7 +79,7 @@ test.describe("Admin: service desk settings", () => {
     await page.screenshot({ path: "test-results/servicedesk-sla.png", fullPage: true });
   });
 
-  test("a repeating holiday and a seasonal period", async ({ page }) => {
+  test("a repeating holiday and a seasonal period", async () => {
     await page.goto("/admin/calendars");
     await expect(page.getByRole("tab", { name: "Business hours" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByLabel("Monday start")).toHaveValue("08:00");
@@ -101,7 +112,7 @@ test.describe("Admin: service desk settings", () => {
     await expect(page.getByText("No holidays yet.")).toBeVisible();
   });
 
-  test("a shared canned response with a macro", async ({ page }) => {
+  test("a shared canned response with a macro", async () => {
     await page.goto("/admin/canned-responses");
     const form = page.getByRole("form", { name: "Canned response" });
     await form.getByLabel("Title").fill("Waiting for you");
