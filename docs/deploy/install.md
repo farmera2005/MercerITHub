@@ -71,7 +71,7 @@ docker compose version     # needs Compose v2.24 or later
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
 | Teams (Phase 4) | added in Phase 4 |
 
-If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA. The installer tests HTTPS from a container, the way the builds see it, to each host above. If certificates fail and this VM already trusts the firewall's CA (it's in the system certificate store), it uses that store; otherwise it asks for the CA certificate (PEM). It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images. `./install.sh --check` runs the same test.
+If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA. The installer tests HTTPS from a container, the way the builds see it, to each host above. If certificates fail, it takes the firewall's own CA from what the firewall presents (an inspecting firewall sends its CA along with the certificates it makes up), as long as it's the same CA for every host and makes them all work; it prints the CA's name and SHA-256 fingerprint so you can compare them with the CA on the FortiGate, and keeps it in `/srv/ithub/firewall-ca.pem`. Failing that, it uses this VM's certificate store if that trusts the firewall. It asks nothing; only if neither works does it stop and say how to export the CA from the firewall. It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images. `./install.sh --check` runs the same test.
 
 ## 5. Get the code
 
@@ -99,7 +99,7 @@ It asks nothing (decision 25). It checks the machine (Docker and Compose version
 4. Takes the first backup.
 5. Prints the address to open: `http://<this server's IP>/`.
 
-The one exception to "asks nothing": if the firewall inspects TLS and this VM doesn't already trust its CA, the image builds can't download anything, so it asks for the CA certificate file before building.
+If the firewall inspects TLS, it finds the firewall's CA by itself (see [§4](#4-firewall-fortigate-rules)).
 
 **Open the address straight away.** On a new install, the first person to open it creates the admin account.
 
@@ -164,7 +164,7 @@ When the button shows "The server can't reach Microsoft right now", the app can'
 
 | Reason | Fix |
 |---|---|
-| The certificate isn't trusted | The firewall inspects TLS. Run `sudo ./install.sh` again: it finds the CA in this VM's certificate store or asks for it (or set `EXTRA_CA_FILE` in `.env` first). |
+| The certificate isn't trusted | The firewall inspects TLS. Run `sudo ./install.sh` again: it finds the firewall's CA and gives it to the app (or set `EXTRA_CA_FILE` in `.env` first). |
 | Can't connect, or no answer | Allow outbound HTTPS from the VM to `login.microsoftonline.com` (and `graph.microsoft.com`) on the FortiGate. |
 | The name doesn't resolve | Fix DNS on the VM (`/etc/resolv.conf`); containers use the same servers. |
 | HTTP 400 | The tenant ID is wrong: correct it under Admin → Microsoft sign-in. |
