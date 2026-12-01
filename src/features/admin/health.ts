@@ -3,6 +3,7 @@ import { statfs } from "node:fs/promises";
 import { clamPing } from "@/server/clamav";
 import { config } from "@/server/config";
 import { db } from "@/server/db";
+import { checkEntraDiscovery } from "@/server/entra";
 import { gotenbergHealthy } from "@/server/gotenberg";
 import { getQueue, queues, redis, WORKER_HEARTBEAT_KEY, type QueueName } from "@/server/queue";
 
@@ -53,6 +54,8 @@ export async function deepHealth(): Promise<HealthReport> {
       const ageS = (Date.now() - Date.parse(beat)) / 1000;
       return ageS < 60 ? { status: "ok" } : { status: "down", detail: `last heartbeat ${Math.round(ageS)}s ago` };
     }),
+    // Microsoft sign-in needs Entra's metadata; "down" here means the sign-in button can't work.
+    timed("entra", () => checkEntraDiscovery()),
     timed("clamav", async () => ({ status: (await clamPing()) ? "ok" : "down" })),
     timed("gotenberg", async () => ({ status: (await gotenbergHealthy()) ? "ok" : "down" })),
     timed("disk", async () => {
@@ -82,7 +85,7 @@ export async function deepHealth(): Promise<HealthReport> {
     }),
   ]);
 
-  const critical = new Set(["database", "redis", "worker", "disk", "backup"]);
+  const critical = new Set(["database", "redis", "worker", "disk", "backup", "entra"]);
   const status: CheckStatus = checks.some((c) => c.status === "down" && critical.has(c.name))
     ? "down"
     : checks.some((c) => c.status !== "ok")

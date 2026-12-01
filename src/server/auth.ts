@@ -10,6 +10,7 @@ import { systemActor } from "./actor";
 import { audit } from "./audit";
 import { config, entraConfigured, readSecret } from "./config";
 import { db } from "./db";
+import { entraDiscoveryUrl } from "./entra";
 import { logger } from "./logger";
 import { mutate } from "./mutate";
 import { cidrList, clientIp, ipInList } from "./net";
@@ -43,14 +44,6 @@ const DISABLED_PATHS = [
   "/two-factor/verify-otp",
   "/two-factor/generate-backup-codes",
 ];
-
-function entraDiscoveryUrl(): string {
-  const c = config();
-  return (
-    c.OIDC_DISCOVERY_URL ??
-    `https://login.microsoftonline.com/${c.ENTRA_TENANT_ID}/v2.0/.well-known/openid-configuration`
-  );
-}
 
 function requestIp(ctx: { request?: Request; headers?: Headers }): string | undefined {
   const headers = ctx.request?.headers ?? ctx.headers;
@@ -146,7 +139,7 @@ function createAuth(opts: { forScripts?: boolean } = {}) {
   const entraProvider: GenericOAuthConfig = {
     providerId: ENTRA_PROVIDER_ID,
     name: "Microsoft",
-    discoveryUrl: entraDiscoveryUrl(),
+    discoveryUrl: entraDiscoveryUrl(c),
     clientId: c.ENTRA_CLIENT_ID ?? "not-configured",
     clientSecret: readSecret("entra_client_secret") ?? "not-configured",
     scopes: ["openid", "profile", "email"],

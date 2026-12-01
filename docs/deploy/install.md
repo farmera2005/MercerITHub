@@ -71,7 +71,7 @@ docker compose version     # needs Compose v2.24 or later
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
 | Teams (Phase 4) | added in Phase 4 |
 
-If the FortiGate inspects TLS, image builds (the app and Caddy) need its CA: the installer detects this and asks for the PEM file. It's stored as `EXTRA_CA_FILE` in `.env` and passed to builds as a secret, never baked into images.
+If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA: the installer detects this and asks for the PEM file. It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images.
 
 ## 5. Get the code
 
@@ -108,7 +108,7 @@ Then it does the rest and reports each step:
 1. Writes the settings to `.env` and the secrets to `/srv/ithub/secrets` (readable only by root and the app).
 2. Builds the images: 5 to 15 minutes the first time.
 3. Starts the stack and waits until the database is migrated and the app and worker are healthy.
-4. Checks HTTPS through Caddy.
+4. Checks HTTPS through Caddy, and that the app can reach Microsoft Entra ID so sign-in can start (if the Entra details are set). If it can't, it says why; see [If "Sign in with Microsoft" doesn't work](#if-sign-in-with-microsoft-doesnt-work).
 5. Creates the break-glass admin if it's on, and shows its password, TOTP secret and backup codes **once**. Store them in the password vault, and enrol the TOTP secret in an authenticator app kept with the vault.
 6. Takes the first backup.
 7. Prints the address, how to sign in and what's left to do.
@@ -160,6 +160,21 @@ sudo docker compose run --rm backup once
 - **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
 - **Updates:** see [Updating](#updating) below.
 
+### If "Sign in with Microsoft" doesn't work
+
+When the button shows "The server can't reach Microsoft right now", the app can't fetch Entra's sign-in metadata. The reason is on the `entra` line of `https://<address>/api/health/deep`, and the installer prints it too:
+
+| Reason | Fix |
+|---|---|
+| The certificate isn't trusted | The firewall inspects TLS. Run `sudo ./install.sh` again; when asked, give it the firewall's CA certificate (or set `EXTRA_CA_FILE` in `.env` first). |
+| Can't connect, or no answer | Allow outbound HTTPS from the VM to `login.microsoftonline.com` (and `graph.microsoft.com`) on the FortiGate. |
+| The name doesn't resolve | Fix DNS on the VM (`/etc/resolv.conf`); containers use the same servers. |
+| HTTP 400 | `ENTRA_TENANT_ID` is wrong: run the installer again with the tenant ID from the app registration. |
+
+The app retries on every sign-in, so once the network is fixed the button works without a restart. A new firewall CA needs the installer re-run (it restarts the app).
+
+If the sign-in page says "Open IT Hub at its own address", it was opened by IP address or another name: sign-in only works at the address set during install (`APP_URL`).
+
 ### Updating
 
 To get the latest version, pull the code and run the installer again:
@@ -177,8 +192,8 @@ If `git pull` says "You are not currently on a branch", the clone is pinned to a
 
 ## 8. Monitoring (SolarWinds)
 
-Add an HTTP(S) monitor on `https://<APP_HOST>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. Container logs are JSON on stdout (`docker compose logs -f web worker`).
+Add an HTTP(S) monitor on `https://<APP_HOST>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check: when it's down, nobody can sign in with Microsoft. Container logs are JSON on stdout (`docker compose logs -f web worker`).
 
 ## Trying it first
 
-On any computer with Docker (Docker Desktop on Windows or macOS works too), `./install.sh --trial` starts a self-contained copy with demo content and a stand-in for Microsoft sign-in that lists made-up users (Knowledge Manager, Agent, Admin, Requester). Open http://localhost:3000. It uses its own folder (`.data/trial`) and Compose project (`ithub-trial`), so it never touches a real install. To update it, run `git pull` and then `./install.sh --trial` again; remove it with `./install.sh --trial-remove`.
+On any computer with Docker (Docker Desktop on Windows or macOS works too), `./install.sh --trial` starts a self-contained copy with demo content and a stand-in for Microsoft sign-in that lists made-up users (Knowledge Manager, Agent, Admin, Requester). Open http://localhost:3000 in a browser on the same computer: sign-in only works at that address. It uses its own folder (`.data/trial`) and Compose project (`ithub-trial`), so it never touches a real install. To update it, run `git pull` and then `./install.sh --trial` again; remove it with `./install.sh --trial-remove`.

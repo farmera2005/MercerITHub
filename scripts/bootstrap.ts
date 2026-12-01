@@ -11,6 +11,7 @@ import { logger } from "@/server/logger";
 import { recomputeResolvedPermissions } from "@/server/authz/resolved-permissions";
 import { BUILTIN_TEMPLATES } from "@/features/docs/templates/builtins";
 import type { Role } from "@/generated/prisma/enums";
+import { isMainScript } from "./lib/is-main";
 
 /** Default docs permissions per role (PLAN.md §5.2). Only inserted if missing; Admins may change them. */
 export const DEFAULT_ROLE_DOC_PERMISSIONS: Record<
@@ -131,8 +132,7 @@ async function seedShelvesOnce(): Promise<void> {
 }
 
 // Run when executed directly (not when imported by tests or the seed script).
-const invokedDirectly = import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("bootstrap.mjs");
-if (invokedDirectly) {
+if (isMainScript("bootstrap")) {
   bootstrap()
     .then(async () => {
       logger.info("bootstrap complete");

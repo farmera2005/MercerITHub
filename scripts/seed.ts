@@ -27,6 +27,7 @@ import { mutate } from "@/server/mutate";
 import { closeQueues } from "@/server/queue";
 import { bootstrap } from "./bootstrap";
 import { DEMO_BOOKS, DEMO_INCLUDE, DEMO_SITES, type DemoPage } from "./lib/demo-content";
+import { isMainScript } from "./lib/is-main";
 
 const MARKER = "seed.demo";
 const day = 86400_000;
@@ -281,8 +282,7 @@ async function main() {
 }
 
 // Run when executed directly (not when imported by tests).
-const invokedDirectly = import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("seed.mjs");
-if (invokedDirectly) {
+if (isMainScript("seed")) {
   main()
     .then(async () => {
       await closeQueues();

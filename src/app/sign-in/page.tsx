@@ -26,8 +26,13 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const { error } = await searchParams;
   const errorCode = typeof error === "string" ? error : undefined;
   const c = config();
-  const showBreakGlass =
-    c.BREAKGLASS_ENABLED && ipInList(clientIp(await headers()), cidrList(c.BREAKGLASS_ALLOWED_CIDRS));
+  const h = await headers();
+  // Sign-in only works at the configured address (cookies, the redirect URI and the origin
+  // check all use APP_URL), e.g. not by IP address or from another computer during a trial.
+  const appUrl = new URL(c.APP_URL);
+  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").toLowerCase();
+  const wrongAddress = host !== "" && host !== appUrl.host.toLowerCase();
+  const showBreakGlass = c.BREAKGLASS_ENABLED && ipInList(clientIp(h), cidrList(c.BREAKGLASS_ALLOWED_CIDRS));
 
   return (
     <main className="bg-muted/40 flex min-h-dvh items-center justify-center p-4">
@@ -45,8 +50,22 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
               <AlertDescription>{ERRORS[errorCode] ?? "Sign-in failed. Try again or contact IT."}</AlertDescription>
             </Alert>
           )}
-          {entraConfigured(c) ? (
-            <MicrosoftSignInButton />
+          {wrongAddress ? (
+            <Alert data-testid="wrong-address">
+              <Info />
+              <AlertTitle>Open IT Hub at its own address</AlertTitle>
+              <AlertDescription>
+                <span>
+                  Sign-in only works at{" "}
+                  <a href={new URL("/sign-in", c.APP_URL).href} className="font-medium underline">
+                    {c.APP_URL}
+                  </a>
+                  .
+                </span>
+              </AlertDescription>
+            </Alert>
+          ) : entraConfigured(c) ? (
+            <MicrosoftSignInButton appUrl={c.APP_URL} />
           ) : (
             <Alert data-testid="entra-not-configured">
               <Info />
@@ -59,7 +78,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
               </AlertDescription>
             </Alert>
           )}
-          {showBreakGlass && (
+          {showBreakGlass && !wrongAddress && (
             <Link href="/sign-in/break-glass" className="text-muted-foreground text-center text-xs underline">
               Emergency access (break-glass)
             </Link>

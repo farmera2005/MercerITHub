@@ -37,6 +37,8 @@ x-app-env: &app-env
   BREAKGLASS_ENABLED: ${BREAKGLASS_ENABLED:-false}
   BREAKGLASS_ALLOWED_CIDRS: ${BREAKGLASS_ALLOWED_CIDRS:-}
   BUSINESS_TIMEZONE: ${BUSINESS_TIMEZONE:-America/New_York}
+  # The firewall's CA, if it inspects TLS (empty file = none), so the app can reach Microsoft.
+  NODE_EXTRA_CA_CERTS: /run/secrets/extra_ca
 
 x-app-build: &app-build
   context: .
@@ -84,7 +86,7 @@ services:
     read_only: true
     tmpfs: ["/tmp", "/app/.next/cache"]
     environment: *app-env
-    secrets: [db_password, auth_secret, app_encryption_key, entra_client_secret]
+    secrets: [db_password, auth_secret, app_encryption_key, entra_client_secret, extra_ca]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
     depends_on:
@@ -103,7 +105,8 @@ services:
     read_only: true
     tmpfs: ["/tmp"]
     environment: *app-env
-    secrets: [db_password, app_encryption_key, entra_client_secret, bookstack_token_id, bookstack_token_secret]
+    secrets:
+      [db_password, app_encryption_key, entra_client_secret, bookstack_token_id, bookstack_token_secret, extra_ca]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
     depends_on:
@@ -125,7 +128,7 @@ services:
     restart: "no"
     environment: *app-env
     # auth_secret: the break-glass CLI runs here and must encrypt TOTP secrets like the web app does
-    secrets: [db_password, auth_secret]
+    secrets: [db_password, auth_secret, extra_ca]
     depends_on:
       postgres:
         condition: service_healthy
@@ -229,9 +232,9 @@ volumes:
   clamav-db:
 
 secrets:
-  # Build-time only: CA for TLS-inspecting firewalls. scripts/compose-init.sh (run by install.sh)
-  # copies EXTRA_CA_FILE here, inside the project, because builds can't read files outside it.
-  # Empty = none.
+  # The firewall's CA for TLS inspection (empty = none), for image builds and for the app's own
+  # HTTPS calls (Microsoft sign-in, Graph). scripts/compose-init.sh (run by install.sh) copies
+  # EXTRA_CA_FILE here, inside the project, because builds can't read files outside it.
   extra_ca:
     file: ./.data/build-ca.pem
   db_password:

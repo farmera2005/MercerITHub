@@ -11,6 +11,14 @@ test.describe("Entra ID sign-in (stand-in)", () => {
     await expect(page.getByTestId("sign-in-microsoft")).toBeVisible();
   });
 
+  test("opened at another address, the sign-in page links to the configured one", async ({ page, baseURL }) => {
+    // Sign-in only works at APP_URL (localhost here), so 127.0.0.1 gets a pointer, not a dead button.
+    await page.goto(baseURL!.replace("localhost", "127.0.0.1") + "/sign-in");
+    await expect(page.getByTestId("wrong-address")).toBeVisible();
+    await expect(page.getByTestId("wrong-address").getByRole("link")).toHaveAttribute("href", `${baseURL}/sign-in`);
+    await expect(page.getByTestId("sign-in-microsoft")).toHaveCount(0);
+  });
+
   test("an agent signs in and sees their role; no Admin link", async ({ page }) => {
     await signInAs(page, "agent@ithub.test");
     await expectSignedIn(page, "Alex Agent");

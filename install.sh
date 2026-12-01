@@ -177,6 +177,16 @@ wait_for_app() {
   done
 }
 
+# The app's own check that it can fetch Entra's sign-in metadata: "ok|…", "down|<reason>" or
+# "unknown|<why>". Microsoft sign-in can't start while it's down.
+entra_health() {
+  dc exec -T web node -e '
+    fetch("http://127.0.0.1:3000/api/health/deep").then((r) => r.json()).then((j) => {
+      const c = (j.checks || []).find((x) => x.name === "entra");
+      console.log(c ? c.status + "|" + (c.detail || "") : "unknown|this version has no Entra check");
+    }).catch((e) => console.log("unknown|" + e.message));' 2>/dev/null || echo "unknown|couldn't run the check"
+}
+
 # ── trial: everything on this computer, with test users and demo content
 TRIAL_ROOT=./.data/trial
 TRIAL_ENV=$TRIAL_ROOT/compose.env
@@ -277,7 +287,7 @@ run_install() {
     curl -sS -o /dev/null --max-time 15 https://registry.npmjs.org/ 2>/dev/null || rc=$?
     if [[ $rc == 60 && -z $(env_get EXTRA_CA_FILE) ]]; then
       warn "HTTPS to registry.npmjs.org fails certificate checks: the firewall probably inspects TLS."
-      ask EXTRA_CA_FILE_IN "Path to the firewall's CA certificate (PEM) for image builds" "" required
+      ask EXTRA_CA_FILE_IN "Path to the firewall's CA certificate (PEM; image builds and Microsoft sign-in need it)" "" required
       [[ -f $EXTRA_CA_FILE_IN ]] || die "no file at $EXTRA_CA_FILE_IN"
       export EXTRA_CA_FILE=$EXTRA_CA_FILE_IN
     fi
@@ -425,7 +435,11 @@ run_install() {
   chmod 640 "$ENV_FILE"
   ok ".env written"
 
+  local ca_before
+  ca_before=$(cksum < .data/build-ca.pem 2>/dev/null || true)
   EXTRA_CA_FILE=$(env_get EXTRA_CA_FILE) ITHUB_ROOT=$ROOT QUIET_PLACEHOLDERS=1 bash scripts/compose-init.sh | sed 's/^/  /'
+  # The app reads the firewall CA when it starts, like a secret.
+  [[ $(cksum < .data/build-ca.pem) != "$ca_before" ]] && SECRETS_CHANGED=true
   [[ -n $cf_token ]] && put_secret cloudflare_api_token "$cf_token"
   [[ -n $entra_secret ]] && put_secret entra_client_secret "$entra_secret"
   if [[ -n $cert_file ]]; then
@@ -467,6 +481,26 @@ run_install() {
     [[ $TLS_MODE == cloudflare ]] && note "Usually the Cloudflare token (needs Zone → DNS → Edit on the zone) or outbound access to Let's Encrypt."
   fi
 
+  local signin_problem=""
+  if [[ $entra_ready == true ]]; then
+    step "Checking Microsoft sign-in"
+    local result=""
+    for i in 1 2 3; do
+      result=$(entra_health)
+      [[ $result == ok\|* ]] && break
+      sleep 5
+    done
+    case $result in
+      ok\|*) ok "the app reaches Microsoft Entra ID, so sign-in can start" ;;
+      down\|*)
+        signin_problem=${result#*|}
+        warn "Microsoft sign-in can't start: $signin_problem"
+        note "The sign-in button can't work until this is fixed. The app retries on every sign-in, so no"
+        note "restart is needed (except for a new firewall CA: run the installer again for that)." ;;
+      *) warn "couldn't check Microsoft sign-in: ${result#*|}" ;;
+    esac
+  fi
+
   if [[ $BREAKGLASS_ENABLED == true ]]; then
     local have
     have=$(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT count(*) FROM users WHERE kind = 'BREAK_GLASS' AND is_active" 2>/dev/null || echo 0)
@@ -498,6 +532,10 @@ EOF
     cat <<EOF
   ${B}Sign in${N} with Microsoft. In the Entra app registration, the redirect URI must be:
     $APP_URL/api/auth/callback/entra
+EOF
+    [[ -n $signin_problem ]] && cat <<EOF
+  ${Y}Not working yet:${N} $signin_problem
+  Check it any time at $APP_URL/api/health/deep (the "entra" line).
 EOF
   else
     cat <<EOF
