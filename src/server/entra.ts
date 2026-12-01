@@ -1,6 +1,6 @@
 import "server-only";
 import { config, type Config } from "./config";
-import { getSetting } from "./settings";
+import { db } from "./db";
 import { resolveSecret, type SecretSource } from "./stored-secrets";
 
 /** Where a Microsoft sign-in value comes from: the installer (.env / secret file), the app, or nowhere. */
@@ -15,21 +15,36 @@ export const NO_ENTRA: EntraSettings = {
   source: { tenantId: "none", clientId: "none", clientSecret: "none" },
 };
 
-const TTL_MS = 15_000;
+/**
+ * Short on purpose: Next.js loads route handlers (/api/auth, /api/health/deep) and pages as
+ * separate module instances, and the worker is another process, so invalidateEntraSettings()
+ * after a save only reaches the instance that saved. Everyone else sees it within this time.
+ */
+const TTL_MS = 5_000;
 let cached: { value: EntraSettings; at: number } | undefined;
+
+/** The wizard's values, read straight from the table (not through getSetting's 30 s cache). */
+async function appValues(): Promise<{ tenantId: string; clientId: string }> {
+  const rows = await db.setting.findMany({ where: { key: { in: ["entra.tenantId", "entra.clientId"] } } });
+  const value = (key: string) => {
+    const v = rows.find((r) => r.key === key)?.value;
+    return typeof v === "string" ? v : "";
+  };
+  return { tenantId: value("entra.tenantId"), clientId: value("entra.clientId") };
+}
 
 /**
  * The Microsoft sign-in settings in effect. Values set on the server by the installer win;
- * otherwise the ones entered in the setup wizard (decision 24). Cached briefly per process;
- * saving in the app calls invalidateEntraSettings() so this process sees it at once.
+ * otherwise the ones entered in the setup wizard (decision 24). Cached for a few seconds.
  */
 export async function loadEntraSettings(c: Config = config()): Promise<EntraSettings> {
   if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
-  const [tenant, client, secret] = await Promise.all([
-    c.ENTRA_TENANT_ID ? Promise.resolve(c.ENTRA_TENANT_ID) : getSetting("entra.tenantId"),
-    c.ENTRA_CLIENT_ID ? Promise.resolve(c.ENTRA_CLIENT_ID) : getSetting("entra.clientId"),
+  const [app, secret] = await Promise.all([
+    c.ENTRA_TENANT_ID && c.ENTRA_CLIENT_ID ? Promise.resolve({ tenantId: "", clientId: "" }) : appValues(),
     resolveSecret("entra_client_secret"),
   ]);
+  const tenant = c.ENTRA_TENANT_ID || app.tenantId;
+  const client = c.ENTRA_CLIENT_ID || app.clientId;
   const value: EntraSettings = {
     tenantId: tenant || undefined,
     clientId: client || undefined,

@@ -145,6 +145,64 @@ check_machine() { # check_machine <ports…>
   ok "ports $* are free"
 }
 
+# ── HTTPS from the image builds (a TLS-inspecting firewall needs its CA in them)
+# Hosts the builds download from: npm packages, Prisma engines, Go modules for Caddy.
+BUILD_HOSTS="registry.npmjs.org binaries.prisma.sh proxy.golang.org sum.golang.org"
+
+# Tries each build host from a container that has only the public CAs, as the builds do (the
+# server's own curl may trust a firewall CA that IT installed on it). One "host result" per line.
+container_tls_check() { # container_tls_check [extra CA file]
+  local args=(--rm)
+  [[ ${BUILD_NETWORK:-} == host ]] && args+=(--network host)
+  [[ -n ${1:-} ]] && args+=(-v "$(cd "$(dirname "$1")" && pwd)/$(basename "$1"):/extra-ca.pem:ro" -e NODE_EXTRA_CA_CERTS=/extra-ca.pem)
+  # shellcheck disable=SC2086 # BUILD_HOSTS is a word list on purpose
+  docker run "${args[@]}" "${DOCKERHUB_PREFIX:-docker.io/}library/node:24-bookworm-slim" node -e '
+    Promise.all(process.argv.slice(1).map((h) =>
+      fetch("https://" + h + "/", { method: "HEAD", signal: AbortSignal.timeout(15000) }).then(
+        () => h + " ok",
+        (e) => h + " " + (e.cause?.code || e.name || "error")))).then((r) => console.log(r.join("\n")));' $BUILD_HOSTS
+}
+tls_all_ok() { [[ -n $1 ]] && ! grep -qv ' ok$' <<<"$1"; }
+cert_failures() { awk '$2 ~ /CERT|SELF_SIGNED|UNABLE_TO/ { print $1 }' <<<"$1" | xargs; }
+
+# Makes sure the image builds (and the app) can use HTTPS; sets EXTRA_CA_FILE when the firewall
+# inspects TLS: this server's own certificate store if it already trusts the firewall, else asks.
+check_build_tls() {
+  local result failing current bundle
+  current=$(env_get EXTRA_CA_FILE)
+  if [[ -n $current ]]; then
+    [[ -f $current ]] || die "EXTRA_CA_FILE ($current) doesn't exist."
+    result=$(container_tls_check "$current" 2>/dev/null) || { warn "couldn't test HTTPS from a container (is Docker Hub reachable?)"; return; }
+    tls_all_ok "$result" && { ok "HTTPS from the image builds works (with $current)"; return; }
+  else
+    result=$(container_tls_check 2>/dev/null) || { warn "couldn't test HTTPS from a container (is Docker Hub reachable?)"; return; }
+    tls_all_ok "$result" && { ok "HTTPS from the image builds works"; return; }
+  fi
+  failing=$(cert_failures "$result")
+  if [[ -z $failing ]]; then
+    warn "some hosts the image builds need don't answer; allow them on the firewall (docs/deploy/install.md §4):"
+    grep -v ' ok$' <<<"$result" | sed 's/^/      /'
+    return
+  fi
+  warn "HTTPS from containers to $failing fails certificate checks: the firewall inspects TLS."
+  for bundle in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
+    [[ -s $bundle && $bundle != "$current" ]] || continue
+    if tls_all_ok "$(container_tls_check "$bundle" 2>/dev/null)"; then
+      export EXTRA_CA_FILE=$bundle
+      ok "this server already trusts the firewall's CA, so the builds and the app use its certificate store ($bundle)"
+      return
+    fi
+  done
+  can_ask || die "set EXTRA_CA_FILE to the firewall's CA certificate (PEM) and run the installer again."
+  local ca
+  ask ca "Path to the firewall's CA certificate (PEM; image builds and Microsoft sign-in need it)" "" required
+  [[ -f $ca ]] || die "no file at $ca"
+  result=$(container_tls_check "$ca" 2>/dev/null)
+  tls_all_ok "$result" || die "with $ca, HTTPS still fails for: $(grep -v ' ok$' <<<"$result" | xargs). Is it the CA that signs the firewall's inspection certificates?"
+  export EXTRA_CA_FILE=$ca
+  ok "HTTPS from the image builds works with $ca"
+}
+
 # Docker Compose for this install.
 COMPOSE=(docker compose)
 dc() { "${COMPOSE[@]}" "$@"; }
@@ -203,6 +261,7 @@ trial_compose() { COMPOSE=(docker compose -p ithub-trial -f compose.yaml -f comp
 run_trial() {
   trial_compose
   check_machine "$REPO" 3000 4400 8443 5433
+  [[ $NO_BUILD == true ]] || check_build_tls
   step "Preparing the trial in $TRIAL_ROOT"
   mkdir -p "$TRIAL_ROOT"
   {
@@ -290,16 +349,7 @@ run_install() {
   if [[ $ROOT == /srv/ithub ]] && ! findmnt -n "$ROOT" >/dev/null 2>&1; then
     warn "$ROOT isn't a separate (encrypted) disk. That's fine for a test; for production see 'Encrypt the data disk' in docs/deploy/install.md."
   fi
-  if command -v curl >/dev/null; then
-    local rc=0
-    curl -sS -o /dev/null --max-time 15 https://registry.npmjs.org/ 2>/dev/null || rc=$?
-    if [[ $rc == 60 && -z $(env_get EXTRA_CA_FILE) ]]; then
-      warn "HTTPS to registry.npmjs.org fails certificate checks: the firewall probably inspects TLS."
-      ask EXTRA_CA_FILE_IN "Path to the firewall's CA certificate (PEM; image builds and Microsoft sign-in need it)" "" required
-      [[ -f $EXTRA_CA_FILE_IN ]] || die "no file at $EXTRA_CA_FILE_IN"
-      export EXTRA_CA_FILE=$EXTRA_CA_FILE_IN
-    fi
-  fi
+  check_build_tls
 
   step "Settings"
   if ! can_ask; then note "Using .env and the environment (--yes or no terminal)."
@@ -571,6 +621,7 @@ case $MODE in
   check)
     ROOT=${ROOT_ARG:-$(env_get ITHUB_ROOT)}
     check_machine "${ROOT:-/srv/ithub}" 80 443
+    check_build_tls
     ok "ready to install: sudo ./install.sh"
     ;;
   trial) run_trial ;;

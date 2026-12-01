@@ -71,7 +71,7 @@ docker compose version     # needs Compose v2.24 or later
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
 | Teams (Phase 4) | added in Phase 4 |
 
-If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA: the installer detects this and asks for the PEM file. It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images.
+If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA. The installer tests HTTPS from a container, the way the builds see it, to each host above. If certificates fail and this VM already trusts the firewall's CA (it's in the system certificate store), it uses that store; otherwise it asks for the CA certificate (PEM). It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images. `./install.sh --check` runs the same test.
 
 ## 5. Get the code
 
@@ -100,7 +100,7 @@ It checks the machine first (Docker and Compose versions, memory, free disk, por
 | Break-glass addresses | The admin workstations allowed to use the emergency (break-glass) admin account, e.g. `10.10.20.15/32`. You use it to sign in the first time, before Microsoft sign-in is set up. |
 | Time zone | Default `America/New_York`. |
 
-If HTTPS from the VM fails certificate checks (a FortiGate inspecting TLS), it also asks for the firewall's CA certificate, which image builds need.
+If the firewall inspects TLS, it uses this VM's certificate store when that already trusts the firewall, and otherwise asks for the firewall's CA certificate (see [§4](#4-firewall-fortigate-rules)).
 
 Then it does the rest and reports each step:
 
@@ -179,7 +179,7 @@ When the button shows "The server can't reach Microsoft right now", the app can'
 
 | Reason | Fix |
 |---|---|
-| The certificate isn't trusted | The firewall inspects TLS. Run `sudo ./install.sh` again; when asked, give it the firewall's CA certificate (or set `EXTRA_CA_FILE` in `.env` first). |
+| The certificate isn't trusted | The firewall inspects TLS. Run `sudo ./install.sh` again: it finds the CA in this VM's certificate store or asks for it (or set `EXTRA_CA_FILE` in `.env` first). |
 | Can't connect, or no answer | Allow outbound HTTPS from the VM to `login.microsoftonline.com` (and `graph.microsoft.com`) on the FortiGate. |
 | The name doesn't resolve | Fix DNS on the VM (`/etc/resolv.conf`); containers use the same servers. |
 | HTTP 400 | The tenant ID is wrong: correct it under Admin → Microsoft sign-in. |
