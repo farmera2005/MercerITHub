@@ -1,8 +1,8 @@
 /**
  * Idempotent production bootstrap, run by the `migrate` container after `prisma migrate deploy`.
  * Creates what the app needs to work in every environment (not demo data; that's db:seed):
- * SYSTEM users, default role permissions, and divisions.
- * Later sections add seed shelves (§7.5) and built-in templates (§7.6).
+ * SYSTEM users, default role permissions, divisions, seed shelves, built-in templates, and the
+ * service desk's starting setup (PLAN.md §10.1 proposal I).
  */
 import "dotenv/config";
 import { SYSTEM_USERS } from "@/server/actor";
@@ -10,6 +10,17 @@ import { db } from "@/server/db";
 import { logger } from "@/server/logger";
 import { recomputeResolvedPermissions } from "@/server/authz/resolved-permissions";
 import { BUILTIN_TEMPLATES } from "@/features/docs/templates/builtins";
+import {
+  BUSINESS_HOURS,
+  CALENDARS,
+  CATEGORIES,
+  PRIORITY_MATRIX,
+  SERVICE_DESK_GROUP,
+  SERVICES,
+  SLA_POLICIES,
+  TIME_ZONE,
+} from "@/features/tickets/defaults";
+import type { Level } from "@/generated/prisma/enums";
 import type { Role } from "@/generated/prisma/enums";
 import { isMainScript } from "./lib/is-main";
 
@@ -78,8 +89,82 @@ export async function bootstrap(): Promise<void> {
   }
   await seedShelvesOnce();
   await seedTemplatesOnce();
+  await ensurePriorityMatrix();
+  await seedServiceDeskOnce();
   // Keep resolved permissions complete after every deploy (e.g. new role defaults).
   await recomputeResolvedPermissions(db);
+}
+
+/** Every impact × urgency pair has a priority (Admins may change them, never remove them). */
+async function ensurePriorityMatrix(): Promise<void> {
+  for (const [impact, row] of Object.entries(PRIORITY_MATRIX)) {
+    for (const [urgency, priority] of Object.entries(row)) {
+      await db.priorityRule.upsert({
+        where: { impact_urgency: { impact: impact as Level, urgency: urgency as Level } },
+        create: { impact: impact as Level, urgency: urgency as Level, priority },
+        update: {},
+      });
+    }
+  }
+}
+
+/**
+ * The service desk's starting setup, on first install (or the first deploy with Phase 2) only:
+ * calendars, SLA policies, services, categories and the Service Desk group. Later edits and
+ * deletions by Admins are respected.
+ */
+async function seedServiceDeskOnce(): Promise<void> {
+  const key = "bootstrap.servicedesk";
+  if (await db.systemState.findUnique({ where: { key } })) return;
+  await db.$transaction(async (tx) => {
+    const business = await tx.calendar.upsert({
+      where: { name: CALENDARS.business.name },
+      create: {
+        ...CALENDARS.business,
+        timezone: TIME_ZONE,
+        hours: {
+          create: BUSINESS_HOURS.weekdays.map((weekday) => ({
+            weekday,
+            startMinute: BUSINESS_HOURS.startMinute,
+            endMinute: BUSINESS_HOURS.endMinute,
+          })),
+        },
+      },
+      update: {},
+    });
+    const allDay = await tx.calendar.upsert({
+      where: { name: CALENDARS.allDay.name },
+      create: { ...CALENDARS.allDay, timezone: TIME_ZONE, is24x7: true },
+      update: {},
+    });
+    if ((await tx.slaPolicy.count()) === 0) {
+      await tx.slaPolicy.createMany({
+        data: SLA_POLICIES.map(({ calendar, ...p }) => ({
+          ...p,
+          calendarId: calendar === "allDay" ? allDay.id : business.id,
+        })),
+      });
+    }
+    for (const [i, svc] of SERVICES.entries()) {
+      await tx.service.upsert({ where: { name: svc.name }, create: { ...svc, sortOrder: i }, update: {} });
+    }
+    if ((await tx.category.count()) === 0) {
+      for (const [i, c] of CATEGORIES.entries()) {
+        const parent = await tx.category.create({
+          data: { name: c.name, sortOrder: i, appliesTo: ["INCIDENT", "SERVICE_REQUEST"] },
+        });
+        for (const [j, child] of c.children.entries()) {
+          await tx.category.create({
+            data: { name: child, parentId: parent.id, sortOrder: j, appliesTo: ["INCIDENT", "SERVICE_REQUEST"] },
+          });
+        }
+      }
+    }
+    if (!(await tx.group.findFirst({ where: { name: SERVICE_DESK_GROUP.name, source: "MANUAL" } }))) {
+      await tx.group.create({ data: { ...SERVICE_DESK_GROUP, source: "MANUAL", isAssignmentGroup: true } });
+    }
+    await tx.systemState.create({ data: { key, value: { at: new Date().toISOString() } } });
+  });
 }
 
 /** Seeds the five built-in page templates once; Knowledge Managers may edit or deactivate them. */

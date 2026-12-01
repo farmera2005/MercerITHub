@@ -2765,9 +2765,9 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 ### 10.3 Checklist
 
 #### 10.3.1 Schema and foundations
-- [ ] Migration with the Phase 2 models from §6 (tickets, comments, links, page links, participants, tasks, time entries, canned responses, saved filters, catalog, approvals, priority rules, SLA policies, calendars, seasons, clocks, SLA events, notifications, preferences, email messages, deflections), per-type number sequences, the tickets `tsv` trigger and CHECK constraints; `pnpm db:check-drift` clean.
-- [ ] Bootstrap defaults (proposal I), idempotent, for new and existing installs.
-- [ ] `can()` actions and requester visibility, with authz tests; state machines with tests.
+- [x] Migration with the Phase 2 models from §6 (tickets, comments, links, page links, participants, tasks, time entries, canned responses, saved filters, catalog, approvals, priority rules, SLA policies, calendars, seasons, clocks, SLA events, notifications, preferences, email messages, deflections), per-type number sequences, the tickets `tsv` trigger and CHECK constraints; `pnpm db:check-drift` clean.
+- [x] Bootstrap defaults (proposal I), idempotent, for new and existing installs. (The seven catalog items arrive with §10.3.7.)
+- [x] `can()` actions and requester visibility, with authz tests; state machines with tests.
 
 #### 10.3.2 Service desk settings (Admin)
 - [ ] Services, categories (two levels, default group), assignment groups (team lead, mailbox, members).

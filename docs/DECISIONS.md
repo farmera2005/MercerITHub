@@ -54,6 +54,7 @@ Answers to clarifying questions and open items from `docs/SPEC.md`. When this fi
 | 30 | Business hours | **Monday to Friday, 8:00 to 17:00, America/New_York.** | The "Business hours" calendar used by P2 to P5; P1 uses a 24x7 calendar. Editable in Admin. |
 | 31 | Harvest calendar | **Starts empty; set in Admin.** | The seasonal-period feature (longer hours, impact raised for harvest-critical site systems) is built, with no periods defined. |
 | 32 | Holidays | **Start empty; added in Admin.** | Holidays pause business-hours clocks; repeating holidays (e.g. "fourth Thursday of November") fill in each year. |
+| 33 | Phase 2 plan | **Approved as proposed** (PLAN.md §10, items A–J; 2026-12-01). | A: Graph Mail.ReadWrite + Mail.Send on the sign-in app registration, limited to the help desk mailbox in Exchange Online. B: email intake off until an Admin turns it on; processed mail filed into an "IT Hub" folder. C: approval links open a signed-in page; the decision is a button there. D: the approving manager is the form's manager field, else the requester's Entra manager, else the item's fallback approver. E: a Graph mail stand-in for development and tests. F: the spec's agent features except creating problems (Phase 4). G: a reply after Closed opens a new linked ticket. H: email and in-app notifications. I: a new install starts with the spec's matrix, SLAs, calendars, catalog, categories, services and a Service Desk group. J: ticket text uses the docs editor without Markdown mode. |
 
 ## Still open (ask before the phase that needs them)
 

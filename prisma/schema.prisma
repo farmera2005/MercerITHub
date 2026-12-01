@@ -179,24 +179,43 @@ model User {
   manager       User?  @relation("UserManager", fields: [managerId], references: [id])
   directReports User[] @relation("UserManager")
 
-  sessions          Session[]
-  accounts          Account[]
-  twoFactors        TwoFactor[]
-  groupMembers      GroupMember[]
-  ledGroups         Group[]        @relation("GroupLead")
-  ownedPages        Page[]         @relation("PageOwner")
-  revisionsAuthored PageRevision[] @relation("RevisionAuthor")
-  revisionsReviewed PageRevision[] @relation("RevisionReviewer")
-  pageDrafts        PageDraft[]
-  favorites         Favorite[]
-  pageViews         PageView[]
-  pageFeedback      PageFeedback[]
-  attachments       Attachment[]
-  exportJobs        ExportJob[]
-  auditEvents       AuditEvent[]
-  apiTokens         ApiToken[]     @relation("ApiTokenCreator")
-  serviceTokens     ApiToken[]     @relation("ApiTokenServiceUser")
-  importJobs        ImportJob[]
+  sessions            Session[]
+  accounts            Account[]
+  twoFactors          TwoFactor[]
+  groupMembers        GroupMember[]
+  ledGroups           Group[]                  @relation("GroupLead")
+  ownedPages          Page[]                   @relation("PageOwner")
+  revisionsAuthored   PageRevision[]           @relation("RevisionAuthor")
+  revisionsReviewed   PageRevision[]           @relation("RevisionReviewer")
+  pageDrafts          PageDraft[]
+  favorites           Favorite[]
+  pageViews           PageView[]
+  pageFeedback        PageFeedback[]
+  attachments         Attachment[]
+  exportJobs          ExportJob[]
+  auditEvents         AuditEvent[]
+  apiTokens           ApiToken[]               @relation("ApiTokenCreator")
+  serviceTokens       ApiToken[]               @relation("ApiTokenServiceUser")
+  importJobs          ImportJob[]
+  ownedServices       Service[]                @relation("ServiceOwner")
+  ticketsRequested    Ticket[]                 @relation("TicketRequester")
+  ticketsOnBehalf     Ticket[]                 @relation("TicketOnBehalfOf")
+  ticketsAssigned     Ticket[]                 @relation("TicketAssignee")
+  ticketsCreated      Ticket[]                 @relation("TicketCreator")
+  ticketsResolved     Ticket[]                 @relation("TicketResolver")
+  ticketComments      TicketComment[]
+  ticketParticipants  TicketParticipant[]
+  ticketTasksAssigned TicketTask[]             @relation("TaskAssignee")
+  ticketTasksDone     TicketTask[]             @relation("TaskDoneBy")
+  timeEntries         TimeEntry[]
+  cannedResponses     CannedResponse[]
+  savedFilters        SavedFilter[]
+  approvals           Approval[]               @relation("ApprovalApprover")
+  approvalsDecided    Approval[]               @relation("ApprovalDecider")
+  approvalSteps       CatalogApprovalStep[]
+  notifications       Notification[]
+  notificationPrefs   NotificationPreference[]
+  deflections         Deflection[]
 
   @@index([managerId])
   @@index([siteId])
@@ -286,9 +305,18 @@ model Group {
   createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  teamLead            User?                @relation("GroupLead", fields: [teamLeadId], references: [id])
-  members             GroupMember[]
-  permissionOverrides PermissionOverride[]
+  teamLead             User?                 @relation("GroupLead", fields: [teamLeadId], references: [id])
+  members              GroupMember[]
+  permissionOverrides  PermissionOverride[]
+  ownedServices        Service[]
+  defaultForCategories Category[]
+  defaultForCatalog    CatalogItem[]
+  tickets              Ticket[]
+  tasks                TicketTask[]
+  taskTemplates        CatalogTaskTemplate[]
+  cannedResponses      CannedResponse[]
+  approvalSteps        CatalogApprovalStep[]
+  approvals            Approval[]
 
   @@map("groups")
 }
@@ -513,7 +541,9 @@ model Division {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sites Site[]
+  sites           Site[]
+  tickets         Ticket[]
+  seasonalPeriods SeasonalPeriodDivision[]
 
   @@map("divisions")
 }
@@ -531,8 +561,11 @@ model Site {
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  division Division? @relation(fields: [divisionId], references: [id])
-  users    User[]
+  division   Division? @relation(fields: [divisionId], references: [id])
+  users      User[]
+  calendarId String?   @map("calendar_id") @db.Uuid // business hours override [P2]
+  calendar   Calendar? @relation(fields: [calendarId], references: [id])
+  tickets    Ticket[]
 
   @@map("sites")
 }
@@ -666,6 +699,8 @@ model Page {
   favorites           Favorite[]
   views               PageView[]
   feedback            PageFeedback[]
+  ticketCitations     TicketPageLink[]
+  deflections         Deflection[]
 
   @@unique([bookId, slug])
   @@index([chapterId])
@@ -821,15 +856,18 @@ model Tagging {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tag     Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
-  shelf   Shelf?   @relation(fields: [shelfId], references: [id], onDelete: Cascade)
-  book    Book?    @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  chapter Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
-  page    Page?    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  shelf    Shelf?   @relation(fields: [shelfId], references: [id], onDelete: Cascade)
+  book     Book?    @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  chapter  Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  page     Page?    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  ticketId String?  @map("ticket_id") @db.Uuid
+  ticket   Ticket?  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 
   @@index([tagId])
   @@index([pageId])
   @@index([bookId])
+  @@index([ticketId])
   @@map("taggings")
 }
 
@@ -876,12 +914,17 @@ model Attachment {
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  uploadedBy User?      @relation(fields: [uploadedById], references: [id])
-  page       Page?      @relation(fields: [pageId], references: [id])
+  uploadedBy User?          @relation(fields: [uploadedById], references: [id])
+  page       Page?          @relation(fields: [pageId], references: [id])
   exportJob  ExportJob?
+  ticketId   String?        @map("ticket_id") @db.Uuid
+  commentId  String?        @map("comment_id") @db.Uuid
+  ticket     Ticket?        @relation(fields: [ticketId], references: [id])
+  comment    TicketComment? @relation(fields: [commentId], references: [id])
 
   @@index([pageId])
   @@index([sha256])
+  @@index([ticketId])
   @@map("attachments")
 }
 
@@ -954,4 +997,805 @@ model PageFeedback {
 
   @@unique([pageId, userId]) // one vote per user per page; changing it updates the row
   @@map("page_feedback")
+}
+
+// ─────────────────────────────────────────────── Phase 2: tickets, catalog, SLAs, email
+
+enum TicketType {
+  INCIDENT
+  SERVICE_REQUEST
+  PROBLEM
+  CHANGE
+}
+
+// One enum for all record types; allowed transitions per type live in
+// features/tickets/state-machines.ts and are unit tested.
+enum TicketStatus {
+  NEW
+  ASSIGNED
+  IN_PROGRESS
+  PENDING
+  RESOLVED
+  CLOSED
+  AWAITING_APPROVAL
+  APPROVED
+  FULFILLING
+  FULFILLED
+  REJECTED
+  INVESTIGATING
+  KNOWN_ERROR
+  DRAFT
+  ASSESSMENT
+  SCHEDULED
+  IMPLEMENTING
+  REVIEW
+  FAILED
+  BACKED_OUT
+  CANCELLED
+}
+
+enum PendingReason {
+  USER
+  VENDOR
+  CHANGE
+}
+
+enum Channel {
+  PORTAL
+  EMAIL
+  TEAMS
+  PHONE
+  WALK_UP
+  SOLARWINDS
+  API
+  IMPORT
+}
+
+enum Level {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum Priority {
+  P1
+  P2
+  P3
+  P4
+  P5
+}
+
+enum CommentVisibility {
+  PUBLIC
+  INTERNAL
+}
+
+enum TicketLinkKind {
+  RELATED
+  CAUSED_BY // incident -> problem, incident -> change
+  DUPLICATE_OF
+}
+
+enum ParticipantRole {
+  CC
+  WATCHER
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SKIPPED
+  CANCELLED
+}
+
+enum ApproverSource {
+  MANAGER
+  NAMED_USER
+  GROUP // e.g. CAB-lite: any member may decide
+}
+
+enum DecisionChannel {
+  PORTAL
+  EMAIL
+  TEAMS
+}
+
+enum FormFieldType {
+  TEXT
+  TEXTAREA
+  SELECT
+  MULTI_SELECT
+  CHECKBOX
+  USER
+  DATE
+  SITE
+  ATTACHMENT
+}
+
+enum SlaKind {
+  RESPONSE
+  RESOLUTION
+}
+
+enum SlaEventKind {
+  STARTED
+  PAUSED
+  RESUMED
+  WARNING
+  BREACHED
+  MET
+  RECALCULATED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  EMAIL
+  TEAMS
+  IN_APP
+}
+
+enum EmailDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum EmailStatus {
+  NEW_TICKET
+  THREADED
+  IGNORED_AUTO_REPLY
+  IGNORED_BOUNCE
+  IGNORED_LOOP
+  REVIEW_QUEUE
+  SENT
+  FAILED
+}
+
+enum DeflectionOutcome {
+  SOLVED
+  TICKET_OPENED
+  ABANDONED
+}
+
+model Service {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  name              String   @unique // AgVantage, Email/M365, Network/Internet, Phones, Printers...
+  description       String?
+  ownerGroupId      String?  @map("owner_group_id") @db.Uuid
+  ownerUserId       String?  @map("owner_user_id") @db.Uuid
+  isHarvestCritical Boolean  @default(false) @map("is_harvest_critical")
+  isSiteSystem      Boolean  @default(false) @map("is_site_system")
+  isActive          Boolean  @default(true) @map("is_active")
+  sortOrder         Int      @default(0) @map("sort_order")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ownerGroup   Group?        @relation(fields: [ownerGroupId], references: [id])
+  ownerUser    User?         @relation("ServiceOwner", fields: [ownerUserId], references: [id])
+  tickets      Ticket[]
+  catalogItems CatalogItem[]
+
+  @@map("services")
+}
+
+// Category > subcategory via parentId (two levels enforced in code).
+model Category {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  name           String
+  parentId       String?      @map("parent_id") @db.Uuid
+  appliesTo      TicketType[] @map("applies_to")
+  defaultGroupId String?      @map("default_group_id") @db.Uuid
+  isActive       Boolean      @default(true) @map("is_active")
+  sortOrder      Int          @default(0) @map("sort_order")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  parent       Category?     @relation("CategoryTree", fields: [parentId], references: [id])
+  children     Category[]    @relation("CategoryTree")
+  defaultGroup Group?        @relation(fields: [defaultGroupId], references: [id])
+  tickets      Ticket[]      @relation("TicketCategory")
+  subTickets   Ticket[]      @relation("TicketSubcategory")
+  catalogItems CatalogItem[]
+
+  @@unique([parentId, name])
+  @@map("categories")
+}
+
+model Ticket {
+  id                     String                   @id @default(uuid(7)) @db.Uuid
+  type                   TicketType
+  number                 Int // from a per-type sequence; shown as INC-001234
+  title                  String
+  descriptionHtml        String                   @map("description_html")
+  descriptionText        String                   @map("description_text")
+  status                 TicketStatus
+  pendingReason          PendingReason?           @map("pending_reason")
+  channel                Channel
+  requesterId            String                   @map("requester_id") @db.Uuid
+  onBehalfOfId           String?                  @map("on_behalf_of_id") @db.Uuid
+  createdById            String?                  @map("created_by_id") @db.Uuid
+  divisionId             String?                  @map("division_id") @db.Uuid
+  siteId                 String?                  @map("site_id") @db.Uuid
+  serviceId              String?                  @map("service_id") @db.Uuid
+  categoryId             String?                  @map("category_id") @db.Uuid
+  subcategoryId          String?                  @map("subcategory_id") @db.Uuid
+  impact                 Level                    @default(LOW)
+  impactConfirmed        Boolean                  @default(false) @map("impact_confirmed")
+  urgency                Level                    @default(MEDIUM)
+  priority               Priority
+  seasonalBoost          Boolean                  @default(false) @map("seasonal_boost") // impact raised by a seasonal period
+  assignmentGroupId      String?                  @map("assignment_group_id") @db.Uuid
+  assigneeId             String?                  @map("assignee_id") @db.Uuid
+  responseDueAt          DateTime?                @map("response_due_at") @db.Timestamptz(3)
+  resolutionDueAt        DateTime?                @map("resolution_due_at") @db.Timestamptz(3)
+  firstRespondedAt       DateTime?                @map("first_responded_at") @db.Timestamptz(3)
+  resolvedAt             DateTime?                @map("resolved_at") @db.Timestamptz(3)
+  resolvedById           String?                  @map("resolved_by_id") @db.Uuid
+  closedAt               DateTime?                @map("closed_at") @db.Timestamptz(3)
+  resolutionCode         String?                  @map("resolution_code")
+  resolutionNotes        String?                  @map("resolution_notes")
+  firstContactResolution Boolean                  @default(false) @map("first_contact_resolution")
+  isMajorIncident        Boolean                  @default(false) @map("is_major_incident")
+  reopenCount            Int                      @default(0) @map("reopen_count")
+  csatScore              Int?                     @map("csat_score") // 1-5
+  csatComment            String?                  @map("csat_comment")
+  csatAt                 DateTime?                @map("csat_at") @db.Timestamptz(3)
+  catalogItemId          String?                  @map("catalog_item_id") @db.Uuid
+  formData               Json?                    @map("form_data")
+  parentId               String?                  @map("parent_id") @db.Uuid
+  mergedIntoId           String?                  @map("merged_into_id") @db.Uuid
+  emailConversationId    String?                  @map("email_conversation_id") // Graph conversationId
+  alertCount             Int                      @default(0) @map("alert_count") // SolarWinds repeats
+  deletedAt              DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  deletedById            String?                  @map("deleted_by_id") @db.Uuid
+  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // tsv (title A, description C) — trigger-maintained, GIN-indexed
+  tsv                    Unsupported("tsvector")?
+
+  requester       User         @relation("TicketRequester", fields: [requesterId], references: [id])
+  onBehalfOf      User?        @relation("TicketOnBehalfOf", fields: [onBehalfOfId], references: [id])
+  createdBy       User?        @relation("TicketCreator", fields: [createdById], references: [id])
+  resolvedBy      User?        @relation("TicketResolver", fields: [resolvedById], references: [id])
+  assignee        User?        @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  assignmentGroup Group?       @relation(fields: [assignmentGroupId], references: [id])
+  division        Division?    @relation(fields: [divisionId], references: [id])
+  site            Site?        @relation(fields: [siteId], references: [id])
+  service         Service?     @relation(fields: [serviceId], references: [id])
+  category        Category?    @relation("TicketCategory", fields: [categoryId], references: [id])
+  subcategory     Category?    @relation("TicketSubcategory", fields: [subcategoryId], references: [id])
+  catalogItem     CatalogItem? @relation(fields: [catalogItemId], references: [id])
+  parent          Ticket?      @relation("TicketParent", fields: [parentId], references: [id])
+  children        Ticket[]     @relation("TicketParent")
+  mergedInto      Ticket?      @relation("TicketMerge", fields: [mergedIntoId], references: [id])
+  mergedFrom      Ticket[]     @relation("TicketMerge")
+
+  comments      TicketComment[]
+  linksOut      TicketLink[]        @relation("TicketLinkFrom")
+  linksIn       TicketLink[]        @relation("TicketLinkTo")
+  pageLinks     TicketPageLink[]
+  participants  TicketParticipant[]
+  tasks         TicketTask[]
+  timeEntries   TimeEntry[]
+  approvals     Approval[]
+  slas          TicketSla[]
+  slaEvents     SlaEvent[]
+  attachments   Attachment[]
+  taggings      Tagging[]
+  emails        EmailMessage[]
+  notifications Notification[]
+  deflection    Deflection[]
+
+  @@unique([type, number])
+  @@index([status, assignmentGroupId])
+  @@index([assigneeId, status])
+  @@index([requesterId])
+  @@index([resolutionDueAt])
+  @@index([emailConversationId])
+  @@index([createdAt])
+  @@index([tsv], map: "tickets_tsv_idx", type: Gin)
+  @@map("tickets")
+}
+
+model TicketComment {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  ticketId        String            @map("ticket_id") @db.Uuid
+  authorId        String?           @map("author_id") @db.Uuid // null for unknown email senders
+  authorEmail     String?           @map("author_email")
+  visibility      CommentVisibility
+  channel         Channel
+  bodyHtml        String            @map("body_html") // sanitized
+  bodyText        String            @map("body_text")
+  isSystem        Boolean           @default(false) @map("is_system") // status changes, alert repeats...
+  doNotSendToAi   Boolean           @default(false) @map("do_not_send_to_ai")
+  emailMessageId  String?           @unique @map("email_message_id") // RFC 5322 Message-ID
+  graphMessageId  String?           @map("graph_message_id")
+  splitToTicketId String?           @map("split_to_ticket_id") @db.Uuid
+  editedAt        DateTime?         @map("edited_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket      Ticket       @relation(fields: [ticketId], references: [id])
+  author      User?        @relation(fields: [authorId], references: [id])
+  attachments Attachment[]
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_comments")
+}
+
+model TicketLink {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  fromTicketId String         @map("from_ticket_id") @db.Uuid
+  toTicketId   String         @map("to_ticket_id") @db.Uuid
+  kind         TicketLinkKind
+  createdById  String?        @map("created_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  from Ticket @relation("TicketLinkFrom", fields: [fromTicketId], references: [id])
+  to   Ticket @relation("TicketLinkTo", fields: [toTicketId], references: [id])
+
+  @@unique([fromTicketId, toTicketId, kind])
+  @@index([toTicketId])
+  @@map("ticket_links")
+}
+
+// "cites-KB": tickets <-> pages, shown on both sides. [P2]
+model TicketPageLink {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  ticketId    String   @map("ticket_id") @db.Uuid
+  pageId      String   @map("page_id") @db.Uuid
+  anchor      String?
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  page   Page   @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, pageId, anchor])
+  @@index([pageId])
+  @@map("ticket_page_links")
+}
+
+model TicketParticipant {
+  id        String          @id @default(uuid(7)) @db.Uuid
+  ticketId  String          @map("ticket_id") @db.Uuid
+  userId    String?         @map("user_id") @db.Uuid
+  email     String? // external CC
+  role      ParticipantRole
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id])
+
+  @@index([ticketId])
+  @@map("ticket_participants")
+}
+
+// Fulfilment checklist items (requests) and implementation tasks (changes).
+model TicketTask {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  ticketId          String    @map("ticket_id") @db.Uuid
+  templateId        String?   @map("template_id") @db.Uuid
+  title             String
+  description       String?
+  sortOrder         Int       @default(0) @map("sort_order")
+  assigneeId        String?   @map("assignee_id") @db.Uuid
+  assignmentGroupId String?   @map("assignment_group_id") @db.Uuid
+  dueAt             DateTime? @map("due_at") @db.Timestamptz(3)
+  isDone            Boolean   @default(false) @map("is_done")
+  doneAt            DateTime? @map("done_at") @db.Timestamptz(3)
+  doneById          String?   @map("done_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket          Ticket               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  template        CatalogTaskTemplate? @relation(fields: [templateId], references: [id])
+  assignee        User?                @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  assignmentGroup Group?               @relation(fields: [assignmentGroupId], references: [id])
+  doneBy          User?                @relation("TaskDoneBy", fields: [doneById], references: [id])
+
+  @@index([ticketId])
+  @@map("ticket_tasks")
+}
+
+model TimeEntry {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ticketId  String   @map("ticket_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  minutes   Int
+  note      String?
+  workedOn  DateTime @map("worked_on") @db.Date
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([ticketId])
+  @@map("time_entries")
+}
+
+model CannedResponse {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  title      String
+  bodyHtml   String   @map("body_html")
+  shortcut   String?
+  isShared   Boolean  @default(true) @map("is_shared")
+  ownerId    String?  @map("owner_id") @db.Uuid
+  groupId    String?  @map("group_id") @db.Uuid
+  actions    Json? // macro: [{ set: "status", value: "PENDING" }, ...]
+  usageCount Int      @default(0) @map("usage_count")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner User?  @relation(fields: [ownerId], references: [id])
+  group Group? @relation(fields: [groupId], references: [id])
+
+  @@map("canned_responses")
+}
+
+model SavedFilter {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  ownerId   String?  @map("owner_id") @db.Uuid // null = shared queue
+  filter    Json // validated by the queue filter zod schema
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@map("saved_filters")
+}
+
+model CatalogItem {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  slug           String   @unique
+  name           String
+  description    String?
+  icon           String?
+  categoryId     String?  @map("category_id") @db.Uuid
+  serviceId      String?  @map("service_id") @db.Uuid
+  defaultGroupId String?  @map("default_group_id") @db.Uuid
+  defaultUrgency Level    @default(MEDIUM) @map("default_urgency")
+  isActive       Boolean  @default(true) @map("is_active")
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  category      Category?             @relation(fields: [categoryId], references: [id])
+  service       Service?              @relation(fields: [serviceId], references: [id])
+  defaultGroup  Group?                @relation(fields: [defaultGroupId], references: [id])
+  fields        FormField[]
+  approvalSteps CatalogApprovalStep[]
+  taskTemplates CatalogTaskTemplate[]
+  tickets       Ticket[]
+
+  @@map("catalog_items")
+}
+
+model FormField {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  catalogItemId String        @map("catalog_item_id") @db.Uuid
+  key           String // key in Ticket.formData
+  label         String
+  type          FormFieldType
+  required      Boolean       @default(false)
+  helpText      String?       @map("help_text")
+  options       Json? // select options
+  validation    Json? // min/max/pattern
+  showIf        Json?         @map("show_if") // conditional display
+  sortOrder     Int           @default(0) @map("sort_order")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  catalogItem CatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+
+  @@unique([catalogItemId, key])
+  @@map("form_fields")
+}
+
+// Ordered approval chain for a catalog item (empty = no approval).
+model CatalogApprovalStep {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  catalogItemId String         @map("catalog_item_id") @db.Uuid
+  step          Int
+  source        ApproverSource
+  userId        String?        @map("user_id") @db.Uuid
+  groupId       String?        @map("group_id") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  catalogItem CatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  user        User?       @relation(fields: [userId], references: [id])
+  group       Group?      @relation(fields: [groupId], references: [id])
+
+  @@unique([catalogItemId, step])
+  @@map("catalog_approval_steps")
+}
+
+model CatalogTaskTemplate {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  catalogItemId     String   @map("catalog_item_id") @db.Uuid
+  title             String
+  description       String?
+  assignmentGroupId String?  @map("assignment_group_id") @db.Uuid
+  condition         Json? // only create when formData matches
+  sortOrder         Int      @default(0) @map("sort_order")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  catalogItem     CatalogItem  @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
+  assignmentGroup Group?       @relation(fields: [assignmentGroupId], references: [id])
+  tasks           TicketTask[]
+
+  @@map("catalog_task_templates")
+}
+
+// One row per approver decision needed (requests and changes).
+model Approval {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  ticketId      String           @map("ticket_id") @db.Uuid
+  step          Int
+  source        ApproverSource
+  approverId    String?          @map("approver_id") @db.Uuid // resolved person (manager / named)
+  groupId       String?          @map("group_id") @db.Uuid // any member may decide
+  status        ApprovalStatus   @default(PENDING)
+  decidedById   String?          @map("decided_by_id") @db.Uuid
+  decidedAt     DateTime?        @map("decided_at") @db.Timestamptz(3)
+  decidedVia    DecisionChannel? @map("decided_via")
+  comment       String?
+  linkTokenHash String?          @unique @map("link_token_hash") // one-time email approve/reject link
+  linkExpiresAt DateTime?        @map("link_expires_at") @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket    Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  approver  User?  @relation("ApprovalApprover", fields: [approverId], references: [id])
+  decidedBy User?  @relation("ApprovalDecider", fields: [decidedById], references: [id])
+  group     Group? @relation(fields: [groupId], references: [id])
+
+  @@index([ticketId, step])
+  @@index([approverId, status])
+  @@map("approvals")
+}
+
+model PriorityRule {
+  impact    Level
+  urgency   Level
+  priority  Priority
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([impact, urgency])
+  @@map("priority_rules")
+}
+
+model SlaPolicy {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  name              String
+  priority          Priority
+  ticketTypes       TicketType[] @map("ticket_types")
+  responseMinutes   Int          @map("response_minutes")
+  resolutionMinutes Int?         @map("resolution_minutes") // null = best effort
+  calendarId        String       @map("calendar_id") @db.Uuid
+  warnAtPercent     Int          @default(75) @map("warn_at_percent")
+  isActive          Boolean      @default(true) @map("is_active")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  calendar Calendar    @relation(fields: [calendarId], references: [id])
+  clocks   TicketSla[]
+
+  @@map("sla_policies")
+}
+
+model Calendar {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String   @unique // "Business hours", "24x7", "Harvest extended"
+  timezone    String   @default("America/New_York")
+  is24x7      Boolean  @default(false) @map("is_24x7")
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  hours           CalendarHours[]
+  holidays        CalendarHoliday[]
+  slaPolicies     SlaPolicy[]
+  sites           Site[]
+  seasonalPeriods SeasonalPeriod[]
+
+  @@map("calendars")
+}
+
+model CalendarHours {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  calendarId  String   @map("calendar_id") @db.Uuid
+  weekday     Int // 0 = Sunday
+  startMinute Int      @map("start_minute") // minutes after local midnight
+  endMinute   Int      @map("end_minute")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  calendar Calendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+
+  @@index([calendarId, weekday])
+  @@map("calendar_hours")
+}
+
+model CalendarHoliday {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  calendarId String   @map("calendar_id") @db.Uuid
+  date       DateTime @db.Date
+  name       String
+  // Repeats every year: {"month":7,"day":4} or {"month":11,"weekday":4,"nth":4} (nth -1 = last); null = this date only
+  rule       Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  calendar Calendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+
+  @@unique([calendarId, date])
+  @@map("calendar_holidays")
+}
+
+// e.g. harvest: swap in an extended-hours calendar and raise impact for
+// harvest-critical/site-system services at sites in the listed divisions.
+model SeasonalPeriod {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  name               String
+  startsOn           DateTime @map("starts_on") @db.Date
+  endsOn             DateTime @map("ends_on") @db.Date
+  repeatsYearly      Boolean  @default(true) @map("repeats_yearly") // only month and day count; may span New Year
+  overrideCalendarId String?  @map("override_calendar_id") @db.Uuid
+  raiseImpactTo      Level?   @map("raise_impact_to")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  overrideCalendar Calendar?                @relation(fields: [overrideCalendarId], references: [id])
+  divisions        SeasonalPeriodDivision[]
+
+  @@map("seasonal_periods")
+}
+
+model SeasonalPeriodDivision {
+  periodId   String   @map("period_id") @db.Uuid
+  divisionId String   @map("division_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  period   SeasonalPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  division Division       @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+
+  @@id([periodId, divisionId])
+  @@map("seasonal_period_divisions")
+}
+
+// Live SLA clock per ticket per target.
+model TicketSla {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  ticketId      String    @map("ticket_id") @db.Uuid
+  kind          SlaKind
+  policyId      String    @map("policy_id") @db.Uuid
+  startedAt     DateTime  @map("started_at") @db.Timestamptz(3)
+  dueAt         DateTime? @map("due_at") @db.Timestamptz(3) // null while paused or best effort
+  pausedAt      DateTime? @map("paused_at") @db.Timestamptz(3)
+  pausedSeconds Int       @default(0) @map("paused_seconds") // business seconds spent paused
+  warnedAt      DateTime? @map("warned_at") @db.Timestamptz(3)
+  breachedAt    DateTime? @map("breached_at") @db.Timestamptz(3)
+  metAt         DateTime? @map("met_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  policy SlaPolicy @relation(fields: [policyId], references: [id])
+
+  @@unique([ticketId, kind])
+  @@index([dueAt])
+  @@map("ticket_slas")
+}
+
+model SlaEvent {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  ticketId   String       @map("ticket_id") @db.Uuid
+  kind       SlaKind
+  event      SlaEventKind
+  occurredAt DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  dueAt      DateTime?    @map("due_at") @db.Timestamptz(3)
+  details    Json?
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, occurredAt])
+  @@map("sla_events")
+}
+
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  event     String // "ticket.assigned", "page.review_requested"...
+  title     String
+  body      String?
+  link      String?
+  ticketId  String?   @map("ticket_id") @db.Uuid
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticket Ticket? @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  userId    String              @map("user_id") @db.Uuid
+  event     String
+  channel   NotificationChannel
+  enabled   Boolean
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, event, channel])
+  @@map("notification_preferences")
+}
+
+// Every mail the poller sees or the app sends: threading, loop prevention, review queue.
+model EmailMessage {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  direction         EmailDirection
+  status            EmailStatus
+  graphMessageId    String?        @unique @map("graph_message_id")
+  internetMessageId String?        @map("internet_message_id")
+  inReplyTo         String?        @map("in_reply_to")
+  references        String?
+  conversationId    String?        @map("conversation_id")
+  fromAddress       String         @map("from_address")
+  toAddresses       String[]       @map("to_addresses")
+  ccAddresses       String[]       @map("cc_addresses")
+  subject           String
+  bodyHtml          String?        @map("body_html") // sanitized; kept for the review queue
+  bodyText          String?        @map("body_text")
+  receivedAt        DateTime?      @map("received_at") @db.Timestamptz(3)
+  ticketId          String?        @map("ticket_id") @db.Uuid
+  commentId         String?        @map("comment_id") @db.Uuid
+  reason            String? // why ignored / sent to review
+  headers           Json?
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket Ticket? @relation(fields: [ticketId], references: [id])
+
+  @@index([internetMessageId])
+  @@index([conversationId])
+  @@index([status, createdAt])
+  @@map("email_messages")
+}
+
+// Portal "Describe your problem" outcomes (deflection metric).
+model Deflection {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  query          String
+  outcome        DeflectionOutcome
+  solvedByPageId String?           @map("solved_by_page_id") @db.Uuid
+  askQuestionId  String?           @map("ask_question_id") @db.Uuid
+  ticketId       String?           @map("ticket_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User    @relation(fields: [userId], references: [id])
+  solvedByPage Page?   @relation(fields: [solvedByPageId], references: [id])
+  ticket       Ticket? @relation(fields: [ticketId], references: [id])
+
+  @@index([createdAt])
+  @@map("deflections")
 }

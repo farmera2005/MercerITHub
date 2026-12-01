@@ -26,6 +26,14 @@ export const SYSTEM_ACTIONS = [
   "docs.unmarkSensitive",
   "docs.publishDirectly", // edits go live without review (decision 5a)
   "docs.staleReport",
+  // service desk (decision 33)
+  "tickets.work", // see every ticket; reply, internal notes, edit, assign, resolve, quick-create
+  "tickets.reviewEmail", // the review queue: emails from unknown senders
+  "tickets.delete", // soft-delete; restore from the recycle bin
+  "tickets.manageSharedFilters", // queues everyone sees
+  "servicedesk.configure", // services, categories, groups, priority matrix, SLAs, calendars, canned responses, email
+  "catalog.manage", // catalog items, forms, approvals, checklists
+  "approvals.override", // decide an approval that's assigned to someone else
 ] as const;
 
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
@@ -42,10 +50,12 @@ const KM: SystemAction[] = [
   "docs.staleReport",
 ];
 
+const AGENT: SystemAction[] = ["docs.markSensitive", "docs.staleReport", "tickets.work", "tickets.reviewEmail"];
+
 export const ROLE_MATRIX: Record<Role, readonly SystemAction[]> = {
   REQUESTER: [],
   APPROVER: [],
-  AGENT: ["docs.markSensitive", "docs.staleReport"],
+  AGENT,
   KNOWLEDGE_MANAGER: KM,
   ADMIN: [...SYSTEM_ACTIONS],
 };

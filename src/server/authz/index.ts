@@ -4,9 +4,11 @@ import type { Actor } from "../actor";
 import { db, type Tx } from "../db";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { roleAllows, type SystemAction } from "./matrix";
+import { ticketAllows, type TicketAccess, type TicketAction } from "./tickets";
 
 export type { SystemAction } from "./matrix";
 export { rolesWith } from "./matrix";
+export { ticketScope, type TicketAccess, type TicketAction } from "./tickets";
 
 /** Content actions on shelves, books, chapters and pages. */
 export type DocAction = "view" | "create" | "update" | "delete";
@@ -27,8 +29,11 @@ const COLUMN: Record<DocAction, "canView" | "canCreate" | "canUpdate" | "canDele
  * - `can(actor, "admin.audit")`: system actions from the role matrix (synchronous).
  * - `can(actor, "update", { type: "PAGE", id })`: content permissions from resolved_permissions
  *   (defaults + overrides + inheritance, decision 14), OR-ed across the actor's roles and groups.
+ * - `can(actor, "ticket.reply", { type: "TICKET", requesterId, ... })`: tickets (authz/tickets.ts,
+ *   synchronous); `ticketScope(actor)` filters lists the same way.
  */
 export function can(actor: Actor | null | undefined, action: SystemAction): boolean;
+export function can(actor: Actor | null | undefined, action: TicketAction, resource: TicketAccess): boolean;
 export function can(
   actor: Actor | null | undefined,
   action: DocAction,
@@ -37,11 +42,12 @@ export function can(
 ): Promise<boolean>;
 export function can(
   actor: Actor | null | undefined,
-  action: SystemAction | DocAction,
-  resource?: DocRef,
+  action: SystemAction | DocAction | TicketAction,
+  resource?: DocRef | TicketAccess,
   client?: Tx,
 ): boolean | Promise<boolean> {
   if (!resource) return !!actor && roleAllows(actor.roles, action as SystemAction);
+  if (resource.type === "TICKET") return ticketAllows(actor, action as TicketAction, resource);
   if (!actor) return Promise.resolve(false);
   return (client ?? db).resolvedPermission
     .findFirst({
