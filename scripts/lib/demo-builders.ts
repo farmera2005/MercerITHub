@@ -111,7 +111,7 @@ export const howTo = (x: HowTo) =>
     h(2, "Still stuck?"),
     p([
       "Open a ticket from the ",
-      { text: "IT Help portal", href: "/shelves/employee-help" },
+      { text: "Get help", href: "/portal" },
       " or call the help desk at extension 4357 (HELP).",
     ]),
   );

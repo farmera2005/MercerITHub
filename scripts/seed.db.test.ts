@@ -11,6 +11,7 @@ import { searchDocs } from "@/features/docs/search/service";
 import { SearchInput } from "@/features/docs/search/parse";
 import { staleReport } from "@/features/docs/service/metadata";
 import { DEMO_BOOKS, DEMO_PAGE_COUNT } from "./lib/demo-content";
+import { GUIDE_PAGES, GUIDES_BOOK } from "./lib/guides";
 import { seedDemo } from "./seed";
 
 vi.mock("@/server/queue", async (orig) => ({
@@ -33,8 +34,9 @@ describe("pnpm db:seed (demo data)", () => {
   it("loads 13 books and about 60 published pages across the 7 shelves", async () => {
     expect(DEMO_BOOKS).toHaveLength(13);
     expect(DEMO_PAGE_COUNT).toBeGreaterThanOrEqual(55);
-    expect(await db.book.count()).toBe(13);
-    expect(await db.page.count({ where: { status: "PUBLISHED" } })).toBe(DEMO_PAGE_COUNT);
+    // Plus the "Using IT Hub" guides every install gets.
+    expect(await db.book.count()).toBe(13 + 1);
+    expect(await db.page.count({ where: { status: "PUBLISHED" } })).toBe(DEMO_PAGE_COUNT + GUIDE_PAGES.length);
     expect(await db.shelf.count({ where: { books: { some: {} } } })).toBe(7);
     expect(await db.site.count()).toBe(6);
   });
@@ -61,12 +63,59 @@ describe("pnpm db:seed (demo data)", () => {
     const requester = (await loadActor(await id("requester@ithub.test")))!;
     expect((await visibleIds(agent, "BOOK")).has(book.id)).toBe(false);
     expect((await visibleIds(sam, "BOOK")).has(book.id)).toBe(true);
-    expect((await visibleIds(requester, "BOOK")).size).toBe(2); // Employee Help books only
+    expect((await visibleIds(requester, "BOOK")).size).toBe(3); // Employee Help books only (with the guides)
   });
 
   it("runs once", async () => {
     const before = await db.page.count();
     await seedDemo();
     expect(await db.page.count()).toBe(before);
+  });
+
+  it("has demo tickets of every status and channel, with SLA history, approvals and checklists", async () => {
+    const tickets = await db.ticket.findMany({
+      select: { status: true, channel: true, type: true, isMajorIncident: true, csatScore: true },
+    });
+    expect(tickets.length).toBeGreaterThanOrEqual(14);
+    const statuses = new Set(tickets.map((t) => t.status));
+    for (const s of [
+      "NEW",
+      "ASSIGNED",
+      "IN_PROGRESS",
+      "PENDING",
+      "RESOLVED",
+      "CLOSED",
+      "AWAITING_APPROVAL",
+      "FULFILLING",
+      "FULFILLED",
+      "REJECTED",
+    ])
+      expect(statuses, s).toContain(s);
+    expect(new Set(tickets.map((t) => t.channel))).toEqual(new Set(["PORTAL", "EMAIL", "PHONE", "WALK_UP"]));
+    expect(tickets.some((t) => t.isMajorIncident)).toBe(true);
+    expect(tickets.some((t) => t.csatScore === 5)).toBe(true);
+    expect(await db.slaEvent.count({ where: { event: "PAUSED" } })).toBeGreaterThan(0);
+    expect(await db.slaEvent.count({ where: { event: "BREACHED" } })).toBeGreaterThan(0);
+    expect(await db.approval.count({ where: { status: "PENDING" } })).toBeGreaterThan(0);
+    expect(await db.ticketTask.count({ where: { isDone: true } })).toBeGreaterThan(0);
+    expect(await db.ticketTask.count({ where: { isDone: false } })).toBeGreaterThan(0);
+    expect(await db.ticket.count({ where: { mergedIntoId: { not: null } } })).toBe(1);
+    expect(await db.ticketPageLink.count()).toBe(1);
+  });
+
+  it("loads the tickets once, also into a demo install from before Phase 2", async () => {
+    const before = await db.ticket.count();
+    await seedDemo();
+    expect(await db.ticket.count()).toBe(before);
+  });
+
+  it("has the IT Hub guides in Employee Help, published, for everyone", async () => {
+    const requester = (await loadActor(
+      (await db.user.findUniqueOrThrow({ where: { email: "requester@ithub.test" } })).id,
+    ))!;
+    const book = await db.book.findFirstOrThrow({ where: { name: GUIDES_BOOK.name }, include: { pages: true } });
+    expect(book.pages.map((x) => x.title).sort()).toEqual(GUIDE_PAGES.map((g) => g.title).sort());
+    expect(book.pages.every((x) => x.status === "PUBLISHED")).toBe(true);
+    expect((await visibleIds(requester, "BOOK")).has(book.id)).toBe(true);
   });
 });

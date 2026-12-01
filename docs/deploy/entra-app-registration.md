@@ -59,7 +59,7 @@ If prompted, allow the Microsoft Graph `email` permission.
 
 Then click **Grant admin consent for <tenant>**.
 
-Phase 2 adds `Mail.ReadWrite` and `Mail.Send` for the help desk mailbox, limited to that mailbox by an Exchange application access policy.
+Don't add `Mail.Read`, `Mail.ReadWrite` or `Mail.Send` here. They would let IT Hub read every mailbox in the tenant. Email uses Exchange's own role assignments, limited to the help desk mailbox (section 9).
 
 ## 6. Assign roles to security groups
 
@@ -87,3 +87,38 @@ MFA is enforced by your existing Conditional Access policies. Make sure a policy
 3. As an IT staff member, you should see the shelves your role allows. Your role is shown in the user menu.
 4. Admin → Users shows your account with its roles and last sign-in time.
 5. To start the first directory sync now, rather than waiting for 00:45: Admin → Jobs → Sync → Run now.
+
+## 9. Email: the help desk mailbox (Exchange Online)
+
+IT Hub reads the help desk mailbox and sends from it with this same app registration. Access is granted in Exchange Online, not in Entra, with **RBAC for Applications**, scoped to that one mailbox. The setup wizard's **Email** step (and Admin → Email) shows these commands with your app's client ID and mailbox already filled in.
+
+You need an Exchange administrator and the ExchangeOnlineManagement PowerShell module.
+
+1. Find the app's **enterprise application** Object ID: Entra admin center → **Enterprise applications** → Mercer Landmark IT Hub → **Object ID**. (This isn't the Object ID on the App registration page.)
+2. Run, replacing the values in angle brackets:
+
+```powershell
+Connect-ExchangeOnline
+
+# Tell Exchange about IT Hub's app
+New-ServicePrincipal -AppId <client-id> -ObjectId <enterprise-application-object-id> -DisplayName "IT Hub"
+
+# A scope that holds only the help desk mailbox
+New-ManagementScope -Name "IT Hub mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<helpdesk@mercerlandmark.com>'"
+
+# Read, file and send mail, in that scope only
+New-ManagementRoleAssignment -App <client-id> -Role "Application Mail.ReadWrite" -CustomResourceScope "IT Hub mailbox"
+New-ManagementRoleAssignment -App <client-id> -Role "Application Mail.Send" -CustomResourceScope "IT Hub mailbox"
+
+# Should show InScope: True for both roles
+Test-ServicePrincipalAuthorization -Identity <client-id> -Resource <helpdesk@mercerlandmark.com>
+```
+
+3. A new assignment can take up to 2 hours to apply. Then, in the Email step, click **Check the mailbox**. It confirms three things:
+   - IT Hub can read the mailbox.
+   - It can file mail into an "IT Hub" folder there. The check creates the folder.
+   - It is refused other mailboxes. If it can read another mailbox, Mail permissions were also granted in Entra (section 5): remove them.
+4. **Send me a test email** sends a message from the mailbox to you, which checks `Mail.Send`.
+
+Email stays off after this; turning it on is part of the switch-over from NinjaOne ([install.md](install.md), "Switching the help desk over from NinjaOne").
+

@@ -151,8 +151,23 @@ Any step can be skipped. Everything stays editable afterwards under Admin (Addre
 - **DNS:** create the A record for the address on the internal DNS servers, pointing at the VM.
 - **Microsoft sign-in:** if you skipped it in the wizard, finish it under Admin → Microsoft sign-in ([entra-app-registration.md](entra-app-registration.md) has the full registration guide). Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
 - **Break-glass (decision 8):** sign-in is only offered to the addresses in Admin → Settings. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
+- **Break-glass alert emails:** list who hears about every break-glass sign-in in Admin → Settings. The emails go out once email is on (below).
+- **Email:** the help desk mailbox is set up in the wizard's Email step or Admin → Email ([entra-app-registration.md](entra-app-registration.md), section 9). It stays off until you switch over from NinjaOne (next section).
 - **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
 - **Updates:** see [Updating](#updating) below.
+
+### Switching the help desk over from NinjaOne
+
+IT Hub and NinjaOne must never read the help desk mailbox at the same time: every email would become two tickets (decision 28). IT Hub reads only mail that arrives after email is turned on, so nothing is taken twice and there's no backlog to sort.
+
+1. **Before:** Exchange is set up and **Check the mailbox** passes (Admin → Email). Agents have signed in to IT Hub once, and the Service Desk team in Admin → Assignment groups has its members and a team lead.
+2. **Pilot (optional):** point IT Hub at a separate test mailbox first, turn email on, and send it a few emails. Each should become a ticket, and the replies should thread. Then turn email off and enter the real mailbox.
+3. **Stop NinjaOne:** in NinjaOne, turn off the email pickup for the help desk mailbox, and any forwarding rule that sends its mail to NinjaOne.
+4. **Turn email on:** Admin → Email: tick that NinjaOne no longer reads the mailbox, then **Turn email on**. From now on, IT Hub reads the mailbox every minute and files each message it takes into the "IT Hub" folder. It sends replies and notifications from the mailbox.
+5. **Check:** send an email to the help desk mailbox from your own account. It becomes a ticket within 2 minutes, you get a "We've received …" email, and a reply to that email lands on the same ticket. The `email` line of `https://<address>/api/health/deep` shows when the mailbox was last read.
+6. **Open NinjaOne tickets:** finish them in NinjaOne. If someone replies to an old NinjaOne email, it now becomes a new IT Hub ticket. Bringing NinjaOne's ticket history across is a Phase 5 import.
+
+To go back, turn email off in Admin → Email and turn NinjaOne's pickup on again.
 
 ### If "Sign in with Microsoft" doesn't work
 
@@ -186,8 +201,10 @@ If `git pull` says "You are not currently on a branch", the clone is pinned to a
 
 ## 9. Monitoring (SolarWinds)
 
-Add an HTTP(S) monitor on `https://<address>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check: when it's down, nobody can sign in with Microsoft. Container logs are JSON on stdout (`docker compose logs -f web worker`).
+Add an HTTP(S) monitor on `https://<address>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check (when it's down, nobody can sign in with Microsoft) and, once email is on, the `email` check (the mailbox wasn't read in the last 5 minutes). Container logs are JSON on stdout (`docker compose logs -f web worker`).
 
 ## Trying it first
 
-On any computer with Docker (Docker Desktop on Windows or macOS works too), `./install.sh --trial` starts a self-contained copy with demo content and a stand-in for Microsoft sign-in that lists made-up users (Knowledge Manager, Agent, Admin, Requester). Open http://localhost:3000 in a browser on the same computer: sign-in only works at that address. It uses its own folder (`.data/trial`) and Compose project (`ithub-trial`), so it never touches a real install. To update it, run `git pull` and then `./install.sh --trial` again; remove it with `./install.sh --trial-remove`.
+On any computer with Docker (Docker Desktop on Windows or macOS works too), `./install.sh --trial` starts a self-contained copy with demo content (docs and tickets) and two stand-ins:
+- one for Microsoft sign-in, which lists made-up users (Knowledge Manager, Agent, Admin, Requester);
+- one for the help desk mailbox `helpdesk@ithub.test`. Turn email on in Admin → Email, then put mail in with `curl -X POST localhost:4500/_test/deliver -d '{"from":{"address":"requester@ithub.test"},"subject":"Printer jammed","text":"Floor 2"}'`; see what IT Hub sent at `http://localhost:4500/_test/sent`. Open http://localhost:3000 in a browser on the same computer: sign-in only works at that address. It uses its own folder (`.data/trial`) and Compose project (`ithub-trial`), so it never touches a real install. To update it, run `git pull` and then `./install.sh --trial` again; remove it with `./install.sh --trial-remove`.

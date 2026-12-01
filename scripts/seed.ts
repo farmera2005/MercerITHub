@@ -26,6 +26,8 @@ import { logger } from "@/server/logger";
 import { mutate } from "@/server/mutate";
 import { closeQueues } from "@/server/queue";
 import { bootstrap } from "./bootstrap";
+import { seedDemoTickets } from "./lib/demo-tickets";
+import { seedGuidesOnce } from "./lib/guides";
 import { DEMO_BOOKS, DEMO_INCLUDE, DEMO_SITES, type DemoPage } from "./lib/demo-content";
 import { isMainScript } from "./lib/is-main";
 
@@ -95,7 +97,10 @@ async function upsertUsers(): Promise<Record<string, string>> {
 export async function seedDemo() {
   await bootstrap();
   if (await db.systemState.findUnique({ where: { key: MARKER } })) {
-    logger.info("demo data already loaded; nothing to do");
+    logger.info("demo docs already loaded");
+    // An install seeded before Phase 2 gets the guides and demo tickets now.
+    await seedGuidesOnce();
+    await seedDemoTickets();
     return;
   }
 
@@ -283,6 +288,8 @@ export async function seedDemo() {
     await audit(tx, { action: "seed.demo", entityType: "system", after: { pages: pageIds.size } });
   });
   logger.info({ books: DEMO_BOOKS.length, pages: pageIds.size }, "demo data loaded");
+  await seedGuidesOnce();
+  await seedDemoTickets();
 }
 
 async function main() {

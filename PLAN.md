@@ -2807,8 +2807,8 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 
 #### 10.3.10 API, seed, docs
 - [x] Ticket and catalog endpoints with OpenAPI; token scopes. (`/api/v1/tickets`, `/api/v1/tickets/{key}`, `…/comments`, `/api/v1/catalog`, `…/{slug}/requests`; scopes `tickets:read`, `tickets:write`. Added Admin → API tokens to create and revoke them: shown once, stored hashed, each acting as its own service user.)
-- [ ] Demo seed: tickets of every status and channel, with SLA history, approvals and tasks.
-- [ ] Docs: Exchange and Graph setup in `entra-app-registration.md`, switching over from NinjaOne in `install.md`, and a short agent and requester guide in Employee Help.
+- [x] Demo seed: tickets of every status and channel, with SLA history, approvals and tasks. (`scripts/lib/demo-tickets.ts`, built through the services with the clock set back; a demo install from before Phase 2 gets them on the next `pnpm db:seed`.)
+- [x] Docs: Exchange and Graph setup in `entra-app-registration.md`, switching over from NinjaOne in `install.md`, and a short agent and requester guide in Employee Help. (The guides are a "Using IT Hub" book the bootstrap command adds once to every install.)
 
 ### 10.4 How Phase 2 acceptance will be checked
 

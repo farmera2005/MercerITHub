@@ -11,7 +11,9 @@ import { mutate } from "@/server/mutate";
 import { clearSettingsCache, setSetting } from "@/server/settings";
 import { submitRequest } from "./catalog";
 import { getPreferences, listNotifications, markRead, savePreferences, unreadNotifications } from "./notifications";
-import { addComment, changeStatus, createTicket } from "./tickets";
+import { saveAssignmentGroup } from "./config";
+import { sweepSlaClocks } from "./sla";
+import { addComment, changeStatus, createTicket, updateTicket } from "./tickets";
 
 vi.mock("@/server/queue", async (orig) => ({
   ...(await orig<typeof import("@/server/queue")>()),
@@ -166,6 +168,30 @@ const signInEvent = (action: string, detail: Record<string, unknown>, at?: Date)
     await audit(tx, { action: `auth.breakglass.${action}`, entityType: "user", after: detail });
     await alertBreakGlass(tx, action, detail, at);
   });
+
+describe("SLA breaches by email (acceptance criterion 2)", () => {
+  it("emails the assignee, the team lead and the team mailbox", async () => {
+    const lead = await person("lead", ["AGENT"]);
+    const desk = await db.group.findFirstOrThrow({ where: { name: "Service Desk" } });
+    await saveAssignmentGroup(systemActor(), {
+      id: desk.id,
+      name: desk.name,
+      teamLeadId: lead.userId,
+      email: "servicedesk@mercerlandmark.com",
+      memberIds: [alex.userId, lead.userId],
+    });
+    const start = new Date("2026-12-07T14:00:00Z"); // Monday 9:00 Eastern
+    const t = await createTicket(riley, { title: "Email down", urgency: "HIGH" }, { now: start });
+    await updateTicket(alex, { id: t.id, impact: "HIGH", assigneeId: alex.userId, assignmentGroupId: desk.id }, start);
+    await db.emailMessage.deleteMany();
+    await sweepSlaClocks(new Date(start.getTime() + 16 * 60_000)); // P1: respond within 15 minutes
+    const mail = (await outbox()).filter((m) => m.bodyHtml?.includes("breached"));
+    expect(mail).toHaveLength(1);
+    expect(mail[0]!.toAddresses.sort()).toEqual(
+      ["alex@mercerlandmark.com", "lead@mercerlandmark.com", "servicedesk@mercerlandmark.com"].sort(),
+    );
+  });
+});
 
 describe("the break-glass alert email", () => {
   it("every sign-in is emailed; failed attempts at most once per 15 minutes; nothing without recipients", async () => {
