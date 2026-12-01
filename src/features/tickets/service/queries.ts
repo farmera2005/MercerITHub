@@ -227,9 +227,18 @@ export async function getTicketDetail(actor: Actor, idOrKey: string) {
       })
     : [];
 
+  // Emails whose reply had quoted history or a signature cut: agents can open the full original.
+  const originals = internal
+    ? await db.emailMessage.findMany({
+        where: { ticketId: t.id, direction: "INBOUND", bodyCut: true },
+        select: { id: true, commentId: true },
+      })
+    : [];
+
   return {
     ...t,
     key: ticketKey(t),
+    originals,
     canUpdate: can(actor, "ticket.update", access),
     canReply: can(actor, "ticket.reply", access),
     canNote: can(actor, "ticket.note", access),

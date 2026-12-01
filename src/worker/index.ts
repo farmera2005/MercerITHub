@@ -42,13 +42,28 @@ async function main() {
     workers.push(worker);
   }
 
+  const repeatOf = (s: (typeof schedules)[number]) =>
+    s.every ? { every: s.every() } : { pattern: s.cron, tz: SCHEDULE_TIMEZONE };
   for (const s of schedules) {
-    await getQueue(s.queue).upsertJobScheduler(
-      s.id,
-      { pattern: s.cron, tz: SCHEDULE_TIMEZONE },
-      { name: s.job, data: {} },
-    );
+    await getQueue(s.queue).upsertJobScheduler(s.id, repeatOf(s), { name: s.job, data: {} });
   }
+  // Every 15 s, put back any schedule that went missing (Redis restarted without its data, or was
+  // flushed, as the e2e setup does after the worker starts), without touching the ones that are
+  // there (re-adding them would move their next run).
+  const ensureSchedules = async () => {
+    for (const s of schedules) {
+      try {
+        const q = getQueue(s.queue);
+        if (!(await q.getJobScheduler(s.id))) {
+          await q.upsertJobScheduler(s.id, repeatOf(s), { name: s.job, data: {} });
+          logger.warn({ schedule: s.id }, "schedule was missing; added it again");
+        }
+      } catch (err) {
+        logger.warn({ err, schedule: s.id }, "couldn't check a schedule");
+      }
+    }
+  };
+  const scheduleCheck = setInterval(ensureSchedules, 15_000);
 
   const beat = async () => {
     const now = new Date().toISOString();
@@ -70,6 +85,7 @@ async function main() {
     stopping = true;
     logger.info({ signal }, "worker shutting down");
     clearInterval(heartbeat);
+    clearInterval(scheduleCheck);
     await Promise.allSettled(workers.map((w) => w.close()));
     await closeQueues();
     await db.$disconnect();

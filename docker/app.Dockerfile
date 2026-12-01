@@ -69,10 +69,12 @@ COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
 USER node
 CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node --enable-source-maps dist/scripts/bootstrap.mjs"]
 
-# ── oidc-dev: the Entra ID stand-in for trials and development (compose.dev.yaml). Not used in
+# ── oidc-dev: the Entra ID and Graph mail stand-ins for trials and development (compose.dev.yaml). Not used in
 # production. Reuses the deps layer (oidc-provider is a dev dependency).
 FROM deps AS oidc-dev
 COPY docker/dev/oidc ./docker/dev/oidc
+# The Graph mail stand-in (the help desk mailbox) runs from the same image.
+COPY docker/dev/graph ./docker/dev/graph
 USER node
-EXPOSE 4400
+EXPOSE 4400 4500
 CMD ["node", "docker/dev/oidc/server.mjs"]

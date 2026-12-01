@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { expectSignedIn, query, signInAs } from "./helpers";
+import { E2E_MAILBOX } from "./env";
 
 /**
  * First-run setup wizard. Microsoft sign-in comes from the server environment here (the Entra
@@ -58,6 +59,18 @@ test.describe("setup wizard", () => {
     await other.close();
     await page.getByTestId("setup-continue").click();
 
+    // Email: the mailbox, the Exchange commands, and the check against the Graph stand-in. Email stays off.
+    await expect(page).toHaveURL(/\/setup\/email$/);
+    await page.getByLabel("Mailbox address").fill(E2E_MAILBOX);
+    await page.getByTestId("save-email").click();
+    await expect(page.getByTestId("exchange-commands")).toContainText(`PrimarySmtpAddress -eq '${E2E_MAILBOX}'`);
+    await page.getByTestId("check-mailbox").click();
+    const mailChecks = page.getByTestId("mailbox-checks");
+    await expect(mailChecks.locator("li")).toHaveCount(3);
+    await expect(mailChecks.locator('li[data-status="ok"]')).toHaveCount(3);
+    await expect(page.getByTestId("email-status")).toContainText("Email is off");
+    await page.getByTestId("setup-continue").click();
+
     // Sites: add one, with an Entra office location.
     await expect(page).toHaveURL(/\/setup\/sites$/);
     const site = `Wizard Site ${Date.now()}`;
@@ -83,6 +96,7 @@ test.describe("setup wizard", () => {
     await expect(summary.getByRole("listitem")).toHaveText([
       "DoneAddress and HTTPS",
       "DoneMicrosoft sign-in",
+      "DoneEmail",
       "DoneSites",
       "DoneSettings and alerts",
       "SkippedBookStack import",

@@ -57,7 +57,7 @@ export default async function JobsPage() {
                 <TableCell>
                   <div className="font-medium">{s.description}</div>
                   <div className="text-muted-foreground font-mono text-xs">
-                    {s.queue}/{s.job} · {s.cron}
+                    {s.queue}/{s.job} · {s.every ? `every ${Math.round(s.every() / 1000)} s` : s.cron}
                   </div>
                 </TableCell>
                 <TableCell>Next: {formatDateTime(s.nextRunAt)}</TableCell>

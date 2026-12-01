@@ -1,6 +1,8 @@
 /** Environment for the app under test and the e2e seed (they must share AUTH_SECRET: TOTP secrets are encrypted with it). */
 export const E2E_PORT = 3000;
 export const OIDC_PORT = 4400;
+export const GRAPH_PORT = 4500;
+export const E2E_MAILBOX = "helpdesk@ithub.test";
 /** The fake clamd (tests/fake-clamd.mjs); not 3310, so a real local ClamAV doesn't clash. */
 export const CLAMD_PORT = 3311;
 export const E2E_FILES_ROOT = ".data/e2e-files";
@@ -12,7 +14,11 @@ export const E2E_ENV: Record<string, string> = {
   ENTRA_CLIENT_ID: "ithub-dev",
   ENTRA_CLIENT_SECRET: "ithub-dev-secret",
   OIDC_DISCOVERY_URL: `http://localhost:${OIDC_PORT}/.well-known/openid-configuration`,
-  ENTRA_GRAPH_DISABLED: "true", // the stand-in has no Graph API
+  ENTRA_GRAPH_DISABLED: "true", // no directory sync in the tests
+  // The help desk mailbox: the Graph mail stand-in (docker/dev/graph), read every 5 seconds.
+  GRAPH_URL: `http://localhost:${GRAPH_PORT}`,
+  ENTRA_LOGIN_URL: `http://localhost:${GRAPH_PORT}`,
+  EMAIL_POLL_SECONDS: "5",
   AUTH_SECRET: "e2e-auth-secret-not-for-production-0123456789",
   APP_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
   BREAKGLASS_ENABLED: "true",

@@ -456,3 +456,34 @@ export const CatalogItemInput = z
     });
   });
 export type CatalogItemInput = z.input<typeof CatalogItemInput>;
+
+// ── The email review queue (§10.3.8): turn a held email into a ticket, add it to one, or discard it
+
+export const ReviewInput = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("ticket"), id: z.uuid(), requesterId: z.uuid() }),
+  z.object({ action: z.literal("reply"), id: z.uuid(), ticket: z.string().trim().min(1).max(40) }),
+  z.object({ action: z.literal("discard"), id: z.uuid() }),
+]);
+export type ReviewInput = z.input<typeof ReviewInput>;
+
+// ── Admin → Email and the wizard's Email step (§10.3.8)
+
+const domainName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "Enter domains like mercerlandmark.com.");
+
+export const EmailSettingsInput = z.object({
+  mailbox: z.union([z.literal(""), z.email("Enter the mailbox's email address.").trim().toLowerCase()]),
+  /** Empty: the mailbox's own domain. */
+  companyDomains: z.array(domainName).max(20).default([]),
+});
+export type EmailSettingsInput = z.input<typeof EmailSettingsInput>;
+
+export const EmailSwitchInput = z.object({
+  enabled: z.boolean(),
+  /** Turning on: the Admin confirms NinjaOne no longer reads the mailbox (proposal B). */
+  ninjaOneStopped: z.boolean().optional(),
+});
+export type EmailSwitchInput = z.input<typeof EmailSwitchInput>;

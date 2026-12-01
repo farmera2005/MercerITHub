@@ -39,7 +39,7 @@ export interface GraphClient {
   getGroup(groupId: string): Promise<GraphGroup | null>;
 }
 
-const USER_SELECT =
+export const USER_SELECT =
   "id,displayName,mail,userPrincipalName,jobTitle,department,officeLocation,accountEnabled,userType,businessPhones,mobilePhone";
 
 type FetchFn = typeof fetch;
@@ -50,17 +50,39 @@ export async function graphConfigured(): Promise<boolean> {
   return entraReady(await loadEntraSettings());
 }
 
-/** Real Graph client. `fetchFn` and `settings` are injectable for tests and the setup check. */
-export async function createGraphClient(fetchFn: FetchFn = fetch, settings?: EntraSettings): Promise<GraphClient> {
+export class GraphError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export interface GraphHttp {
+  /** A request to Graph (`/users/…` is relative to v1.0). Retries throttling and server errors. */
+  request(
+    method: string,
+    url: string,
+    opts?: { headers?: Record<string, string>; body?: string; okStatuses?: number[] },
+  ): Promise<Response>;
+  /** GET as JSON; null on 404. */
+  get(url: string, headers?: Record<string, string>): Promise<unknown>;
+}
+
+/** Client-credentials access to Graph. `fetchFn` and `settings` are injectable for tests and checks. */
+export async function graphHttp(fetchFn: FetchFn = fetch, settings?: EntraSettings): Promise<GraphHttp> {
   const s = settings ?? (await loadEntraSettings());
   if (!entraReady(s)) throw new Error("Graph is not configured (tenant, client id, client secret).");
   const { tenantId: tenant, clientId, clientSecret: secret } = s;
+  const { GRAPH_URL, ENTRA_LOGIN_URL } = config();
+  const graph = GRAPH_URL.replace(/\/$/, "");
 
   let token: { value: string; expiresAt: number } | undefined;
 
   async function accessToken(): Promise<string> {
     if (token && token.expiresAt - 60_000 > Date.now()) return token.value;
-    const res = await fetchFn(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
+    const res = await fetchFn(`${ENTRA_LOGIN_URL.replace(/\/$/, "")}/${tenant}/oauth2/v2.0/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -71,32 +93,52 @@ export async function createGraphClient(fetchFn: FetchFn = fetch, settings?: Ent
       }),
       signal: AbortSignal.timeout(15_000),
     });
-    if (!res.ok) throw new Error(`Graph token request failed: HTTP ${res.status}`);
+    if (!res.ok) throw new GraphError(`Graph token request failed: HTTP ${res.status}`, res.status);
     const body = z.object({ access_token: z.string(), expires_in: z.number() }).parse(await res.json());
     token = { value: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 };
     return token.value;
   }
 
-  async function get(url: string, headers: Record<string, string> = {}): Promise<unknown> {
+  const absolute = (url: string) => (/^https?:\/\//.test(url) ? url : `${graph}/v1.0${url}`);
+
+  async function request(
+    method: string,
+    url: string,
+    opts: { headers?: Record<string, string>; body?: string; okStatuses?: number[] } = {},
+  ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
-      const res = await fetchFn(url.startsWith("https://") ? url : `https://graph.microsoft.com/v1.0${url}`, {
-        headers: { authorization: `Bearer ${await accessToken()}`, ...headers },
+      const res = await fetchFn(absolute(url), {
+        method,
+        headers: { authorization: `Bearer ${await accessToken()}`, ...opts.headers },
+        body: opts.body,
         signal: AbortSignal.timeout(30_000),
       });
       if (res.status === 429 || res.status >= 500) {
-        if (attempt >= 4) throw new Error(`Graph GET failed: HTTP ${res.status}`);
+        if (attempt >= 4) throw new GraphError(`Graph ${method} failed: HTTP ${res.status}`, res.status);
         const wait = Number(res.headers.get("retry-after") ?? 2 ** attempt) * 1000;
         await new Promise((r) => setTimeout(r, Math.min(wait, 30_000)));
         continue;
       }
-      if (res.status === 404) return null;
-      if (!res.ok)
-        throw new Error(
-          `Graph GET ${new URL(res.url || url, "https://graph.microsoft.com").pathname} failed: HTTP ${res.status}`,
-        );
-      return res.json();
+      if (!res.ok && !(opts.okStatuses ?? []).includes(res.status)) {
+        const path = new URL(res.url || absolute(url), graph).pathname;
+        throw new GraphError(`Graph ${method} ${path} failed: HTTP ${res.status}`, res.status);
+      }
+      return res;
     }
   }
+
+  return {
+    request,
+    async get(url, headers = {}) {
+      const res = await request("GET", url, { headers, okStatuses: [404] });
+      return res.status === 404 ? null : res.json();
+    },
+  };
+}
+
+/** Real Graph client. `fetchFn` and `settings` are injectable for tests and the setup check. */
+export async function createGraphClient(fetchFn: FetchFn = fetch, settings?: EntraSettings): Promise<GraphClient> {
+  const { get } = await graphHttp(fetchFn, settings);
 
   async function* paged<T>(firstUrl: string, item: z.ZodType<T>, headers?: Record<string, string>): AsyncIterable<T> {
     let next: string | undefined = firstUrl;

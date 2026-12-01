@@ -58,6 +58,23 @@ export const settingDefinitions = {
   },
   /** Resolved (or fulfilled) tickets close after this many business days without a reply. */
   "tickets.autoCloseBusinessDays": { schema: z.number().int().min(1).max(30), default: 3 },
+  // The help desk mailbox (PLAN.md §10.2 "Email intake", decision 28). Admin → Email.
+  "email.mailbox": { schema: z.union([z.literal(""), z.email().toLowerCase()]), default: "" },
+  /** Senders in these domains who aren't in IT Hub yet are looked up in the directory and added. */
+  "email.companyDomains": {
+    schema: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "Enter domains like mercerlandmark.com."),
+      )
+      .max(20),
+    default: [] as string[],
+  },
+  /** Off until an Admin switches over from NinjaOne (proposal B): read the mailbox and send from it. */
+  "email.enabled": { schema: z.boolean(), default: false },
 } as const;
 
 export type SettingKey = keyof typeof settingDefinitions;

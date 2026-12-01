@@ -2796,10 +2796,10 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - [x] The seven catalog items: new employee setup, employee departure, password/MFA reset, software request, hardware request, folder/system access, new site network setup. (Seeded once by the bootstrap; Admin → Catalog edits them.)
 
 #### 10.3.8 Email
-- [ ] Graph mail client and the Graph stand-in (proposal E).
-- [ ] Poller: delta query, threading, sender handling, cleaning, attachments, skip rules, loop guard, filing into the "IT Hub" folder.
-- [ ] Review queue; outgoing mail with threading headers.
-- [ ] Admin → Email and the wizard's Email step (address, company domains, Exchange commands, check, intake on/off); `email` health check.
+- [x] Graph mail client and the Graph stand-in (proposal E). (`docker/dev/graph`, `pnpm graph:dev`; also in the trial stack. `GRAPH_URL` / `ENTRA_LOGIN_URL` point the app at it in development and tests only.)
+- [x] Poller: delta query, threading, sender handling, cleaning, attachments, skip rules, loop guard, filing into the "IT Hub" folder. (Every message is recorded before it is processed, so a crash part-way leaves it in the review queue rather than making a second ticket.)
+- [x] Review queue; outgoing mail with threading headers. (Sent as MIME through Graph, so our own Message-ID, In-Reply-To and References go out as written. Agents' public replies are emailed now; the other notification emails come with §10.3.9. Agents can open the full original of a reply whose quoted history was cut.)
+- [x] Admin → Email and the wizard's Email step (address, company domains, Exchange commands, check, intake on/off); `email` health check. (One switch covers reading and sending, so IT Hub never sends from the mailbox while NinjaOne still owns it; turning it on needs a tick that NinjaOne has let go of the mailbox.)
 
 #### 10.3.9 Notifications
 - [ ] Outbox job, in-app notification center, email templates, preferences page.

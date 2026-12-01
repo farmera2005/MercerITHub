@@ -1,11 +1,14 @@
+import { config } from "./config";
 import type { QueueName } from "./queue";
 
 export interface Schedule {
   id: string;
   queue: QueueName;
   job: string;
-  /** Cron in the business time zone. */
+  /** Cron in the business time zone (or, with `every`, how the Jobs page describes it). */
   cron: string;
+  /** Instead of cron: every so many milliseconds (read when the worker starts). */
+  every?: () => number;
   description: string;
 }
 
@@ -31,6 +34,14 @@ export const schedules: Schedule[] = [
     job: "refreshHolidays",
     cron: "10 0 * * *",
     description: "Fill in next year's dates for repeating holidays",
+  },
+  {
+    id: "email-poll",
+    queue: "email",
+    job: "poll",
+    cron: "every minute",
+    every: () => config().EMAIL_POLL_SECONDS * 1000,
+    description: "Read new mail in the help desk mailbox (when email is on)",
   },
   {
     id: "rescan-pending-files",

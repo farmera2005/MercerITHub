@@ -24,6 +24,9 @@ services:
       ENTRA_CLIENT_SECRET: ithub-dev-secret
       OIDC_DISCOVERY_URL: http://oidc.localhost:4400/.well-known/openid-configuration
       ENTRA_GRAPH_DISABLED: "true"
+      # The help desk mailbox: the Graph mail stand-in below (Admin → Email: helpdesk@ithub.test).
+      GRAPH_URL: http://graph:4500
+      ENTRA_LOGIN_URL: http://graph:4500
       BREAKGLASS_ENABLED: "true"
       BREAKGLASS_ALLOWED_CIDRS: 127.0.0.1/32,172.16.0.0/12,192.168.0.0/16
     depends_on:
@@ -60,6 +63,31 @@ services:
           "node",
           "-e",
           "fetch('http://127.0.0.1:4400/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Graph mail stand-in (development only): the help desk mailbox helpdesk@ithub.test. Put mail in
+  # with POST http://localhost:4500/_test/deliver; see what IT Hub sent at /_test/sent.
+  graph:
+    image: ithub-oidc-dev:${APP_VERSION:-dev}
+    pull_policy: never # built locally by the oidc service above
+    depends_on:
+      oidc:
+        condition: service_started
+    command: ["node", "docker/dev/graph/server.mjs"]
+    environment:
+      GRAPH_MAILBOXES: helpdesk@ithub.test
+    ports:
+      - "4500:4500"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4500/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
       interval: 5s
       timeout: 3s

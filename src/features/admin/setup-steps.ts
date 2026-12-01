@@ -3,6 +3,7 @@ export const WIZARD_STEPS = [
   { id: "welcome", title: "Welcome" },
   { id: "address", title: "Address and HTTPS" },
   { id: "microsoft", title: "Microsoft sign-in" },
+  { id: "email", title: "Email" },
   { id: "sites", title: "Sites" },
   { id: "settings", title: "Settings and alerts" },
   { id: "bookstack", title: "BookStack import" },

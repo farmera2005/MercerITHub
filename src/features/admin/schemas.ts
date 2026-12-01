@@ -41,7 +41,7 @@ export const GeneralSettingsInput = z.object({
 export type GeneralSettingsInput = z.input<typeof GeneralSettingsInput>;
 
 /** Setup wizard steps that record an outcome. "welcome" and "finish" don't. */
-export const SETUP_STEPS = ["address", "microsoft", "sites", "settings", "bookstack"] as const;
+export const SETUP_STEPS = ["address", "microsoft", "email", "sites", "settings", "bookstack"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 export const SetupStepInput = z.object({ step: z.enum(SETUP_STEPS), outcome: z.enum(["done", "skipped"]) });

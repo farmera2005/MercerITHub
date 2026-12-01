@@ -65,6 +65,16 @@ ENTRA_GRAPH_DISABLED=true
 
 Then "Sign in with Microsoft" shows a list of test users, one per role plus a guest and an outsider (see `docker/dev/oidc/users.mjs`). For a break-glass admin, run `pnpm breakglass create breakglass`.
 
+**Email locally.** Start the Graph mail stand-in with `pnpm graph:dev` (help desk mailbox `helpdesk@ithub.test`), and add these to `.env`:
+
+```bash
+GRAPH_URL=http://localhost:4500
+ENTRA_LOGIN_URL=http://localhost:4500
+EMAIL_POLL_SECONDS=10
+```
+
+Then set the mailbox in Admin → Email and turn email on. Send a test email into the mailbox with `curl -X POST localhost:4500/_test/deliver -d '{"from":{"address":"requester@ithub.test"},"subject":"Printer jammed","text":"Floor 2"}'`; what IT Hub sends is at `localhost:4500/_test/sent`.
+
 ### Full stack in Docker (as in production)
 
 `./install.sh --trial` does this for you. By hand:

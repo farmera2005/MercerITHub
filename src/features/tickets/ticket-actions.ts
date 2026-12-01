@@ -18,6 +18,7 @@ import {
   TimeEntryInput,
   UnlinkTicketsInput,
   UpdateTicketInput,
+  ReviewInput,
 } from "./schemas";
 import { DecideInput, decideApproval, setTaskDone, submitRequest, SubmitRequestInput } from "./service/catalog";
 import { DeflectionInput, recordDeflection } from "./service/portal";
@@ -39,6 +40,7 @@ import {
   updateTicket,
 } from "./service/tickets";
 import { bulkUpdate, deleteFilter, saveFilter } from "./service/workspace";
+import { reviewEmail } from "./email/review";
 
 /**
  * Server actions for the agent workspace and the portal. Permissions are checked in the services
@@ -238,4 +240,16 @@ export const setTaskDoneAction = serverAction(
     return r;
   },
   agent,
+);
+
+// ── The email review queue (§10.3.8)
+
+export const reviewEmailAction = serverAction(
+  ReviewInput,
+  async (actor, input) => {
+    const r = await reviewEmail(actor, input);
+    revalidatePath("/tickets/email-review");
+    return r;
+  },
+  { permission: "tickets.reviewEmail" },
 );

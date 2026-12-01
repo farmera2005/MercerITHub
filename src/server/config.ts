@@ -64,6 +64,12 @@ const ConfigSchema = z.object({
   ENTRA_CLIENT_ID: z.string().optional(),
   OIDC_DISCOVERY_URL: z.url().optional(), // defaults to the Entra tenant's discovery URL
   ENTRA_GRAPH_DISABLED: bool, // turn off Graph (directory sync, group lookup), e.g. in tests
+  // Where Graph and the token endpoint are: the Microsoft cloud, or the stand-ins in development
+  // and tests (docker/dev/graph). Never set in production.
+  GRAPH_URL: z.url().default("https://graph.microsoft.com"),
+  ENTRA_LOGIN_URL: z.url().default("https://login.microsoftonline.com"),
+  /** How often the worker reads the help desk mailbox (when email intake is on). */
+  EMAIL_POLL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
   // Break-glass admin. Normally decided in the app (an account exists, its allowed addresses are a
   // setting); these override it when set.
   BREAKGLASS_ENABLED: optionalBool,

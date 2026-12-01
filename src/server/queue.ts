@@ -42,6 +42,13 @@ export const queues = {
       refreshHolidays: z.object({}).optional(),
     },
   },
+  email: {
+    description: "The help desk mailbox: reading new mail, sending",
+    jobs: {
+      poll: z.object({}).optional(),
+      send: z.object({ emailId: z.uuid() }),
+    },
+  },
   maintenance: {
     description: "Housekeeping: purges, reports, permission checks",
     jobs: {

@@ -4,6 +4,7 @@ import { clamPing } from "@/server/clamav";
 import { config } from "@/server/config";
 import { db } from "@/server/db";
 import { checkEntraDiscovery } from "@/server/entra";
+import { emailHealth } from "@/features/tickets/email/setup";
 import { gotenbergHealthy } from "@/server/gotenberg";
 import { getQueue, queues, redis, WORKER_HEARTBEAT_KEY, type QueueName } from "@/server/queue";
 
@@ -76,6 +77,7 @@ export async function deepHealth(): Promise<HealthReport> {
         ? { status: "ok", detail: `last success ${ageH.toFixed(1)} h ago` }
         : { status: "down", detail: `last success ${Number.isFinite(ageH) ? ageH.toFixed(1) + " h" : "unknown"} ago` };
     }),
+    timed("email", () => emailHealth()),
     timed("jobs", async () => {
       const failed = await Promise.all(
         (Object.keys(queues) as QueueName[]).map(async (q) => (await getQueue(q).getJobCounts("failed")).failed ?? 0),

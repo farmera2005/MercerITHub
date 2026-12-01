@@ -1,5 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
-import { CLAMD_PORT, E2E_BASE_URL, E2E_ENV, E2E_PORT, OIDC_PORT, e2eDatabaseUrl } from "./tests/e2e/env";
+import {
+  CLAMD_PORT,
+  E2E_BASE_URL,
+  E2E_ENV,
+  E2E_MAILBOX,
+  E2E_PORT,
+  GRAPH_PORT,
+  OIDC_PORT,
+  e2eDatabaseUrl,
+} from "./tests/e2e/env";
 
 /**
  * End-to-end tests against a production build, the Entra stand-in (docker/dev/oidc), the real
@@ -39,6 +48,12 @@ export default defineConfig({
       url: `http://localhost:${OIDC_PORT}/healthz`,
       reuseExistingServer: !process.env.CI,
       env: { OIDC_PORT: String(OIDC_PORT), OIDC_REDIRECT_URIS: `${baseURL}/api/auth/callback/entra` },
+    },
+    {
+      command: "node docker/dev/graph/server.mjs",
+      url: `http://localhost:${GRAPH_PORT}/healthz`,
+      reuseExistingServer: !process.env.CI,
+      env: { GRAPH_PORT: String(GRAPH_PORT), GRAPH_MAILBOXES: E2E_MAILBOX },
     },
     {
       command: `node tests/fake-clamd.mjs ${CLAMD_PORT}`,

@@ -10,6 +10,8 @@ import { rescanPending, scan } from "./jobs/files";
 import { sweepSlaClocks } from "@/features/tickets/service/sla";
 import { autoCloseResolved } from "@/features/tickets/service/tickets";
 import { refreshHolidayDates } from "@/features/tickets/service/config";
+import { pollMailbox } from "@/features/tickets/email/intake";
+import { sendQueuedEmail } from "@/features/tickets/email/outgoing";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -45,5 +47,12 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     slaSweep: () => sweepSlaClocks(),
     autoClose: () => autoCloseResolved(),
     refreshHolidays: () => refreshHolidayDates(),
+  },
+  email: {
+    poll: () => pollMailbox(),
+    send: (job) =>
+      sendQueuedEmail((job.data as { emailId: string }).emailId, {
+        finalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+      }),
   },
 };

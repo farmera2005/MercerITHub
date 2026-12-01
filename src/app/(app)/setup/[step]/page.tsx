@@ -12,6 +12,8 @@ import { SiteForm } from "@/features/admin/components/site-form";
 import { SitesEditor } from "@/features/admin/components/sites-editor";
 import { BreakGlassAddresses } from "@/features/admin/components/breakglass-addresses";
 import { getEntraSetup } from "@/features/admin/entra-setup";
+import { EmailSetupForm } from "@/features/tickets/components/admin/email-setup-form";
+import { getEmailSetup } from "@/features/tickets/email/setup";
 import { SETUP_STEPS } from "@/features/admin/schemas";
 import {
   breakGlassAccounts,
@@ -71,6 +73,10 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
               Entra administrator for the admin consent (about 10 minutes).
             </li>
             <li>
+              <strong>Email</strong> (optional for now). The help desk mailbox, and the Exchange commands that let IT
+              Hub use only that mailbox. Email stays off until you switch over from NinjaOne.
+            </li>
+            <li>
               <strong>Sites.</strong> Your locations, and the Entra office locations that mean each one.
             </li>
             <li>
@@ -119,6 +125,20 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
             canContinue={view.ready}
             continueHint="Enter the tenant ID, client ID and secret first, or skip this for now."
           />
+        </>
+      );
+    }
+
+    case "email": {
+      const view = await getEmailSetup();
+      return (
+        <>
+          <Heading title="Email">
+            Emails to the help desk mailbox become tickets, and replies go out from it. You can set the mailbox up now
+            and leave email off until you switch over from NinjaOne.
+          </Heading>
+          <EmailSetupForm view={view} />
+          <SetupNav step="email" prevHref={prevHref} nextHref={nextHref} />
         </>
       );
     }

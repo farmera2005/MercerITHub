@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { QueueFilters, QueueTable } from "@/features/tickets/components/queue-table";
 import { TicketFilter } from "@/features/tickets/schemas";
 import { listAgents, listAssignmentGroups } from "@/features/tickets/service/config";
+import { reviewQueueCount } from "@/features/tickets/email/review";
 import { listSavedFilters, listTickets, queueCounts } from "@/features/tickets/service/queries";
 import { cn } from "@/lib/utils";
 import { can } from "@/server/authz";
@@ -32,12 +33,13 @@ export default async function TicketsPage({ searchParams }: PageProps<"/tickets"
     page: one("page"),
   });
   const filter = parsed.success ? parsed.data : TicketFilter.parse({});
-  const [list, counts, saved, agents, groups] = await Promise.all([
+  const [list, counts, saved, agents, groups, review] = await Promise.all([
     listTickets(actor, filter),
     queueCounts(actor),
     listSavedFilters(actor),
     listAgents(),
     listAssignmentGroups(),
+    can(actor, "tickets.reviewEmail") ? reviewQueueCount() : Promise.resolve(null),
   ]);
 
   const queueLink = (params: Record<string, string>) => `/tickets?${new URLSearchParams(params).toString()}`;
@@ -84,6 +86,7 @@ export default async function TicketsPage({ searchParams }: PageProps<"/tickets"
             "queue-breaching",
           )}
           {item(queueLink({ queue: "all" }), "All open", null, active("all"))}
+          {review !== null && item("/tickets/email-review", "Email review", review, false, "queue-email-review")}
         </ul>
         <h2 className="text-muted-foreground mt-4 mb-1 px-3 text-xs font-semibold tracking-wide uppercase">Groups</h2>
         <ul className="grid gap-0.5 text-sm">

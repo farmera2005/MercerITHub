@@ -64,6 +64,16 @@ function Files({ files }: { files: Attachment[] }) {
   );
 }
 
+/** Agents: the whole email a reply came from, when quoted history or a signature was cut. */
+function FullEmail({ id, ticketKey: key }: { id?: string; ticketKey: string }) {
+  if (!id) return null;
+  return (
+    <Link href={`/tickets/${key}/email/${id}`} className="text-muted-foreground mt-2 inline-block text-xs underline">
+      Full email
+    </Link>
+  );
+}
+
 /** One ticket: the conversation on the left, properties and the rest on the right. */
 export default async function TicketPage({ params }: PageProps<"/tickets/[key]">) {
   const { key } = await params;
@@ -140,6 +150,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[key]">
               <p className="text-muted-foreground text-sm">No description.</p>
             )}
             <Files files={t.attachments} />
+            <FullEmail id={t.originals.find((o) => !o.commentId)?.id} ticketKey={t.key} />
           </li>
           {t.comments.map((c) => {
             const note = c.visibility === "INTERNAL";
@@ -171,6 +182,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[key]">
                 </div>
                 <div className="rich-text text-sm" dangerouslySetInnerHTML={{ __html: c.bodyHtml }} />
                 <Files files={c.attachments} />
+                <FullEmail id={t.originals.find((o) => o.commentId === c.id)?.id} ticketKey={t.key} />
               </li>
             );
           })}

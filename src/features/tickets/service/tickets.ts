@@ -30,6 +30,7 @@ import { effectiveImpact, priorityFor, type Matrix } from "../sla/seasons";
 import { canMove, DONE, FINAL, initialStatus, PAUSES_SLA, parseTicketKey, ticketKey } from "../state-machines";
 import { htmlToText, preview } from "../text";
 import { claimAttachments } from "./files";
+import { queueTicketEmail } from "../email/outgoing";
 import { notify } from "./notify";
 import { cancelClocks, loadSeasons, markMet, pauseClocks, recalculateClocks, resumeClocks, startClocks } from "./sla";
 
@@ -534,6 +535,32 @@ export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = n
 
 // ─────────────────────────────────────────────── Replies and notes
 
+/** An agent's public reply, by email to the requester; people copied on the ticket are on Cc. */
+async function emailReply(
+  tx: Tx,
+  t: { id: string; title: string; requesterId: string; onBehalfOfId: string | null },
+  key: string,
+  actor: Actor,
+  html: string,
+) {
+  const people = await tx.user.findMany({
+    where: { id: { in: [t.requesterId, t.onBehalfOfId].filter((x): x is string => !!x) }, isActive: true },
+    select: { email: true },
+  });
+  const copied = await tx.ticketParticipant.findMany({
+    where: { ticketId: t.id, role: "CC" },
+    select: { email: true, user: { select: { email: true, isActive: true } } },
+  });
+  await queueTicketEmail(tx, {
+    ticket: { id: t.id, key, title: t.title },
+    to: people.map((p) => p.email),
+    cc: copied.flatMap((c) => (c.user ? (c.user.isActive ? [c.user.email] : []) : c.email ? [c.email] : [])),
+    intro: `${actor.displayName} replied:`,
+    bodyHtml: html,
+    reply: true,
+  });
+}
+
 export async function addComment(
   actor: Actor,
   raw: AddCommentInput & { mentionIds?: string[] },
@@ -640,6 +667,8 @@ export async function addComment(
         link: link(t),
         ticketId: t.id,
       });
+      // The reply goes out by email too, threaded on the conversation (PLAN.md §10.2).
+      await emailReply(tx, t, key, actor, html);
     } else {
       const members = t.assignmentGroupId
         ? (await tx.groupMember.findMany({ where: { groupId: t.assignmentGroupId }, select: { userId: true } })).map(

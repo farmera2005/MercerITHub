@@ -216,6 +216,7 @@ model User {
   notifications       Notification[]
   notificationPrefs   NotificationPreference[]
   deflections         Deflection[]
+  emailsReviewed      EmailMessage[]           @relation("EmailReviewedBy")
 
   @@index([managerId])
   @@index([siteId])
@@ -1147,6 +1148,8 @@ enum EmailStatus {
   IGNORED_BOUNCE
   IGNORED_LOOP
   REVIEW_QUEUE
+  DISCARDED // dismissed from the review queue by an agent
+  QUEUED // outgoing, waiting for the send job
   SENT
   FAILED
 }
@@ -1771,12 +1774,24 @@ model EmailMessage {
   commentId         String?        @map("comment_id") @db.Uuid
   reason            String? // why ignored / sent to review
   headers           Json?
+  /**
+   * Files that came with it, stored and scanned (given to the ticket when it's taken in).
+   */
+  attachmentIds     String[]       @default([]) @map("attachment_ids") @db.Uuid
+  /**
+   * Quoted history or a signature was cut from the reply; bodyHtml keeps the full original.
+   */
+  bodyCut           Boolean        @default(false) @map("body_cut")
+  reviewedById      String?        @map("reviewed_by_id") @db.Uuid
+  reviewedAt        DateTime?      @map("reviewed_at") @db.Timestamptz(3)
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  ticket Ticket? @relation(fields: [ticketId], references: [id])
+  ticket     Ticket? @relation(fields: [ticketId], references: [id])
+  reviewedBy User?   @relation("EmailReviewedBy", fields: [reviewedById], references: [id])
 
   @@index([internetMessageId])
+  @@index([fromAddress, createdAt])
   @@index([conversationId])
   @@index([status, createdAt])
   @@map("email_messages")
