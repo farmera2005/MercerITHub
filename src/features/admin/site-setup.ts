@@ -210,7 +210,7 @@ export async function checkHttps(): Promise<HttpsCheck> {
         ok: true,
         detail:
           s.tls === "internal"
-            ? `Caddy's own certificate for ${s.host} (valid until ${until}). PCs trust it once its root certificate is installed.`
+            ? `Caddy's own certificate for ${s.host} (short-lived, renewed automatically). PCs trust it once its root certificate is installed.`
             : `Certificate for ${s.host} from ${issuer}, valid until ${until}${trusted ? "" : " (not trusted by this server: check it in a browser)"}.`,
       });
     });
