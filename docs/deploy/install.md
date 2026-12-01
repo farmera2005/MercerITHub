@@ -2,7 +2,9 @@
 
 This guide sets up the production stack on the HQ Linux VM. It assumes Ubuntu Server 24.04 LTS; any current Linux with Docker Engine works the same way.
 
-Related: [secrets.md](secrets.md) · [entra-app-registration.md](entra-app-registration.md) (§7.3) · [../ops/upgrade.md](../ops/upgrade.md) · [../ops/backup.md](../ops/backup.md) (§7.12)
+Related: [secrets.md](secrets.md) · [entra-app-registration.md](entra-app-registration.md) · [../ops/upgrade.md](../ops/upgrade.md) · [../ops/backup.md](../ops/backup.md)
+
+**In short:** prepare the VM (sections 1 to 4), clone the code, run `sudo ./install.sh`. To look around first, run `./install.sh --trial` on any computer with Docker ([Trying it first](#trying-it-first)).
 
 ## 1. The VM
 
@@ -69,7 +71,7 @@ docker compose version     # needs Compose v2.24 or later
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
 | Teams (Phase 4) | added in Phase 4 |
 
-If the FortiGate inspects TLS, image builds need its CA: save it as a PEM file and set `EXTRA_CA_FILE=/path/to/ca.pem` in `.env` (it's passed to the build as a secret, never baked into images).
+If the FortiGate inspects TLS, image builds (the app and Caddy) need its CA: the installer detects this and asks for the PEM file. It's stored as `EXTRA_CA_FILE` in `.env` and passed to builds as a secret, never baked into images.
 
 ## 5. Get the code
 
@@ -81,43 +83,85 @@ cd /srv/ithub/app
 sudo git checkout <release tag>
 ```
 
-## 6. Folders and secrets
+## 6. Run the installer
 
 ```bash
 cd /srv/ithub/app
-sudo scripts/compose-init.sh            # creates /srv/ithub/{data,backups,secrets}; generates internal secrets
+sudo ./install.sh
 ```
 
-Then fill in the empty secret files listed in [secrets.md](secrets.md) (at least `cloudflare_api_token`, and `entra_client_secret` once the app registration exists).
+It checks the machine first (Docker and Compose versions, memory, free disk, ports 80 and 443), then asks:
 
-## 7. Configure
+| Question | Notes |
+|---|---|
+| Address | The internal DNS name, e.g. `ithub.mercerlandmark.com` (decision 3). |
+| Certificates | See [Certificates](#certificates) below. Let's Encrypt through Cloudflare is the default. |
+| Entra tenant ID, client ID, client secret | From the app registration ([entra-app-registration.md](entra-app-registration.md)). **Leave them blank if the registration isn't ready**: you can add them later. |
+| Break-glass addresses | Only asked when the break-glass admin is on. It's on automatically until Microsoft sign-in is set up. Give the admin workstations' addresses, e.g. `10.10.20.15/32`. |
+| Time zone | Default `America/New_York`. |
+
+If HTTPS from the VM fails certificate checks (a FortiGate inspecting TLS), it also asks for the firewall's CA certificate, which image builds need.
+
+Then it does the rest and reports each step:
+
+1. Writes the settings to `.env` and the secrets to `/srv/ithub/secrets` (readable only by root and the app).
+2. Builds the images: 5 to 15 minutes the first time.
+3. Starts the stack and waits until the database is migrated and the app and worker are healthy.
+4. Checks HTTPS through Caddy.
+5. Creates the break-glass admin if it's on, and shows its password, TOTP secret and backup codes **once**. Store them in the password vault, and enrol the TOTP secret in an authenticator app kept with the vault.
+6. Takes the first backup.
+7. Prints the address, how to sign in and what's left to do.
+
+**Run it again any time** to change something, for example to add the Entra details once the registration exists. Current values are the defaults, and pressing Enter at a secret keeps the stored one. Nothing is lost on a re-run: data, secrets, the break-glass account and anything you added to `.env` yourself all stay.
+
+### Certificates
+
+| Choice | When | You provide |
+|---|---|---|
+| **Let's Encrypt through Cloudflare** (`TLS_MODE=cloudflare`) | Default. The hostname is a real public domain whose DNS is on Cloudflare, resolved only internally (decision 3). | An email address for expiry notices, and a Cloudflare API token: My Profile → API Tokens → "Edit zone DNS" template, limited to the one zone. |
+| **Your own certificate** (`custom`) | You have an internal CA or a purchased certificate. | The certificate (PEM, full chain) and private key files. Re-run the installer to replace them before they expire. |
+| **Caddy's own CA** (`internal`) | A test install, or no Cloudflare. | Nothing. Install Caddy's root certificate (`/srv/ithub/data/caddy/caddy/pki/authorities/local/root.crt`) on PCs, for example by Group Policy, or browsers will warn. |
+
+### Unattended install
+
+`--yes` asks nothing. Settings come from `.env` (start from [`compose.env.example`](../../compose.env.example)) or from environment variables with the same names. Secret values come from `CLOUDFLARE_API_TOKEN`, `ENTRA_CLIENT_SECRET`, and `TLS_CERT_FILE` / `TLS_KEY_FILE` (file paths):
 
 ```bash
-sudo cp compose.env.example .env
-sudo nano .env     # APP_VERSION, APP_HOST, APP_URL, ACME_EMAIL, ENTRA_TENANT_ID, ENTRA_CLIENT_ID
+sudo cp compose.env.example .env && sudo nano .env      # APP_HOST, TLS_MODE, ACME_EMAIL, ENTRA_*, BREAKGLASS_ALLOWED_CIDRS
+sudo --preserve-env=CLOUDFLARE_API_TOKEN,ENTRA_CLIENT_SECRET ./install.sh --yes
 ```
 
-`APP_HOST` is the internal DNS name (public domain, internal DNS only). Create its DNS A record on the internal DNS servers pointing at the VM.
+Read secrets into variables with `read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN` so they don't end up in shell history.
 
-## 8. Build and start
+Other options: `--root DIR` puts data somewhere other than `/srv/ithub`; `--no-build` reuses images already built; `--check` only checks the machine.
+
+### What the installer does, by hand
+
+For reference, or if you'd rather not use it:
 
 ```bash
-sudo docker compose build          # 5-10 minutes the first time
+sudo scripts/compose-init.sh                     # folders and ownership; generates internal secrets
+sudo cp compose.env.example .env && sudo nano .env
+# fill in the secret files you need in /srv/ithub/secrets (see secrets.md)
+sudo docker compose build
 sudo docker compose up -d
-sudo docker compose ps             # all services "healthy" / "running"; migrate "exited (0)"
-curl -s https://$APP_HOST/api/health/deep | jq   # from a machine on the LAN
-```
-
-`/api/health/deep` reports `degraded` for "backup" until the first nightly backup has run. Run one straight away with `docker compose run --rm backup once`, then rehearse a restore with `scripts/restore-rehearsal.sh` (see [backup.md](../ops/backup.md) and [restore.md](../ops/restore.md)).
-
-## 9. Break-glass admin (optional, decision 8)
-
-```bash
+sudo docker compose ps                           # services "healthy" / "running"; migrate "exited (0)"
 sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs create breakglass
+sudo docker compose run --rm backup once
 ```
 
-This prints the password, the TOTP secret and the backup codes **once**. Store them in the password vault, and enrol the TOTP secret in an authenticator app kept with the vault. Break-glass sign-in also needs `BREAKGLASS_ENABLED=true` and the admin workstation's IP in `BREAKGLASS_ALLOWED_CIDRS` (in `.env`, then `docker compose up -d`). Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Use `rotate` to replace the credentials and `disable` to turn the account off.
+## 7. After installing
 
-## 10. Monitoring (SolarWinds)
+- **DNS:** create the A record for the address on the internal DNS servers, pointing at the VM.
+- **Microsoft sign-in:** if you skipped the Entra details, register the app ([entra-app-registration.md](entra-app-registration.md)) with the redirect URI `https://<address>/api/auth/callback/entra`, then run `sudo ./install.sh` again. Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
+- **Break-glass (decision 8):** sign-in is only offered to addresses in `BREAKGLASS_ALLOWED_CIDRS`. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, re-run the installer and answer "no" to keeping the break-glass account, or keep it for emergencies.
+- **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
+- **Upgrades:** `scripts/upgrade.sh <tag>` ([upgrade.md](../ops/upgrade.md)).
+
+## 8. Monitoring (SolarWinds)
 
 Add an HTTP(S) monitor on `https://<APP_HOST>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. Container logs are JSON on stdout (`docker compose logs -f web worker`).
+
+## Trying it first
+
+On any computer with Docker (Docker Desktop on Windows or macOS works too), `./install.sh --trial` starts a self-contained copy with demo content and a stand-in for Microsoft sign-in that lists made-up users (Knowledge Manager, Agent, Admin, Requester). Open http://localhost:3000. It uses its own folder (`.data/trial`) and Compose project (`ithub-trial`), so it never touches a real install. Remove it with `./install.sh --trial-remove`.

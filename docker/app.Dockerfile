@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Mercer Landmark IT Hub — one Dockerfile, three targets: web, worker, migrate.
+# Mercer Landmark IT Hub — one Dockerfile; targets web, worker, migrate (and oidc-dev for trials).
 #   docker compose build   (see compose.yaml)
 ARG DOCKERHUB_PREFIX=docker.io/
 ARG NODE_IMAGE=${DOCKERHUB_PREFIX}library/node:24-bookworm-slim
@@ -22,6 +22,8 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store --mount=type=secret,id=extra_c
 # ── build: Next.js standalone app + bundled worker/scripts, then prune to prod deps
 FROM deps AS build
 COPY . .
+# public/ holds static files; make sure it exists even if a checkout has none.
+RUN mkdir -p public
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
 RUN --mount=type=secret,id=extra_ca,required=false \
@@ -73,3 +75,11 @@ COPY --from=build --chown=node:node /app/prisma ./prisma
 COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
 USER node
 CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node --enable-source-maps dist/scripts/bootstrap.mjs"]
+
+# ── oidc-dev: the Entra ID stand-in for trials and development (compose.dev.yaml). Not used in
+# production. Reuses the deps layer (oidc-provider is a dev dependency).
+FROM deps AS oidc-dev
+COPY docker/dev/oidc ./docker/dev/oidc
+USER node
+EXPOSE 4400
+CMD ["node", "docker/dev/oidc/server.mjs"]

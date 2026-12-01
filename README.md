@@ -5,6 +5,26 @@ Self-hosted IT documentation wiki (BookStack-style) and ITIL 4 service desk, wit
 - Requirements: [`docs/SPEC.md`](docs/SPEC.md) · Decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md) · Plan: [`PLAN.md`](PLAN.md)
 - Conventions for contributors (and Claude): [`CLAUDE.md`](CLAUDE.md)
 
+## Install with Docker
+
+All you need is Docker (Engine with the Compose plugin, or Docker Desktop) and this repository.
+
+**Try it on your computer** (demo content, made-up test users; no Entra or Cloudflare needed):
+
+```bash
+./install.sh --trial
+```
+
+Then open http://localhost:3000. Remove it again with `./install.sh --trial-remove`.
+
+**Install on the server** (Linux VM; the guide covers the VM, disk encryption and firewall first):
+
+```bash
+sudo ./install.sh
+```
+
+It asks for the address, how to get HTTPS certificates, and the Entra app registration details (these can wait). Then it builds, starts, checks and backs up everything, and prints what to do next. Run it again any time to change a setting. Unattended installs use `--yes`. Full guide: [`docs/deploy/install.md`](docs/deploy/install.md).
+
 ## Development quick start
 
 Requires Node 24, pnpm (via `corepack enable`) and Docker.
@@ -34,6 +54,8 @@ ENTRA_GRAPH_DISABLED=true
 Then "Sign in with Microsoft" shows a list of test users, one per role plus a guest and an outsider (see `docker/dev/oidc/users.mjs`). For a break-glass admin, run `pnpm breakglass create breakglass`.
 
 ### Full stack in Docker (as in production)
+
+`./install.sh --trial` does this for you. By hand:
 
 ```bash
 ITHUB_ROOT=./.data/compose scripts/compose-init.sh

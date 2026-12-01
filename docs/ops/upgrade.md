@@ -17,7 +17,7 @@ The script:
 4. Runs `docker compose up -d`. The `migrate` container applies database migrations and the bootstrap before `web` and `worker` start.
 5. Waits for `/api/health` and prints the result.
 
-Afterwards, set `APP_VERSION=v0.2.0` in `.env` so a plain `docker compose up -d` keeps the new version.
+Afterwards, set `APP_VERSION=v0.2.0` in `.env` so a plain `docker compose up -d` keeps the new version. `sudo ./install.sh --yes --no-build` does that for you: it records the checked-out version and changes nothing else.
 
 ## Roll back
 

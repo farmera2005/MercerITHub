@@ -1,6 +1,8 @@
 # Secrets
 
-Secrets are files in `/srv/ithub/secrets` (on the encrypted data disk), mounted into containers as Docker secrets at `/run/secrets/<name>`. They are never in `.env`, the repository, or images. `scripts/compose-init.sh` creates the folder, generates the internal secrets, and creates empty placeholders for the rest.
+Secrets are files in `/srv/ithub/secrets` (on the encrypted data disk), mounted into containers as Docker secrets at `/run/secrets/<name>`. They are never in `.env`, the repository, or images.
+
+**`sudo ./install.sh` looks after them:** it generates the internal ones and asks for the others (the Cloudflare token, your certificate files, the Entra client secret). To change one later, run it again and enter the new value. Underneath, `scripts/compose-init.sh` creates the folder, generates the internal secrets and creates empty placeholders for the rest.
 
 | Secret file | Used by | How to get it |
 |-------------|---------|---------------|
@@ -8,12 +10,15 @@ Secrets are files in `/srv/ithub/secrets` (on the encrypted data disk), mounted 
 | `auth_secret` | web | Generated. Signs session cookies; changing it signs everyone out. |
 | `app_encryption_key` | web, worker | Generated (32 random bytes, base64). Encrypts webhook and TOTP secrets in the database. **Back it up with the database**: encrypted values can't be read without it. |
 | `entra_client_secret` | web, worker | Client secret of the Entra app registration ([entra-app-registration.md](entra-app-registration.md)). Note its expiry date; rotate before it expires. |
-| `cloudflare_api_token` | caddy | Cloudflare dashboard → My Profile → API Tokens → Create Token → "Edit zone DNS" template, limited to the one zone. |
+| `cloudflare_api_token` | caddy | Only with `TLS_MODE=cloudflare`. Cloudflare dashboard → My Profile → API Tokens → Create Token → "Edit zone DNS" template, limited to the one zone. |
+| `tls_cert`, `tls_key` | caddy | Only with `TLS_MODE=custom`: your certificate (PEM, full chain) and its private key. |
 | `bookstack_token_id`, `bookstack_token_secret` | worker | BookStack → your profile → API Tokens (an account that can see everything to be imported). Only needed while importing. |
 
 Later phases add: Graph mail credentials (Phase 2), `anthropic_api_key` and `voyage_api_key` (Phase 3), Teams bot credentials (Phase 4).
 
-## Editing a secret
+## Editing a secret by hand
+
+`sudo ./install.sh` is the easy way. By hand:
 
 ```bash
 sudo sh -c 'printf "%s" "NEW-VALUE" > /srv/ithub/secrets/entra_client_secret'

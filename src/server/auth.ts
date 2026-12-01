@@ -3,12 +3,12 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { genericOAuth, twoFactor, username } from "better-auth/plugins";
+import { genericOAuth, twoFactor, username, type GenericOAuthConfig } from "better-auth/plugins";
 import { decodeJwt } from "jose";
 import { evaluateEntraClaims } from "@/features/integrations/entra/claims";
 import { systemActor } from "./actor";
 import { audit } from "./audit";
-import { config, readSecret } from "./config";
+import { config, entraConfigured, readSecret } from "./config";
 import { db } from "./db";
 import { logger } from "./logger";
 import { mutate } from "./mutate";
@@ -143,6 +143,30 @@ function createAuth(opts: { forScripts?: boolean } = {}) {
   if (!secret && c.NODE_ENV === "production") throw new Error("auth_secret is not configured");
   const allowed = cidrList(c.BREAKGLASS_ALLOWED_CIDRS);
 
+  const entraProvider: GenericOAuthConfig = {
+    providerId: ENTRA_PROVIDER_ID,
+    name: "Microsoft",
+    discoveryUrl: entraDiscoveryUrl(),
+    clientId: c.ENTRA_CLIENT_ID ?? "not-configured",
+    clientSecret: readSecret("entra_client_secret") ?? "not-configured",
+    scopes: ["openid", "profile", "email"],
+    pkce: true,
+    authentication: "post",
+    requireIdTokenVerification: true,
+    // Entra's `sub` is per-app; the object id is the stable identity.
+    accountSubject: ({ profile }) => String(profile.oid),
+    // Use the verified ID token's claims (tid, oid, acct, roles), not the userinfo endpoint.
+    async getUserInfo(tokens) {
+      if (!tokens.idToken) return null;
+      const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
+      const email = String(claims.email ?? claims.preferred_username ?? "").toLowerCase();
+      return { ...claims, email, name: String(claims.name ?? email), emailVerified: true };
+    },
+    overrideUserInfo: true,
+    // Signing out of the hub must not sign people out of Microsoft 365 everywhere.
+    disableProviderLogout: true,
+  };
+
   return betterAuth({
     appName: c.APP_NAME,
     baseURL: c.APP_URL,
@@ -250,33 +274,9 @@ function createAuth(opts: { forScripts?: boolean } = {}) {
       }),
     },
     plugins: [
-      genericOAuth({
-        config: [
-          {
-            providerId: ENTRA_PROVIDER_ID,
-            name: "Microsoft",
-            discoveryUrl: entraDiscoveryUrl(),
-            clientId: c.ENTRA_CLIENT_ID ?? "not-configured",
-            clientSecret: readSecret("entra_client_secret") ?? "not-configured",
-            scopes: ["openid", "profile", "email"],
-            pkce: true,
-            authentication: "post",
-            requireIdTokenVerification: true,
-            // Entra's `sub` is per-app; the object id is the stable identity.
-            accountSubject: ({ profile }) => String(profile.oid),
-            // Use the verified ID token's claims (tid, oid, acct, roles), not the userinfo endpoint.
-            async getUserInfo(tokens) {
-              if (!tokens.idToken) return null;
-              const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
-              const email = String(claims.email ?? claims.preferred_username ?? "").toLowerCase();
-              return { ...claims, email, name: String(claims.name ?? email), emailVerified: true };
-            },
-            overrideUserInfo: true,
-            // Signing out of the hub must not sign people out of Microsoft 365 everywhere.
-            disableProviderLogout: true,
-          },
-        ],
-      }),
+      // No provider until Entra is configured: a fresh install runs break-glass only, without
+      // Better Auth trying (and logging failures for) a discovery URL with an empty tenant.
+      genericOAuth({ config: entraConfigured(c) ? [entraProvider] : [] }),
       username({ minUsernameLength: 3, maxUsernameLength: 64 }),
       twoFactor({ issuer: c.APP_NAME, skipVerificationOnEnable: true }),
       ...(opts.forScripts ? [] : [nextCookies()]), // nextCookies must stay last

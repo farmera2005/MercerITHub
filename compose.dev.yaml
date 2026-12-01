@@ -1,4 +1,6 @@
-# Development / CI overlay: runs the full stack locally without Cloudflare or real Entra.
+# Trial / development overlay: runs the full stack locally without Cloudflare or real Entra.
+# Easiest: ./install.sh --trial   (builds, starts, loads demo data, prints how to sign in)
+# By hand:
 #   ITHUB_ROOT=./.data/compose scripts/compose-init.sh
 #   docker compose -f compose.yaml -f compose.dev.yaml --env-file compose.dev.env up -d --build
 # App: http://localhost:3000 (sign in through the Entra stand-in at http://oidc.localhost:4400)
@@ -38,15 +40,19 @@ services:
   # Entra ID stand-in (development only). The browser reaches it at http://oidc.localhost:4400
   # (*.localhost resolves to 127.0.0.1); containers reach it through the network alias.
   oidc:
-    image: ${DOCKERHUB_PREFIX:-docker.io/}library/node:24-bookworm-slim
-    working_dir: /repo
-    command: ["node", "docker/dev/oidc/server.mjs"]
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      target: oidc-dev
+      network: ${BUILD_NETWORK:-default}
+      args:
+        DOCKERHUB_PREFIX: ${DOCKERHUB_PREFIX:-docker.io/}
+        HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+      secrets: [extra_ca]
+    image: ithub-oidc-dev:${APP_VERSION:-dev}
     environment:
       OIDC_ISSUER: http://oidc.localhost:4400
       OIDC_REDIRECT_URIS: http://localhost:3000/api/auth/callback/entra,https://localhost:8443/api/auth/callback/entra
-    volumes:
-      - ./docker/dev/oidc:/repo/docker/dev/oidc:ro
-      - ./node_modules:/repo/node_modules:ro
     ports:
       - "4400:4400"
     networks:

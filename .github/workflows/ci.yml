@@ -145,3 +145,47 @@ jobs:
           name: bookstack-playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # The installer, end to end on a clean runner: an unattended install (Caddy's own CA,
+  # break-glass only), a second run that must change nothing, then the trial mode.
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      # The job builds every image twice (production, then trial); remove unused toolchains first.
+      - name: Make room for the images
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Check the machine
+        run: ./install.sh --check
+      - name: Install (unattended)
+        run: |
+          sudo APP_HOST=ithub.ci.test TLS_MODE=internal BREAKGLASS_ALLOWED_CIDRS=127.0.0.1/32,172.16.0.0/12 \
+            ./install.sh --yes --root "$RUNNER_TEMP/ithub" 2>&1 | tee install.log
+          grep -q "IT Hub is installed: https://ithub.ci.test" install.log
+          grep -q "Password:" install.log           # break-glass account created and shown once
+          grep -q "backup: done" install.log        # first backup taken
+      - name: Run it again (nothing to create)
+        run: |
+          sudo ./install.sh --yes --no-build 2>&1 | tee rerun.log
+          grep -q "break-glass account already exists" rerun.log
+          ! grep -q "Taking the first backup" rerun.log
+      - name: Health through Caddy
+        run: |
+          curl -fsSk --resolve ithub.ci.test:443:127.0.0.1 https://ithub.ci.test/api/health
+          curl -sk --resolve ithub.ci.test:443:127.0.0.1 https://ithub.ci.test/api/health/deep | tee deep.json
+          jq -e '[.checks[] | select(.name == "database" or .name == "backup" or .name == "worker")] | length == 3 and all(.status == "ok")' deep.json
+          curl -fsSk --resolve ithub.ci.test:443:127.0.0.1 https://ithub.ci.test/sign-in | grep -q "set up yet"
+      - name: Trial mode
+        run: |
+          ./install.sh --trial 2>&1 | tee trial.log
+          grep -q "IT Hub is running (trial)" trial.log
+          curl -fsS http://localhost:3000/api/health
+          curl -fsS "http://oidc.localhost:4400/.well-known/openid-configuration" > /dev/null
+          ./install.sh --trial-remove
+      - name: Logs
+        if: failure()
+        run: |
+          sudo docker compose ps -a || true
+          sudo docker compose logs --tail 80 || true
+          docker compose -p ithub-trial ps -a || true

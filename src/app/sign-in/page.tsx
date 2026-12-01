@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AlertCircle, BookOpen } from "lucide-react";
+import { AlertCircle, BookOpen, Info } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { config } from "@/server/config";
+import { config, entraConfigured } from "@/server/config";
 import { cidrList, clientIp, ipInList } from "@/server/net";
 import { getActor } from "@/server/session";
 import { MicrosoftSignInButton } from "./microsoft-button";
@@ -45,7 +45,20 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
               <AlertDescription>{ERRORS[errorCode] ?? "Sign-in failed. Try again or contact IT."}</AlertDescription>
             </Alert>
           )}
-          <MicrosoftSignInButton />
+          {entraConfigured(c) ? (
+            <MicrosoftSignInButton />
+          ) : (
+            <Alert data-testid="entra-not-configured">
+              <Info />
+              <AlertTitle>Microsoft sign-in isn&apos;t set up yet</AlertTitle>
+              <AlertDescription>
+                An administrator finishes it by running the installer again with the Entra app registration details.{" "}
+                {showBreakGlass
+                  ? "Until then, use emergency access below."
+                  : "Until then, sign in with the break-glass account from an allowed admin workstation."}
+              </AlertDescription>
+            </Alert>
+          )}
           {showBreakGlass && (
             <Link href="/sign-in/break-glass" className="text-muted-foreground text-center text-xs underline">
               Emergency access (break-glass)

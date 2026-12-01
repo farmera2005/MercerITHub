@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { config, resetConfigForTests } from "./config";
+import { config, entraConfigured, resetConfigForTests } from "./config";
 
 describe("config()", () => {
   const saved = { ...process.env };
@@ -29,5 +29,19 @@ describe("config()", () => {
   it("rejects an invalid URL", () => {
     process.env.APP_URL = "not a url";
     expect(() => config()).toThrow(/APP_URL/);
+  });
+
+  it("knows when Microsoft sign-in is set up (a fresh install can run without it)", () => {
+    process.env.ENTRA_TENANT_ID = "";
+    process.env.ENTRA_CLIENT_ID = "";
+    delete process.env.ENTRA_CLIENT_SECRET;
+    process.env.ENTRA_CLIENT_SECRET_FILE = "/nonexistent";
+    expect(entraConfigured(config())).toBe(false);
+    resetConfigForTests();
+    process.env.ENTRA_TENANT_ID = "11111111-2222-4333-8444-555555555555";
+    process.env.ENTRA_CLIENT_ID = "ithub";
+    expect(entraConfigured(config())).toBe(false); // no secret yet
+    process.env.ENTRA_CLIENT_SECRET = "s3cret";
+    expect(entraConfigured(config())).toBe(true);
   });
 });

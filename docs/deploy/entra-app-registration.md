@@ -16,12 +16,12 @@ Entra admin center → **Identity → Applications → App registrations → New
 
 After it's created, copy from **Overview**:
 
-- **Directory (tenant) ID** → `ENTRA_TENANT_ID` in `.env`
-- **Application (client) ID** → `ENTRA_CLIENT_ID` in `.env`
+- **Directory (tenant) ID**: the installer asks for it (`ENTRA_TENANT_ID` in `.env`)
+- **Application (client) ID**: likewise (`ENTRA_CLIENT_ID`)
 
 ## 2. Client secret
 
-**Certificates & secrets → Client secrets → New client secret.** Pick 24 months, note the expiry date in your calendar, and copy the **Value** (not the ID) into `/srv/ithub/secrets/entra_client_secret` (see [secrets.md](secrets.md)).
+**Certificates & secrets → Client secrets → New client secret.** Pick 24 months, note the expiry date in your calendar, and copy the **Value** (not the ID). Enter it when the installer asks for the client secret. It's stored in `/srv/ithub/secrets/entra_client_secret` (see [secrets.md](secrets.md)).
 
 ## 3. App roles
 
@@ -80,7 +80,7 @@ MFA is enforced by your existing Conditional Access policies. Make sure a policy
 
 ## 8. Check it
 
-1. Restart the app containers after setting `.env` and the secret: `sudo docker compose up -d --force-recreate web worker`.
+1. Run `sudo ./install.sh` on the VM and enter the tenant ID, client ID and secret (press Enter to keep the other answers). It restarts what needs restarting. By hand: set `.env` and the secret file, then `sudo docker compose up -d --force-recreate web worker`.
 2. Open `https://<APP_HOST>` and click **Sign in with Microsoft**.
 3. As an IT staff member, you should see the shelves your role allows. Your role is shown in the user menu.
 4. Admin → Users shows your account with its roles and last sign-in time.

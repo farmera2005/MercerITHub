@@ -1,8 +1,11 @@
 # Mercer Landmark IT Hub — production stack (Docker Compose).
 #
-#   Prepare the host once:  sudo scripts/compose-init.sh            (folders, ownership, secrets)
-#   Configure:              cp compose.env.example .env && edit .env
-#   Build and start:        docker compose build && docker compose up -d
+#   Install or reconfigure:  sudo ./install.sh     (asks a few questions, then builds and starts
+#                                                  everything; see docs/deploy/install.md)
+#   Day to day:              docker compose ps | logs -f web | up -d
+#
+# install.sh writes .env (settings) and ${ITHUB_ROOT}/secrets (secret files), then runs
+# `docker compose build` and `docker compose up -d`. You can also do those steps by hand.
 #
 # Only Caddy publishes ports. Data lives under ${ITHUB_ROOT} (default /srv/ithub) on the
 # LUKS-encrypted data disk; Veeam backs up the VM including ${ITHUB_ROOT}/backups.
@@ -18,7 +21,7 @@ x-logging: &logging
 x-app-env: &app-env
   NODE_ENV: production
   APP_NAME: ${APP_NAME:-Mercer Landmark IT Hub}
-  APP_URL: ${APP_URL:?Set APP_URL in .env, e.g. https://ithub.example.com}
+  APP_URL: ${APP_URL:?Set APP_URL in .env (or run ./install.sh), e.g. https://ithub.example.com}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   DB_HOST: postgres
   DB_USER: ithub
@@ -50,17 +53,21 @@ services:
   caddy:
     build:
       context: docker/caddy
+      network: ${BUILD_NETWORK:-default}
       args:
         DOCKERHUB_PREFIX: ${DOCKERHUB_PREFIX:-docker.io/}
+        HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
+      secrets: [extra_ca]
     image: ithub-caddy:${APP_VERSION:-dev}
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
     environment:
-      APP_HOST: ${APP_HOST:?Set APP_HOST in .env, e.g. ithub.example.com}
-      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
-    secrets: [cloudflare_api_token]
+      APP_HOST: ${APP_HOST:?Set APP_HOST in .env (or run ./install.sh), e.g. ithub.example.com}
+      TLS_MODE: ${TLS_MODE:-cloudflare} # cloudflare | custom | internal (see docker/caddy/Caddyfile)
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    secrets: [cloudflare_api_token, tls_cert, tls_key]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/caddy:/data
     depends_on:
@@ -235,6 +242,10 @@ secrets:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/entra_client_secret
   cloudflare_api_token:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/cloudflare_api_token
+  tls_cert:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/tls_cert
+  tls_key:
+    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/tls_key
   bookstack_token_id:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/bookstack_token_id
   bookstack_token_secret:
