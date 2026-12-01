@@ -181,4 +181,4 @@ Add an HTTP(S) monitor on `https://<APP_HOST>/api/health/deep`: alert when the s
 
 ## Trying it first
 
-On any computer with Docker (Docker Desktop on Windows or macOS works too), `./install.sh --trial` starts a self-contained copy with demo content and a stand-in for Microsoft sign-in that lists made-up users (Knowledge Manager, Agent, Admin, Requester). Open http://localhost:3000. It uses its own folder (`.data/trial`) and Compose project (`ithub-trial`), so it never touches a real install. Remove it with `./install.sh --trial-remove`.
+On any computer with Docker (Docker Desktop on Windows or macOS works too), `./install.sh --trial` starts a self-contained copy with demo content and a stand-in for Microsoft sign-in that lists made-up users (Knowledge Manager, Agent, Admin, Requester). Open http://localhost:3000. It uses its own folder (`.data/trial`) and Compose project (`ithub-trial`), so it never touches a real install. To update it, run `git pull` and then `./install.sh --trial` again; remove it with `./install.sh --trial-remove`.
