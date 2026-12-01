@@ -101,8 +101,8 @@ export async function deleteAttachment(actor: Actor, id: string) {
 }
 
 /**
- * Everything a download needs, after the checks: the viewer can see the page; the file is
- * not deleted and has been scanned clean. Exports are only for whoever requested them.
+ * Everything a download needs, after the checks: the viewer can see the page (or the ticket); the
+ * file is not deleted and has been scanned clean. Exports are only for whoever requested them.
  */
 export async function checkDownload(actor: Actor, id: string) {
   const a = await db.attachment.findUnique({
@@ -115,7 +115,11 @@ export async function checkDownload(actor: Actor, id: string) {
     if (a.expiresAt && a.expiresAt < new Date())
       throw new AppError(410, "Gone", "This export has expired. Export again.");
   } else {
-    if (!a.page || a.page.deletedAt || !(await can(actor, "view", { type: "PAGE", id: a.page.id })))
+    if (!a.pageId) {
+      // A ticket's file (or one uploaded for a ticket that doesn't exist yet).
+      const { assertTicketFileAccess } = await import("@/features/tickets/service/files");
+      await assertTicketFileAccess(actor, a);
+    } else if (!a.page || a.page.deletedAt || !(await can(actor, "view", { type: "PAGE", id: a.page.id })))
       throw new NotFoundError();
     if (a.scanStatus === "PENDING")
       throw new AppError(409, "Conflict", "This file is still being virus-scanned. Try again in a moment.");

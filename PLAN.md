@@ -2728,7 +2728,7 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - Business-time arithmetic is a pure module (`features/tickets/sla/business-time.ts`): add N business minutes to a time, and measure business minutes between two times, against a calendar (weekly hours, holidays, time zone). Tests cover daylight-saving changes, holidays, overnight and weekend spans, and a seasonal calendar taking over mid-clock.
 - Each ticket has a response clock and a resolution clock (`ticket_slas`). P1 uses the 24x7 calendar, P2 to P5 business hours; a site can override its calendar.
 - Pending pauses running clocks; resuming moves the due time later by the business time spent paused. A priority change recalculates due times from the start. Every start, pause, resume, warning, breach and recalculation is an `sla_events` row, shown as the ticket's SLA history.
-- The worker schedules a delayed job for each warning (75%) and due time, plus a once-a-minute sweep as a backstop. Warnings and breaches notify the assignee, the group's team lead and the group's mailbox.
+- A once-a-minute sweep in the worker finds the clocks past their warning (75%) or due time; each clock stores its warning time, so it's one indexed query. (Built this way instead of a delayed job per clock plus a sweep: simpler, and no less timely.) Warnings and breaches notify the assignee, the group's team lead and the group's mailbox.
 - Holidays get a repeat rule (a fixed date, or e.g. "fourth Thursday of November"); a yearly job fills in next year's dates. This adds a `rule` column to `calendar_holidays`.
 
 **Email intake** (worker, every 60 s, when turned on).
@@ -2775,11 +2775,11 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - [x] Canned responses and macros.
 
 #### 10.3.3 Tickets
-- [ ] Service: create, update, assign, reply, internal note, status moves, resolve (code and notes), close, auto-close, reopen, reply-after-close (proposal G), links, page links, attachments, merge, split, time entries, soft delete and recycle bin; every change audited.
+- [x] Service: create, update, assign, reply, internal note, status moves, resolve (code and notes), close, auto-close, reopen, reply-after-close (proposal G), links, page links, attachments, merge, split, time entries, soft delete and recycle bin; every change audited.
 - [ ] Activity history on the ticket from the audit log.
 
 #### 10.3.4 SLAs
-- [ ] Business-time module with tests; clocks; pause and resume; recalculation; events; warning and breach jobs plus the sweep; alerts.
+- [x] Business-time module with tests; clocks; pause and resume; recalculation; events; the warning and breach sweep; alerts.
 
 #### 10.3.5 Agent workspace
 - [ ] Queues, saved filters, bulk actions, keyboard shortcuts.

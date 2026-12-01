@@ -34,6 +34,14 @@ export const queues = {
       entraUsers: z.object({}).optional(),
     },
   },
+  tickets: {
+    description: "Service desk: SLA warnings and breaches, auto-close, holiday dates",
+    jobs: {
+      slaSweep: z.object({}).optional(),
+      autoClose: z.object({}).optional(),
+      refreshHolidays: z.object({}).optional(),
+    },
+  },
   maintenance: {
     description: "Housekeeping: purges, reports, permission checks",
     jobs: {

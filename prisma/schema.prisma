@@ -1682,6 +1682,7 @@ model TicketSla {
   policyId      String    @map("policy_id") @db.Uuid
   startedAt     DateTime  @map("started_at") @db.Timestamptz(3)
   dueAt         DateTime? @map("due_at") @db.Timestamptz(3) // null while paused or best effort
+  warnAt        DateTime? @map("warn_at") @db.Timestamptz(3) // when the warning goes out (warn % of the target)
   pausedAt      DateTime? @map("paused_at") @db.Timestamptz(3)
   pausedSeconds Int       @default(0) @map("paused_seconds") // business seconds spent paused
   warnedAt      DateTime? @map("warned_at") @db.Timestamptz(3)
@@ -1695,6 +1696,7 @@ model TicketSla {
 
   @@unique([ticketId, kind])
   @@index([dueAt])
+  @@index([warnAt])
   @@map("ticket_slas")
 }
 

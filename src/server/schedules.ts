@@ -12,6 +12,27 @@ export interface Schedule {
 /** Recurring jobs (BullMQ job schedulers, registered by the worker on every start). */
 export const schedules: Schedule[] = [
   {
+    id: "sla-sweep",
+    queue: "tickets",
+    job: "slaSweep",
+    cron: "* * * * *",
+    description: "SLA warnings and breaches",
+  },
+  {
+    id: "auto-close",
+    queue: "tickets",
+    job: "autoClose",
+    cron: "*/15 * * * *",
+    description: "Close resolved tickets after 3 business days without a reply",
+  },
+  {
+    id: "refresh-holidays",
+    queue: "tickets",
+    job: "refreshHolidays",
+    cron: "10 0 * * *",
+    description: "Fill in next year's dates for repeating holidays",
+  },
+  {
     id: "rescan-pending-files",
     queue: "files",
     job: "rescanPending",

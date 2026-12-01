@@ -217,3 +217,121 @@ export const CannedResponseInput = z.object({
   actions: z.array(MacroAction).max(10).default([]),
 });
 export type CannedResponseInput = z.input<typeof CannedResponseInput>;
+
+// ── Tickets (§10.3.3)
+
+const richText = z.string().max(200_000);
+const ids = (max: number) => z.array(z.uuid()).max(max).default([]);
+
+export const CHANNELS_BY_HAND = ["PORTAL", "PHONE", "WALK_UP", "EMAIL"] as const;
+
+export const CreateTicketInput = z.object({
+  type: z.enum(TICKET_TYPES_P2).default("INCIDENT"),
+  title: z.string().trim().min(3, "Give it a short title (at least 3 characters).").max(200),
+  descriptionHtml: richText.default(""),
+  /** The requester's call; agents may change it. */
+  urgency: z.enum(LEVELS).default("MEDIUM"),
+  /** Agents only; confirms the impact. */
+  impact: z.enum(LEVELS).optional(),
+  siteId: optionalId,
+  serviceId: optionalId,
+  categoryId: optionalId,
+  subcategoryId: optionalId,
+  /** Agents only: the person the ticket is from (default: whoever is logged in). */
+  requesterId: z.uuid().optional(),
+  /** Someone raising it for another person (a manager for a new hire...). */
+  onBehalfOfId: optionalId,
+  /** Agents only (quick-create): how it came in. */
+  channel: z.enum(CHANNELS_BY_HAND).optional(),
+  assignmentGroupId: optionalId,
+  assigneeId: optionalId,
+  ccUserIds: ids(20),
+  /** Files uploaded beforehand (uploadTicketFile without a ticket). */
+  attachmentIds: ids(20),
+  /** Quick-create: solved while the person was on the phone. */
+  resolvedOnFirstContact: z
+    .object({ code: z.string().trim().min(1).max(60), notes: z.string().trim().min(1, "Say what fixed it.").max(5000) })
+    .optional(),
+});
+export type CreateTicketInput = z.input<typeof CreateTicketInput>;
+
+/** Agents: fields that can change after creation. Omitted fields stay as they are. */
+export const UpdateTicketInput = z.object({
+  id: z.uuid(),
+  title: z.string().trim().min(3).max(200).optional(),
+  urgency: z.enum(LEVELS).optional(),
+  impact: z.enum(LEVELS).optional(),
+  siteId: optionalId.optional(),
+  serviceId: optionalId.optional(),
+  categoryId: optionalId.optional(),
+  subcategoryId: optionalId.optional(),
+  assignmentGroupId: optionalId.optional(),
+  assigneeId: optionalId.optional(),
+  isMajorIncident: z.boolean().optional(),
+});
+export type UpdateTicketInput = z.input<typeof UpdateTicketInput>;
+
+export const ChangeStatusInput = z.object({
+  id: z.uuid(),
+  status: z.enum([
+    "NEW",
+    "ASSIGNED",
+    "IN_PROGRESS",
+    "PENDING",
+    "RESOLVED",
+    "CLOSED",
+    "AWAITING_APPROVAL",
+    "APPROVED",
+    "FULFILLING",
+    "FULFILLED",
+    "REJECTED",
+    "CANCELLED",
+  ]),
+  pendingReason: z.enum(["USER", "VENDOR", "CHANGE"]).optional(),
+  /** Required to resolve an incident (spec). */
+  resolutionCode: z.string().trim().max(60).optional(),
+  resolutionNotes: z.string().trim().max(5000).optional(),
+});
+export type ChangeStatusInput = z.input<typeof ChangeStatusInput>;
+
+export const AddCommentInput = z.object({
+  ticketId: z.uuid(),
+  bodyHtml: richText,
+  visibility: z.enum(["PUBLIC", "INTERNAL"]).default("PUBLIC"),
+  attachmentIds: ids(20),
+  /** The canned response used, if any: counted, and its macro steps applied. */
+  cannedResponseId: z.uuid().optional(),
+});
+export type AddCommentInput = z.input<typeof AddCommentInput>;
+
+export const LinkTicketsInput = z.object({
+  fromId: z.uuid(),
+  toId: z.uuid(),
+  kind: z.enum(["RELATED", "CAUSED_BY", "DUPLICATE_OF", "PARENT_OF"]),
+});
+export const UnlinkTicketsInput = z.object({ fromId: z.uuid(), linkId: z.uuid() });
+
+export const PageLinkInput = z.object({ ticketId: z.uuid(), pageId: z.uuid(), anchor: z.string().max(100).nullish() });
+
+export const MergeInput = z.object({
+  targetId: z.uuid(),
+  sourceIds: z.array(z.uuid()).min(1).max(20),
+});
+
+export const SplitInput = z.object({
+  commentId: z.uuid(),
+  title: z.string().trim().min(3).max(200),
+});
+
+export const TimeEntryInput = z.object({
+  ticketId: z.uuid(),
+  minutes: z.number().int().min(1).max(1440),
+  note: z.string().trim().max(500).nullish(),
+  workedOn: z.iso.date(),
+});
+
+export const RateInput = z.object({
+  ticketId: z.uuid(),
+  score: z.number().int().min(1).max(5),
+  comment: z.string().trim().max(2000).nullish(),
+});

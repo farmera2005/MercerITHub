@@ -40,6 +40,24 @@ export const settingDefinitions = {
   "docs.reviewIntervalMonths": { schema: z.number().int().min(1).max(60), default: 12 },
   "docs.staleDueSoonDays": { schema: z.number().int().min(1).max(365), default: 30 },
   "alerts.breakglassEmails": { schema: z.array(z.email()).max(20), default: [] as string[] },
+  // Service desk (PLAN.md §10)
+  "tickets.resolutionCodes": {
+    schema: z.array(z.string().trim().min(1).max(60)).min(1).max(30),
+    default: [
+      "Fixed",
+      "Workaround",
+      "Advice given",
+      "Configuration change",
+      "Hardware replaced",
+      "Duplicate",
+      "Can't reproduce",
+      "No response",
+      "Fixed by vendor",
+      "Withdrawn",
+    ] as string[],
+  },
+  /** Resolved (or fulfilled) tickets close after this many business days without a reply. */
+  "tickets.autoCloseBusinessDays": { schema: z.number().int().min(1).max(30), default: 3 },
 } as const;
 
 export type SettingKey = keyof typeof settingDefinitions;

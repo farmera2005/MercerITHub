@@ -7,6 +7,9 @@ import { purgeExpiredExports } from "@/features/docs/export/jobs";
 import { runBookStackImportJob } from "@/features/integrations/bookstack/jobs";
 import { render } from "./jobs/exports";
 import { rescanPending, scan } from "./jobs/files";
+import { sweepSlaClocks } from "@/features/tickets/service/sla";
+import { autoCloseResolved } from "@/features/tickets/service/tickets";
+import { refreshHolidayDates } from "@/features/tickets/service/config";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -37,5 +40,10 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
   files: {
     scan: (job) => scan(job as never),
     rescanPending: () => rescanPending(),
+  },
+  tickets: {
+    slaSweep: () => sweepSlaClocks(),
+    autoClose: () => autoCloseResolved(),
+    refreshHolidays: () => refreshHolidayDates(),
   },
 };
