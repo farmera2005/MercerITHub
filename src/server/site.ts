@@ -35,7 +35,14 @@ export function siteUrl(host: string, tls: TlsMode, c: Config = config()): strin
 export async function loadSiteSettings(c: Config = config()): Promise<SiteSettings> {
   // APP_URL in .env decides; the settings don't apply, so there's nothing to read.
   if (c.APP_URL) {
-    return { host: "", tls: "none", acmeEmail: "", url: c.APP_URL.replace(/\/$/, ""), enforced: true, source: "server" };
+    return {
+      host: "",
+      tls: "none",
+      acmeEmail: "",
+      url: c.APP_URL.replace(/\/$/, ""),
+      enforced: true,
+      source: "server",
+    };
   }
   if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
   const [rows, setup] = await Promise.all([
