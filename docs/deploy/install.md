@@ -71,7 +71,13 @@ docker compose version     # needs Compose v2.24 or later
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
 | Teams (Phase 4) | added in Phase 4 |
 
-If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA. The installer tests HTTPS from a container, the way the builds see it, to each host above. If certificates fail, it takes the firewall's own CA from what the firewall presents (an inspecting firewall sends its CA along with the certificates it makes up), as long as it's the same CA for every host and makes them all work; it prints the CA's name and SHA-256 fingerprint so you can compare them with the CA on the FortiGate, and keeps it in `/srv/ithub/firewall-ca.pem`. Failing that, it uses this VM's certificate store if that trusts the firewall. It asks nothing; only if neither works does it stop and say how to export the CA from the firewall. It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images. `./install.sh --check` runs the same test.
+If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA. The installer tests HTTPS from a container, the way the builds see it, to each host above. If certificates fail, it finds the firewall's CA without asking anything in the terminal, trying in turn:
+
+1. **What the firewall presents.** Many firewalls send their CA along with the certificates they make up; if not, the CA's "CA Issuers" address (corporate CAs publish one over plain HTTP) usually leads to it, up to the root. It's used only if it's the same CA for every host and makes them all work. The installer prints its name and SHA-256 fingerprint so you can compare them with the CA on the FortiGate, and keeps it in `/srv/ithub/firewall-ca.pem`.
+2. **This VM's certificate store**, if it already trusts the firewall.
+3. **The browser.** Otherwise it prints `http://<server>/` and waits: open it and upload the CA certificate exported from the FortiGate (System → Certificates → the CA used for SSL inspection → Download; PEM or `.cer`). Only a certificate that validates what the server sees from the firewall is accepted, so nobody else can slip in a CA; then the install carries on by itself.
+
+It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images. `./install.sh --check` runs the same test.
 
 ## 5. Get the code
 

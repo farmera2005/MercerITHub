@@ -19,11 +19,13 @@ REPO=$(pwd)
 MODE=install
 NO_BUILD=false
 ROOT_ARG=""
+CA_ARG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --trial) MODE=trial ;;
     --trial-remove) MODE=trial-remove ;;
     --check) MODE=check ;;
+    --verify-ca) MODE=verify-ca; CA_ARG="${2:?--verify-ca needs a file}"; shift ;; # used by scripts/ca-upload.py
     -y | --yes) ;; # nothing to answer any more; kept for scripts that pass it
     --no-build) NO_BUILD=true ;;
     --root) ROOT_ARG="${2:?--root needs a folder}"; shift ;;
@@ -131,31 +133,76 @@ container_tls_check() { # container_tls_check [extra CA file]
 tls_all_ok() { [[ -n $1 ]] && ! grep -qv ' ok$' <<<"$1"; }
 cert_failures() { awk '$2 ~ /CERT|SELF_SIGNED|UNABLE_TO/ { print $1 }' <<<"$1" | xargs; }
 
-# The CA a TLS-inspecting firewall signs with, from what it presents for host $1. Such a firewall
-# sends its own CA along with the certificate it makes up for each site; if it sends only that
-# certificate, the CA may be downloadable from the "CA Issuers" address in it. Prints PEM, or nothing.
-presented_ca() {
-  local out n uri tmp
+# ── a TLS-inspecting firewall's CA
+subject_of() { openssl x509 -noout -subject -nameopt RFC2253 2>/dev/null | sed 's/^subject=//'; }
+issuer_of() { openssl x509 -noout -issuer -nameopt RFC2253 2>/dev/null | sed 's/^issuer=//'; }
+last_cert() { awk '/-----BEGIN CERTIFICATE-----/{c=""; on=1} on{c=c $0 "\n"} /-----END CERTIFICATE-----/{on=0; last=c} END{printf "%s", last}'; }
+
+# Appends the issuers of the top certificate in file $1, from their "CA Issuers" addresses (corporate
+# CAs publish these over plain HTTP), until a self-signed root: Node only trusts a chain up to a root.
+complete_chain() {
+  local file=$1 top uri tmp i
+  for i in 1 2 3 4; do
+    top=$(last_cert < "$file")
+    [[ -n $top ]] || return 0
+    [[ $(subject_of <<<"$top") == "$(issuer_of <<<"$top")" ]] && return 0 # reached the root
+    uri=$(openssl x509 -noout -ext authorityInfoAccess <<<"$top" 2>/dev/null |
+      sed -n 's/.*CA Issuers - URI:\(http[^ ,]*\).*/\1/p' | head -n 1)
+    [[ -n $uri ]] || return 0
+    tmp=$(mktemp)
+    if curl -fsS --max-time 15 -o "$tmp" "$uri" 2>/dev/null; then
+      { openssl x509 -inform DER -in "$tmp" 2>/dev/null || openssl x509 -in "$tmp" 2>/dev/null; } >> "$file"
+    fi
+    rm -f "$tmp"
+    [[ $(last_cert < "$file") == "$top" ]] && return 0 # nothing new
+  done
+}
+
+# The CA certificates a TLS-inspecting firewall signs host $1 with, completed to the root, into file
+# $2: what it sends besides the site's certificate, else what that certificate's "CA Issuers"
+# address gives. Leaves $2 empty when there's nothing to go on.
+firewall_chain() {
+  local out n
+  : > "$2"
   out=$(timeout 20 openssl s_client -connect "$1:443" -servername "$1" -showcerts </dev/null 2>/dev/null || true)
   n=$(grep -c -- "-----BEGIN CERTIFICATE-----" <<<"$out" || true)
-  if (( n >= 2 )); then # the top of the chain it sent
-    awk '/-----BEGIN CERTIFICATE-----/{c=""; on=1} on{c=c $0 "\n"} /-----END CERTIFICATE-----/{on=0; last=c} END{printf "%s", last}' <<<"$out"
-    return
+  if (( n >= 2 )); then # everything after the site's own certificate
+    awk '/-----BEGIN CERTIFICATE-----/{n++; on=(n>1)} on{print} /-----END CERTIFICATE-----/{on=0}' <<<"$out" > "$2"
+  elif (( n == 1 )); then # start from the site's certificate, then drop it again
+    awk '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/' <<<"$out" > "$2"
+    complete_chain "$2"
+    awk '/-----BEGIN CERTIFICATE-----/{n++; on=(n>1)} on{print} /-----END CERTIFICATE-----/{on=0}' "$2" > "$2.tmp" && mv "$2.tmp" "$2"
   fi
-  uri=$(awk '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/' <<<"$out" |
-    openssl x509 -noout -ext authorityInfoAccess 2>/dev/null | sed -n 's/.*CA Issuers - URI:\(http[^ ,]*\).*/\1/p' | head -n 1)
-  [[ -n $uri ]] || return 0
-  tmp=$(mktemp)
-  curl -fsS --max-time 15 -o "$tmp" "$uri" 2>/dev/null &&
-    { openssl x509 -inform DER -in "$tmp" 2>/dev/null || openssl x509 -in "$tmp" 2>/dev/null; }
-  rm -f "$tmp"
+  [[ -s $2 ]] && complete_chain "$2"
+  return 0
+}
+
+# What the firewall shows for host $1, for the error message: subject ← issuer of each certificate.
+describe_presented() {
+  timeout 20 openssl s_client -connect "$1:443" -servername "$1" -showcerts </dev/null 2>/dev/null |
+    awk '/^ *[0-9]+ s:/{s=$0; sub(/^ *[0-9]+ s:/, "", s)} /^ *i:/{i=$0; sub(/^ *i:/, "", i); print "      " s "  (issued by " i ")"}'
+}
+
+# --verify-ca FILE: does FILE (completed to its root) make HTTPS from the image builds work?
+verify_ca() {
+  complete_chain "$1"
+  local result
+  result=$(container_tls_check "$1" 2>/dev/null) || { echo "Couldn't test it (is Docker Hub reachable?)."; return 1; }
+  if tls_all_ok "$result"; then echo "ok"; return 0; fi
+  if [[ $(subject_of < "$1") != "$(issuer_of < "$1")" && $(grep -c "BEGIN CERTIFICATE" "$1") == 1 ]]; then
+    echo "It's an intermediate CA, and its root couldn't be fetched: upload the root (the top of the chain) instead."
+  else
+    echo "That certificate doesn't validate what the firewall sends: HTTPS still fails for $(grep -v ' ok$' <<<"$result" | cut -d' ' -f1 | xargs)."
+  fi
+  return 1
 }
 
 # Makes sure the image builds (and the app) can use HTTPS; sets EXTRA_CA_FILE when the firewall
-# inspects TLS. Asks nothing: it takes the firewall's own CA from what the firewall presents, or
-# this server's certificate store if that trusts the firewall. $1: where to keep a CA it finds.
+# inspects TLS. Nothing is typed in the terminal: the firewall's own CA (from what it presents),
+# else this server's certificate store, else a one-time upload page in the browser.
+# $1: where to keep a CA it finds; $2: the port for the upload page (none: don't offer it).
 check_build_tls() {
-  local result failing current bundle h pem ca_pem="" fingerprints=""
+  local result failing current bundle h fingerprints="" file="$1/firewall-ca.pem" tmp
   current=$(env_get EXTRA_CA_FILE)
   if [[ -n $current ]]; then
     [[ -f $current ]] || die "EXTRA_CA_FILE ($current) doesn't exist."
@@ -172,28 +219,30 @@ check_build_tls() {
     return
   fi
   warn "HTTPS from containers to $failing fails certificate checks: the firewall inspects TLS."
+  mkdir -p "$1"
 
-  # 1. The firewall's own CA, from what it presents: one CA for every inspected host, and it has
-  #    to make them all work before it's trusted.
-  for h in $failing; do
-    pem=$(presented_ca "$h")
-    [[ -n $pem ]] || continue
-    fingerprints+="$(openssl x509 -noout -fingerprint -sha256 <<<"$pem" 2>/dev/null)"$'\n'
-    ca_pem=$pem
-  done
-  if [[ -n $ca_pem && $(sort -u <<<"$fingerprints" | grep -c .) == 1 ]]; then
-    mkdir -p "$1"
-    local file="$1/firewall-ca.pem"
-    printf '%s' "$ca_pem" > "$file"
-    chmod 644 "$file"
-    if tls_all_ok "$(container_tls_check "$file" 2>/dev/null)"; then
-      export EXTRA_CA_FILE=$file
-      ok "using the firewall's certificate authority for the image builds and the app:"
-      note "    $(openssl x509 -noout -subject <<<"$ca_pem" | sed 's/^subject= *//')"
-      note "    $(openssl x509 -noout -fingerprint -sha256 <<<"$ca_pem" | sed 's/^.*Fingerprint=/SHA-256 /') (saved in $file)"
-      return
+  # 1. The firewall's own CA, from what it presents (completed to its root): the same root for
+  #    every inspected host, and it has to make them all work before it's trusted.
+  if command -v openssl >/dev/null; then
+    tmp=$(mktemp -d)
+    for h in $failing; do
+      firewall_chain "$h" "$tmp/$h.pem"
+      [[ -s $tmp/$h.pem ]] && fingerprints+="$(last_cert < "$tmp/$h.pem" | openssl x509 -noout -fingerprint -sha256 2>/dev/null)"$'\n'
+    done
+    h=${failing%% *}
+    if [[ -s $tmp/$h.pem && $(sort -u <<<"$fingerprints" | grep -c .) == 1 ]]; then
+      cp "$tmp/$h.pem" "$file" && chmod 644 "$file"
+      if tls_all_ok "$(container_tls_check "$file" 2>/dev/null)"; then
+        rm -rf "$tmp"
+        export EXTRA_CA_FILE=$file
+        ok "using the firewall's certificate authority for the image builds and the app:"
+        note "    $(last_cert < "$file" | subject_of)"
+        note "    $(last_cert < "$file" | openssl x509 -noout -fingerprint -sha256 | sed 's/^.*Fingerprint=/SHA-256 /') (saved in $file)"
+        return
+      fi
+      rm -f "$file"
     fi
-    rm -f "$file"
+    rm -rf "$tmp"
   fi
 
   # 2. This server's certificate store, if IT installed the firewall's CA on it.
@@ -206,6 +255,26 @@ check_build_tls() {
     fi
   done
 
+  # 3. In the browser: a one-time page takes the CA file exported from the firewall.
+  local address
+  address=$(hostname -I 2>/dev/null | awk '{print $1}')
+  if [[ -n ${2:-} ]] && command -v python3 >/dev/null && command -v openssl >/dev/null && ! port_in_use "$2"; then
+    [[ $2 == 80 ]] || address="${address:-localhost}:$2"
+    warn "The firewall doesn't send its certificate authority, and this server doesn't trust it."
+    echo
+    echo "  ${B}Open http://${address:-<this server>}/ in a browser${N} and upload the firewall's CA certificate"
+    echo "  (FortiGate: System → Certificates → the CA used for SSL inspection → Download)."
+    echo "  Waiting for it… (Ctrl+C to stop)"
+    python3 "$REPO/scripts/ca-upload.py" "$2" "$file" bash "$REPO/install.sh" --verify-ca ||
+      die "stopped before a certificate was given."
+    chmod 644 "$file"
+    export EXTRA_CA_FILE=$file
+    ok "got the firewall's certificate authority: $(last_cert < "$file" | subject_of) (saved in $file)"
+    return
+  fi
+
+  echo "    What the firewall shows for ${failing%% *}:"
+  describe_presented "${failing%% *}"
   die "the firewall inspects HTTPS, and its certificate authority couldn't be found: it isn't sent with the
   certificates it makes, and this server doesn't trust it. Export it from the firewall (FortiGate: System →
   Certificates → the CA used for SSL inspection, as PEM), then run: sudo EXTRA_CA_FILE=/path/to/ca.pem ./install.sh"
@@ -262,7 +331,7 @@ trial_compose() { COMPOSE=(docker compose -p ithub-trial -f compose.yaml -f comp
 run_trial() {
   trial_compose
   check_machine "$REPO" 3000 4400 8443 5433
-  [[ $NO_BUILD == true ]] || check_build_tls "$REPO/.data"
+  [[ $NO_BUILD == true ]] || check_build_tls "$REPO/.data" 3000
   step "Preparing the trial in $TRIAL_ROOT"
   mkdir -p "$TRIAL_ROOT"
   {
@@ -341,7 +410,7 @@ run_install() {
   if [[ $ROOT == /srv/ithub ]] && ! findmnt -n "$ROOT" >/dev/null 2>&1; then
     warn "$ROOT isn't a separate (encrypted) disk. That's fine for a test; for production see 'Encrypt the data disk' in docs/deploy/install.md."
   fi
-  check_build_tls "$ROOT"
+  check_build_tls "$ROOT" "$http_port"
 
   # Everything else is set up in the browser (decision 25). .env keeps where the data lives, the
   # version and the firewall CA; settings that moved to the browser are taken out of it.
@@ -472,4 +541,5 @@ case $MODE in
   trial) run_trial ;;
   trial-remove) remove_trial ;;
   install) run_install ;;
+  verify-ca) verify_ca "$CA_ARG" ;;
 esac
