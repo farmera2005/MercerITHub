@@ -45,7 +45,13 @@ export function BreakGlassForm({ username }: { username?: string }) {
         </Alert>
       )}
       {step === "password" ? (
-        <form action={submitPassword} className="grid gap-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitPassword(new FormData(e.currentTarget));
+          }}
+          className="grid gap-3"
+        >
           <div className="grid gap-1.5">
             <Label htmlFor="username">Username</Label>
             <Input id="username" name="username" autoComplete="username" defaultValue={username} required />
@@ -59,7 +65,13 @@ export function BreakGlassForm({ username }: { username?: string }) {
           </Button>
         </form>
       ) : (
-        <form action={submitTotp} className="grid gap-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitTotp(new FormData(e.currentTarget));
+          }}
+          className="grid gap-3"
+        >
           <div className="grid gap-1.5">
             <Label htmlFor="code">Authenticator code</Label>
             <Input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" required autoFocus />

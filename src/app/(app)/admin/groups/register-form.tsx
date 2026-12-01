@@ -14,7 +14,8 @@ export function RegisterGroupForm({ graphConfigured }: { graphConfigured: boolea
   const [notice, setNotice] = useState<string>();
   const [pending, setPending] = useState(false);
 
-  async function submit(form: FormData) {
+  async function submit(formEl: HTMLFormElement) {
+    const form = new FormData(formEl);
     setPending(true);
     setError(undefined);
     setNotice(undefined);
@@ -24,7 +25,9 @@ export function RegisterGroupForm({ graphConfigured }: { graphConfigured: boolea
       isAssignmentGroup: form.get("isAssignmentGroup") === "on",
     });
     setPending(false);
+    // On an error the fields stay for correcting; once registered they clear for the next group.
     if (!res.ok) return setError(res.fieldErrors ? Object.values(res.fieldErrors).join(" ") : res.error);
+    formEl.reset();
     setNotice("Group registered. Members appear after the directory sync runs (queued now).");
     router.refresh();
   }
@@ -41,7 +44,13 @@ export function RegisterGroupForm({ graphConfigured }: { graphConfigured: boolea
   }
 
   return (
-    <form action={submit} className="grid max-w-xl gap-3 rounded-lg border p-4">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit(e.currentTarget);
+      }}
+      className="grid max-w-xl gap-3 rounded-lg border p-4"
+    >
       <h2 className="font-medium">Register an Entra security group</h2>
       {error && (
         <Alert variant="destructive">

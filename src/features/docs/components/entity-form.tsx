@@ -55,7 +55,13 @@ export function EntityForm(props: EntityFormProps) {
   }
 
   return (
-    <form action={onSubmit} className="grid max-w-xl gap-4">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(new FormData(e.currentTarget));
+      }}
+      className="grid max-w-xl gap-4"
+    >
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

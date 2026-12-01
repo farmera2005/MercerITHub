@@ -26,11 +26,18 @@ test.describe("Admin: users and groups", () => {
     await expectSignedIn(page, "Ada Admin");
     await page.goto("/admin/groups");
     await expect(page.getByRole("link", { name: "IT-Security" })).toBeVisible(); // seeded
-    await page.getByLabel("Object ID").fill("d0000000-0000-4000-8000-000000000042");
+    // A refused registration keeps what was typed.
+    await page.getByLabel("Object ID").fill("not-a-guid");
     await page.getByLabel("Name").fill("Network Team");
+    await page.getByRole("button", { name: "Register group" }).click();
+    await expect(page.getByText("Enter the group's Object ID (a GUID) from Entra ID.")).toBeVisible();
+    await expect(page.getByLabel("Name")).toHaveValue("Network Team");
+
+    await page.getByLabel("Object ID").fill("d0000000-0000-4000-8000-000000000042");
     await page.getByRole("button", { name: "Register group" }).click();
     await expect(page.getByText("Group registered.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Network Team" })).toBeVisible();
+    await expect(page.getByLabel("Object ID")).toHaveValue(""); // cleared for the next group
     expect(await query("select 1 from audit_events where action = 'group.register'")).toHaveLength(1);
 
     await page.getByRole("link", { name: "IT-Security" }).click();

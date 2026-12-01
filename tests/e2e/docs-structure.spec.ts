@@ -122,6 +122,19 @@ test.describe("docs structure and navigation", () => {
     expect(await query("select 1 from audit_events where action in ('book.delete','book.restore')")).toHaveLength(2);
   });
 
+  test("a refused save keeps what was typed", async ({ page }) => {
+    await signInAs(page, "km@ithub.test");
+    await expectSignedIn(page, "Kim Knowledge");
+    await page.goto("/shelves/network");
+    await page.getByRole("link", { name: "New book" }).click();
+    await page.getByLabel("Name").fill("x".repeat(130)); // the server allows 120
+    await page.getByLabel("Description").fill("Switch configs for the branches");
+    await page.getByRole("button", { name: "Create book" }).click();
+    await expect(page.getByText("Keep names under 120 characters.")).toBeVisible();
+    await expect(page.getByLabel("Name")).toHaveValue("x".repeat(130));
+    await expect(page.getByLabel("Description")).toHaveValue("Switch configs for the branches");
+  });
+
   test("a chapter moves to another book from its edit page", async ({ page }) => {
     await signInAs(page, "km@ithub.test");
     await expectSignedIn(page, "Kim Knowledge");

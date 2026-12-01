@@ -130,6 +130,7 @@ test.describe("break-glass admin", () => {
     await page.getByLabel("Password").fill("wrong-password-123");
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByTestId("break-glass-error")).toBeVisible();
+    await expect(page.getByLabel("Username")).toHaveValue(username); // the form isn't reset
     expect(await query("select 1 from audit_events where action = 'auth.breakglass.password_failed'")).not.toHaveLength(
       0,
     );
