@@ -2818,6 +2818,18 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 | Priority calculates from impact × urgency; the SLA pauses on Pending; breaches alert | Unit tests for the whole matrix and the business-time module. Database tests with a controlled clock: Pending stops the clock and resuming moves the due time by the paused business time; a breach notifies the assignee and the team lead in the app and by email. Playwright shows a paused clock on the ticket. | — |
 | "New employee setup" routes to the manager for approval, then creates its task checklist | Playwright: a request with a manager chosen on the form creates an approval for that manager and an email with a link; the manager approves on the approval page; the request moves to Fulfilling with its checklist (AD account, M365 license, groups, hardware, AgVantage access). | Optionally, one request through the real flow |
 
+**Checked 2026-12-01** (all tests: 320 unit and database, 82 end-to-end; CI green):
+
+- **Criterion 1 (email):** `email.spec.ts` against the Graph stand-in. The email became a ticket, the agent's reply went out with `[INC-…]`, In-Reply-To and References, and the requester's Outlook-style answer landed on the same ticket with the quoted history cut. The same run in the trial stack under Docker: the email became a ticket in 16 seconds, and the "received" email and the reply were sent. Still to do on your side: one email to the real (or a test) mailbox and one reply, once Exchange is set up.
+- **Criterion 2 (priority, SLA, breaches):**
+  - Unit tests: the priority matrix and the business-time module.
+  - Database tests: Pending pauses the clock and resuming moves the due time; a breach alerts the assignee and the team lead in the app, and emails them and the team mailbox.
+  - `tickets.spec.ts`: the paused clock on the ticket.
+- **Criterion 3 (catalog):** `catalog.spec.ts`. "New employee setup" went to the manager named on the form, who approved it on the approval page; the checklist (AD account, M365 license, groups, computer) was created; agents ticked it off and fulfilled it. The approval email with its link is checked in `notifications.db.test.ts`.
+- **`docker compose up`:**
+  - The scratch production install updated in place: migrations applied, the catalog and guides bootstrapped, `/api/health/deep` reports `email: off`.
+  - `./install.sh --trial` started all 10 containers, including the mailbox stand-in, with demo docs and tickets.
+
 ### 10.5 Risks and notes
 
 - **The Exchange scoping** is done by an Exchange admin in PowerShell. The Email step shows the exact commands and checks the result, including that another mailbox is refused.

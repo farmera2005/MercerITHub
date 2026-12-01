@@ -137,7 +137,7 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
             Emails to the help desk mailbox become tickets, and replies go out from it. You can set the mailbox up now
             and leave email off until you switch over from NinjaOne.
           </Heading>
-          <EmailSetupForm view={view} />
+          <EmailSetupForm key={`${view.mailbox}|${view.companyDomains.join(",")}`} view={view} />
           <SetupNav step="email" prevHref={prevHref} nextHref={nextHref} />
         </>
       );
