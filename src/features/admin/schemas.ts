@@ -76,3 +76,19 @@ export const BreakGlassAddressesInput = z.object({
     .min(1, "Give at least one address, or the break-glass account can't be used anywhere.")
     .max(50),
 });
+
+/** What an API token may do (Admin → API tokens). Each endpoint names the scope it needs. */
+export const API_SCOPES = [
+  { id: "docs:read", label: "Search the docs (as a requester sees them)" },
+  { id: "tickets:read", label: "Read tickets and the catalog" },
+  { id: "tickets:write", label: "Create and update tickets, reply, request catalog items" },
+] as const;
+export type ApiScope = (typeof API_SCOPES)[number]["id"];
+
+export const CreateApiTokenInput = z.object({
+  name: z.string().trim().min(2, "Name the token after what uses it (e.g. SolarWinds).").max(80),
+  scopes: z.array(z.enum(API_SCOPES.map((s) => s.id) as [ApiScope, ...ApiScope[]])).min(1, "Pick at least one scope."),
+  /** Days until it stops working; none: until revoked. */
+  expiresInDays: z.number().int().min(1).max(3650).nullish(),
+});
+export type CreateApiTokenInput = z.input<typeof CreateApiTokenInput>;

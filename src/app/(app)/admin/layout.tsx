@@ -22,6 +22,7 @@ const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
   { href: "/admin/role-defaults", label: "Role defaults", permission: "admin.roleDefaults" },
   { href: "/admin/audit", label: "Audit log", permission: "admin.audit" },
   { href: "/admin/imports", label: "Imports", permission: "admin.imports" },
+  { href: "/admin/api-tokens", label: "API tokens", permission: "admin.apiTokens" },
   { href: "/admin/jobs", label: "Jobs", permission: "admin.jobs" },
   { href: "/admin/recycle-bin", label: "Recycle bin", permission: "admin.recycleBin" },
 ];

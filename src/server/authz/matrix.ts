@@ -16,6 +16,7 @@ export const SYSTEM_ACTIONS = [
   "admin.roleDefaults", // edit global docs permissions per role
   "admin.imports", // BookStack / zip imports
   "admin.recycleBin",
+  "admin.apiTokens", // create and revoke scoped API tokens
   // knowledge management
   "docs.review", // approve or reject page edits
   "docs.manageTemplates",

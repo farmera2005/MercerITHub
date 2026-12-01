@@ -2806,7 +2806,7 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - [x] Break-glass sign-in alert email (decision 8) and page-owner review reminders (decision 7). (Every break-glass sign-in is emailed; failed or blocked attempts at most once per 15 minutes. Owners are reminded at most weekly, daily job at 07:40.)
 
 #### 10.3.10 API, seed, docs
-- [ ] Ticket and catalog endpoints with OpenAPI; token scopes.
+- [x] Ticket and catalog endpoints with OpenAPI; token scopes. (`/api/v1/tickets`, `/api/v1/tickets/{key}`, `…/comments`, `/api/v1/catalog`, `…/{slug}/requests`; scopes `tickets:read`, `tickets:write`. Added Admin → API tokens to create and revoke them: shown once, stored hashed, each acting as its own service user.)
 - [ ] Demo seed: tickets of every status and channel, with SLA history, approvals and tasks.
 - [ ] Docs: Exchange and Graph setup in `entra-app-registration.md`, switching over from NinjaOne in `install.md`, and a short agent and requester guide in Employee Help.
 

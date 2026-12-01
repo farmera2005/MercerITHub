@@ -5,9 +5,14 @@ import type { Endpoint } from "./api";
 import { config } from "./config";
 import { endpoints as systemEndpoints } from "@/features/admin/endpoints";
 import { endpoints as docsEndpoints } from "@/features/docs/endpoints";
+import { endpoints as ticketEndpoints } from "@/features/tickets/endpoints";
 
 /** Every v1 endpoint, by feature. Add each feature's endpoint list here. */
-const allEndpoints: Endpoint[] = [...Object.values(systemEndpoints), ...Object.values(docsEndpoints)];
+const allEndpoints: Endpoint[] = [
+  ...Object.values(systemEndpoints),
+  ...Object.values(docsEndpoints),
+  ...Object.values(ticketEndpoints),
+];
 
 const Problem = z
   .object({
