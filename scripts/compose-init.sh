@@ -2,34 +2,16 @@
 # Prepares the host folders and secret files the Compose stack expects. Safe to re-run:
 # existing secrets are never overwritten. install.sh runs this for you.
 #   sudo ITHUB_ROOT=/srv/ithub scripts/compose-init.sh
-#   sudo EXTRA_CA_FILE=/path/to/firewall-ca.pem scripts/compose-init.sh   (TLS-inspecting firewall)
 set -euo pipefail
 ROOT="${ITHUB_ROOT:-/srv/ithub}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-# Image builds get the firewall's CA (EXTRA_CA_FILE) as a build secret. The secret file must be
-# inside the checkout: Compose's builder (Bake) refuses files outside it unless told to allow
-# them, and older Compose versions don't tell it. So copy it to .data/ (ignored by git and
-# Docker); an empty file means no extra CA.
-BUILD_CA="$REPO/.data/build-ca.pem"
-mkdir -p "$REPO/.data"
-if [[ -n ${EXTRA_CA_FILE:-} ]]; then
-  [[ -r $EXTRA_CA_FILE ]] || { echo "EXTRA_CA_FILE: can't read $EXTRA_CA_FILE" >&2; exit 1; }
-  cmp -s "$EXTRA_CA_FILE" "$BUILD_CA" || cp "$EXTRA_CA_FILE" "$BUILD_CA"
-elif [[ ! -e $BUILD_CA || -s $BUILD_CA ]]; then
-  : > "$BUILD_CA"
-fi
-if [[ $EUID -eq 0 ]]; then
-  # Run with sudo: leave .data/ to the checkout's owner, so a later trial without sudo can use it.
-  chown --reference="$REPO" "$REPO/.data" "$BUILD_CA" 2>/dev/null || true
-fi
 
 mkdir -p "$ROOT"/data/{postgres,redis,files,caddy,caddy-config} "$ROOT"/backups/{base,db,wal,files} "$ROOT"/secrets
 # Caddy's config: the app rewrites it from Admin → Address and HTTPS. Until then, plain HTTP.
 [[ -f "$ROOT/data/caddy-config/Caddyfile" ]] || cp "$REPO/docker/caddy/Caddyfile" "$ROOT/data/caddy-config/Caddyfile"
 if [[ $EUID -eq 0 ]]; then
   chown -R 1000:1000 "$ROOT/data/files" "$ROOT/data/caddy-config"   # web/worker run as uid 1000 (node)
-  chmod 700 "$ROOT/data/caddy-config"                                 # holds the Cloudflare token / TLS key
+  chmod 700 "$ROOT/data/caddy-config"                                 # holds the TLS key, if any
   chown -R 999:999 "$ROOT/backups/wal"    # postgres (uid 999) archives WAL here
   chmod 700 "$ROOT/secrets"
 else

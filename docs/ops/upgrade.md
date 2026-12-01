@@ -48,6 +48,6 @@ Old image tags take disk space. Keep the last two releases:
 
 ```bash
 docker image ls 'ithub-*'
-docker image rm ithub-web:v0.0.9 ithub-worker:v0.0.9 ithub-migrate:v0.0.9 ithub-caddy:v0.0.9
+docker image rm ithub-web:v0.0.9 ithub-worker:v0.0.9 ithub-migrate:v0.0.9
 docker builder prune --filter until=720h
 ```

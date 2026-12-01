@@ -40,8 +40,6 @@ x-app-env: &app-env
   BREAKGLASS_ENABLED: ${BREAKGLASS_ENABLED:-}
   BREAKGLASS_ALLOWED_CIDRS: ${BREAKGLASS_ALLOWED_CIDRS:-}
   BUSINESS_TIMEZONE: ${BUSINESS_TIMEZONE:-America/New_York}
-  # The firewall's CA, if it inspects TLS (empty file = none), so the app can reach Microsoft.
-  NODE_EXTRA_CA_CERTS: /run/secrets/extra_ca
 
 x-app-build: &app-build
   context: .
@@ -52,18 +50,11 @@ x-app-build: &app-build
     APP_VERSION: ${APP_VERSION:-dev}
     DOCKERHUB_PREFIX: ${DOCKERHUB_PREFIX:-docker.io/}
     HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
-  secrets: [extra_ca]
 
 services:
   caddy:
-    build:
-      context: docker/caddy
-      network: ${BUILD_NETWORK:-default}
-      args:
-        DOCKERHUB_PREFIX: ${DOCKERHUB_PREFIX:-docker.io/}
-        HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
-      secrets: [extra_ca]
-    image: ithub-caddy:${APP_VERSION:-dev}
+    # The official image as it is: nothing to build (decision 26).
+    image: ${DOCKERHUB_PREFIX:-docker.io/}library/caddy:2
     restart: unless-stopped
     # The app writes this config from Admin → Address and HTTPS; --watch reloads it on change.
     # Until then it's plain HTTP (docker/caddy/Caddyfile, copied there by compose-init.sh).
@@ -90,7 +81,7 @@ services:
     environment:
       <<: *app-env
       CADDY_CONFIG_DIR: /caddy-config # where it writes Caddy's config (Admin → Address and HTTPS)
-    secrets: [db_password, auth_secret, app_encryption_key, entra_client_secret, extra_ca]
+    secrets: [db_password, auth_secret, app_encryption_key, entra_client_secret]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
       - ${ITHUB_ROOT:-/srv/ithub}/data/caddy-config:/caddy-config
@@ -110,8 +101,7 @@ services:
     read_only: true
     tmpfs: ["/tmp"]
     environment: *app-env
-    secrets:
-      [db_password, app_encryption_key, entra_client_secret, bookstack_token_id, bookstack_token_secret, extra_ca]
+    secrets: [db_password, app_encryption_key, entra_client_secret, bookstack_token_id, bookstack_token_secret]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
     depends_on:
@@ -133,7 +123,7 @@ services:
     restart: "no"
     environment: *app-env
     # auth_secret: the break-glass CLI runs here and must encrypt TOTP secrets like the web app does
-    secrets: [db_password, auth_secret, extra_ca]
+    secrets: [db_password, auth_secret]
     depends_on:
       postgres:
         condition: service_healthy
@@ -237,11 +227,6 @@ volumes:
   clamav-db:
 
 secrets:
-  # The firewall's CA for TLS inspection (empty = none), for image builds and for the app's own
-  # HTTPS calls (Microsoft sign-in, Graph). scripts/compose-init.sh (run by install.sh) copies
-  # EXTRA_CA_FILE here, inside the project, because builds can't read files outside it.
-  extra_ca:
-    file: ./.data/build-ca.pem
   db_password:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/db_password
   auth_secret:

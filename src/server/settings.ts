@@ -30,8 +30,7 @@ const cidr = z
 export const settingDefinitions = {
   // The site's address and HTTPS (server/site.ts; APP_URL in .env wins). Caddy follows these.
   "site.host": { schema: z.union([z.literal(""), hostname]), default: "" },
-  "site.tls": { schema: z.enum(["none", "cloudflare", "custom", "internal"]), default: "none" as const },
-  "site.acmeEmail": { schema: z.union([z.literal(""), z.email()]), default: "" },
+  "site.tls": { schema: z.enum(["none", "custom", "internal"]), default: "none" as const },
   // Where the break-glass admin may sign in from (decision 8; BREAKGLASS_ALLOWED_CIDRS wins).
   "breakglass.allowedCidrs": { schema: z.array(cidr).max(50), default: [] as string[] },
   // Microsoft sign-in, when the installer didn't set them (.env wins; see server/entra.ts).

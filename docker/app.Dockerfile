@@ -14,10 +14,7 @@ WORKDIR /app
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml prisma.config.ts ./
 COPY prisma ./prisma
-# Optional extra CA (build secret "extra_ca"), e.g. a TLS-inspecting firewall's CA.
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store --mount=type=secret,id=extra_ca,required=false \
-    if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
-    pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 # ── build: Next.js standalone app + bundled worker/scripts, then prune to prod deps
 FROM deps AS build
@@ -26,12 +23,8 @@ COPY . .
 RUN mkdir -p public
 ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
-RUN --mount=type=secret,id=extra_ca,required=false \
-    if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
-    pnpm build && pnpm build:node
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store --mount=type=secret,id=extra_ca,required=false \
-    if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
-    pnpm prune --prod --ignore-scripts
+RUN pnpm build && pnpm build:node
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm prune --prod --ignore-scripts
 
 # ── web: Next.js standalone server
 FROM ${NODE_IMAGE} AS web

@@ -20,11 +20,9 @@ import { getSetupState } from "./setup";
 export interface SiteSetupView {
   host: string;
   tls: TlsMode;
-  acmeEmail: string;
   url?: string;
   /** APP_URL in .env decides (development, the trial, tests): read-only here. */
   onServer: boolean;
-  hasCloudflareToken: boolean;
   hasCertificate: boolean;
   /** Caddy runs with the app's config (production); false in development and tests. */
   caddyManaged: boolean;
@@ -33,18 +31,12 @@ export interface SiteSetupView {
 
 export async function getSiteSetup(): Promise<SiteSetupView> {
   invalidateSiteSettings();
-  const [s, token, cert] = await Promise.all([
-    loadSiteSettings(),
-    resolveSecret("cloudflare_api_token"),
-    resolveSecret("tls_cert"),
-  ]);
+  const [s, cert] = await Promise.all([loadSiteSettings(), resolveSecret("tls_cert")]);
   return {
     host: s.host,
     tls: s.tls,
-    acmeEmail: s.acmeEmail,
     url: s.url,
     onServer: s.source === "server",
-    hasCloudflareToken: !!token.value,
     hasCertificate: !!cert.value,
     caddyManaged: !!config().CADDY_CONFIG_DIR,
     rootCaPath: ROOT_CA_PATH,
@@ -78,22 +70,15 @@ function checkCertificate(certPem: string, keyPem: string, host: string): void {
 }
 
 /**
- * Saves the address and HTTPS choice, then rewrites Caddy's config. Secrets (Cloudflare token,
- * private key) are stored encrypted (decision 24); empty fields keep the stored ones.
+ * Saves the address and HTTPS choice, then rewrites Caddy's config. A certificate and its private
+ * key are stored encrypted (decision 24); empty fields keep the stored ones.
  */
 export async function saveSiteSettings(actor: Actor, raw: SaveSiteInput): Promise<SiteSetupView> {
   const input = SaveSiteInput.parse(raw);
   if (config().APP_URL) throw new BadRequestError("APP_URL in .env decides the address on this server.");
-  const [token, cert, key] = await Promise.all([
-    resolveSecret("cloudflare_api_token"),
-    resolveSecret("tls_cert"),
-    resolveSecret("tls_key"),
-  ]);
+  const [cert, key] = await Promise.all([resolveSecret("tls_cert"), resolveSecret("tls_key")]);
   if (input.tls !== "none" && !input.host) {
     throw new BadRequestError("HTTPS needs the address people will use.");
-  }
-  if (input.tls === "cloudflare" && !input.cloudflareToken && !token.value) {
-    throw new BadRequestError("Paste the Cloudflare API token.");
   }
   if (input.tls === "custom") {
     const certPem = input.certificate || cert.value;
@@ -107,11 +92,6 @@ export async function saveSiteSettings(actor: Actor, raw: SaveSiteInput): Promis
     let changed = false;
     changed = (await writeSetting(tx, actor, "site.host", input.host)) || changed;
     changed = (await writeSetting(tx, actor, "site.tls", input.tls)) || changed;
-    changed = (await writeSetting(tx, actor, "site.acmeEmail", input.acmeEmail)) || changed;
-    if (input.cloudflareToken) {
-      await setStoredSecret(tx, actor, "cloudflare_api_token", input.cloudflareToken);
-      changed = true;
-    }
     if (input.certificate) {
       await setStoredSecret(tx, actor, "tls_cert", input.certificate);
       changed = true;
@@ -137,7 +117,7 @@ async function writeAtomically(path: string, content: string): Promise<void> {
 }
 
 /**
- * Writes Caddy's config (and the token / certificate files it refers to) from the settings.
+ * Writes Caddy's config (and the certificate files it refers to) from the settings.
  * Caddy watches the folder and reloads; if the new config is invalid it keeps the old one and
  * logs why. No-op where the app doesn't run behind our Caddy (development, tests).
  */
@@ -145,17 +125,15 @@ export async function writeCaddyConfig(): Promise<{ written: boolean }> {
   const dir = config().CADDY_CONFIG_DIR;
   if (!dir) return { written: false };
   invalidateSiteSettings();
-  const [s, setup, token, cert, key] = await Promise.all([
+  const [s, setup, cert, key] = await Promise.all([
     loadSiteSettings(),
     getSetupState(),
-    resolveSecret("cloudflare_api_token"),
     resolveSecret("tls_cert"),
     resolveSecret("tls_key"),
   ]);
   // APP_URL in .env: the address is managed outside the app (the trial's Caddy has its own config).
   if (s.source === "server") return { written: false };
   await mkdir(dir, { recursive: true });
-  if (s.tls === "cloudflare" && token.value) await writeAtomically(join(dir, "cloudflare_api_token"), token.value);
   if (s.tls === "custom" && cert.value && key.value) {
     await writeAtomically(join(dir, "cert.pem"), `${cert.value.trim()}\n`);
     await writeAtomically(join(dir, "key.pem"), `${key.value.trim()}\n`);
@@ -163,7 +141,6 @@ export async function writeCaddyConfig(): Promise<{ written: boolean }> {
   const caddyfile = renderCaddyfile({
     host: s.host,
     tls: s.tls,
-    acmeEmail: s.acmeEmail,
     redirectHttp: !!setup.completedAt,
   });
   const path = join(dir, "Caddyfile");
@@ -182,7 +159,7 @@ export interface HttpsCheck {
 
 /**
  * Connects to Caddy as a browser would for the address (TLS with its name), and says what
- * certificate it got. Let's Encrypt via Cloudflare usually takes under a minute after saving.
+ * certificate it got.
  */
 export async function checkHttps(): Promise<HttpsCheck> {
   const s = await loadSiteSettings();
@@ -218,10 +195,7 @@ export async function checkHttps(): Promise<HttpsCheck> {
     socket.once("error", (err: NodeJS.ErrnoException) =>
       done({
         ok: false,
-        detail:
-          s.tls === "cloudflare" && /alert|handshake/i.test(err.message)
-            ? "No certificate yet. Let's Encrypt via Cloudflare usually takes under a minute; check again. If it keeps failing, check the token (Zone → DNS → Edit for this zone) and outbound access to Let's Encrypt and Cloudflare. Caddy's log says why: docker compose logs caddy."
-            : `HTTPS didn't work: ${err.code ?? err.message}.`,
+        detail: `HTTPS didn't work: ${err.code ?? err.message}. Caddy's log says why: docker compose logs caddy.`,
       }),
     );
   });

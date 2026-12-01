@@ -11,19 +11,6 @@ describe("Caddy config from Address and HTTPS", () => {
     );
   });
 
-  it("Let's Encrypt via Cloudflare reads the token from its file", () => {
-    const out = renderCaddyfile({
-      host: "ithub.example.com",
-      tls: "cloudflare",
-      acmeEmail: "it@example.com",
-      redirectHttp: false,
-    });
-    expect(out).toContain(
-      "ithub.example.com {\n\ttls it@example.com {\n\t\tdns cloudflare {file./etc/caddy/live/cloudflare_api_token}",
-    );
-    expect(out).not.toMatch(/dns cloudflare [A-Za-z0-9_-]{30,}/); // never the token itself
-  });
-
   it("uses your own certificate files", () => {
     const out = renderCaddyfile({ host: "ithub.example.com", tls: "custom", redirectHttp: false });
     expect(out).toContain("\ttls /etc/caddy/live/cert.pem /etc/caddy/live/key.pem");

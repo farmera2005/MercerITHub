@@ -5,8 +5,8 @@
 #                                Asks nothing: checks the machine, builds, starts and prints the
 #                                address to open. Everything else is set up in the browser.
 #   sudo ./install.sh --yes      The same (kept for scripts that pass it).
-#   ./install.sh --trial         Try it on this computer: demo content, test users, no Entra or
-#                                Cloudflare needed. Opens on http://localhost:3000.
+#   ./install.sh --trial         Try it on this computer: demo content, test users, no Microsoft
+#                                setup needed. Opens on http://localhost:3000.
 #   ./install.sh --trial-remove  Stop the trial and delete its data.
 #   ./install.sh --check         Only check whether this machine is ready.
 #
@@ -19,18 +19,16 @@ REPO=$(pwd)
 MODE=install
 NO_BUILD=false
 ROOT_ARG=""
-CA_ARG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --trial) MODE=trial ;;
     --trial-remove) MODE=trial-remove ;;
     --check) MODE=check ;;
-    --verify-ca) MODE=verify-ca; CA_ARG="${2:?--verify-ca needs a file}"; shift ;; # used by scripts/ca-upload.py
     -y | --yes) ;; # nothing to answer any more; kept for scripts that pass it
     --no-build) NO_BUILD=true ;;
     --root) ROOT_ARG="${2:?--root needs a folder}"; shift ;;
     --root=*) ROOT_ARG="${1#--root=}" ;;
-    -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (see ./install.sh --help)" >&2; exit 2 ;;
   esac
   shift
@@ -48,9 +46,11 @@ trap 'die "a command failed (line $LINENO). Fix the problem above, then run the 
 
 # ── .env
 ENV_FILE=.env
-KNOWN_KEYS="APP_VERSION ITHUB_ROOT HTTP_PORT HTTPS_PORT EXTRA_CA_FILE"
+KNOWN_KEYS="APP_VERSION ITHUB_ROOT HTTP_PORT HTTPS_PORT"
 # Settings older installers kept in .env; they're set in the browser now (decision 25).
 RETIRED_KEYS="APP_HOST APP_URL TLS_MODE ACME_EMAIL ENTRA_TENANT_ID ENTRA_CLIENT_ID BREAKGLASS_ENABLED BREAKGLASS_ALLOWED_CIDRS"
+# No longer used at all: the install doesn't handle certificates (decision 26).
+DROPPED_KEYS="EXTRA_CA_FILE"
 env_get() { # value from the environment, else from .env (inline "# comments" removed)
   local key=$1 v
   v=$(printenv "$key" 2>/dev/null || true)
@@ -61,6 +61,7 @@ env_get() { # value from the environment, else from .env (inline "# comments" re
 }
 is_known() { case " $KNOWN_KEYS " in *" $1 "*) return 0 ;; esac; return 1; }
 is_retired() { case " $RETIRED_KEYS " in *" $1 "*) return 0 ;; esac; return 1; }
+is_dropped() { case " $DROPPED_KEYS " in *" $1 "*) return 0 ;; esac; return 1; }
 
 
 # ── machine checks
@@ -115,181 +116,6 @@ check_machine() { # check_machine <ports…>
   ok "ports $* are free"
 }
 
-# ── HTTPS from the image builds (a TLS-inspecting firewall needs its CA in them)
-# Hosts the builds download from: npm packages, Prisma engines, Go modules for Caddy.
-BUILD_HOSTS="registry.npmjs.org binaries.prisma.sh proxy.golang.org sum.golang.org"
-
-# Tries each build host from a container that has only the public CAs, as the builds do (the
-# server's own curl may trust a firewall CA that IT installed on it). One "host result" per line.
-container_tls_check() { # container_tls_check [extra CA file]
-  local args=(--rm)
-  [[ ${BUILD_NETWORK:-} == host ]] && args+=(--network host)
-  [[ -n ${1:-} ]] && args+=(-v "$(cd "$(dirname "$1")" && pwd)/$(basename "$1"):/extra-ca.pem:ro" -e NODE_EXTRA_CA_CERTS=/extra-ca.pem)
-  # shellcheck disable=SC2086 # BUILD_HOSTS is a word list on purpose
-  docker run "${args[@]}" "${DOCKERHUB_PREFIX:-docker.io/}library/node:24-bookworm-slim" node -e '
-    Promise.all(process.argv.slice(1).map((h) =>
-      fetch("https://" + h + "/", { method: "HEAD", signal: AbortSignal.timeout(15000) }).then(
-        () => h + " ok",
-        (e) => h + " " + (e.cause?.code || e.name || "error")))).then((r) => console.log(r.join("\n")));' $BUILD_HOSTS
-}
-tls_all_ok() { [[ -n $1 ]] && ! grep -qv ' ok$' <<<"$1"; }
-cert_failures() { awk '$2 ~ /CERT|SELF_SIGNED|UNABLE_TO/ { print $1 }' <<<"$1" | xargs; }
-
-# ── a TLS-inspecting firewall's CA
-subject_of() { openssl x509 -noout -subject -nameopt RFC2253 2>/dev/null | sed 's/^subject=//'; }
-issuer_of() { openssl x509 -noout -issuer -nameopt RFC2253 2>/dev/null | sed 's/^issuer=//'; }
-last_cert() { awk '/-----BEGIN CERTIFICATE-----/{c=""; on=1} on{c=c $0 "\n"} /-----END CERTIFICATE-----/{on=0; last=c} END{printf "%s", last}'; }
-
-# Appends the issuers of the top certificate in file $1, from their "CA Issuers" addresses (corporate
-# CAs publish these over plain HTTP), until a self-signed root: Node only trusts a chain up to a root.
-complete_chain() {
-  local file=$1 top uri tmp i
-  for i in 1 2 3 4; do
-    top=$(last_cert < "$file")
-    [[ -n $top ]] || return 0
-    [[ $(subject_of <<<"$top") == "$(issuer_of <<<"$top")" ]] && return 0 # reached the root
-    uri=$(openssl x509 -noout -ext authorityInfoAccess <<<"$top" 2>/dev/null |
-      sed -n 's/.*CA Issuers - URI:\(http[^ ,]*\).*/\1/p' | head -n 1)
-    [[ -n $uri ]] || return 0
-    tmp=$(mktemp)
-    if curl -fsS --max-time 15 -o "$tmp" "$uri" 2>/dev/null; then
-      { openssl x509 -inform DER -in "$tmp" 2>/dev/null || openssl x509 -in "$tmp" 2>/dev/null; } >> "$file"
-    fi
-    rm -f "$tmp"
-    [[ $(last_cert < "$file") == "$top" ]] && return 0 # nothing new
-  done
-}
-
-# The CA certificates a TLS-inspecting firewall signs host $1 with, completed to the root, into file
-# $2: what it sends besides the site's certificate, else what that certificate's "CA Issuers"
-# address gives. Leaves $2 empty when there's nothing to go on.
-firewall_chain() {
-  local out n
-  : > "$2"
-  out=$(timeout 20 openssl s_client -connect "$1:443" -servername "$1" -showcerts </dev/null 2>/dev/null || true)
-  n=$(grep -c -- "-----BEGIN CERTIFICATE-----" <<<"$out" || true)
-  if (( n >= 2 )); then # everything after the site's own certificate
-    awk '/-----BEGIN CERTIFICATE-----/{n++; on=(n>1)} on{print} /-----END CERTIFICATE-----/{on=0}' <<<"$out" > "$2"
-  elif (( n == 1 )); then # start from the site's certificate, then drop it again
-    awk '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/' <<<"$out" > "$2"
-    complete_chain "$2"
-    awk '/-----BEGIN CERTIFICATE-----/{n++; on=(n>1)} on{print} /-----END CERTIFICATE-----/{on=0}' "$2" > "$2.tmp" && mv "$2.tmp" "$2"
-  fi
-  [[ -s $2 ]] && complete_chain "$2"
-  return 0
-}
-
-# What the firewall shows for host $1, for the error message: subject ← issuer of each certificate.
-describe_presented() {
-  timeout 20 openssl s_client -connect "$1:443" -servername "$1" -showcerts </dev/null 2>/dev/null |
-    awk '/^ *[0-9]+ s:/{s=$0; sub(/^ *[0-9]+ s:/, "", s)} /^ *i:/{i=$0; sub(/^ *i:/, "", i); print "      " s "  (issued by " i ")"}'
-}
-
-# --verify-ca FILE: does FILE (completed to its root) make HTTPS from the image builds work?
-verify_ca() {
-  complete_chain "$1"
-  local result
-  result=$(container_tls_check "$1" 2>/dev/null) || { echo "Couldn't test it (is Docker Hub reachable?)."; return 1; }
-  if tls_all_ok "$result"; then echo "ok"; return 0; fi
-  if [[ $(subject_of < "$1") != "$(issuer_of < "$1")" && $(grep -c "BEGIN CERTIFICATE" "$1") == 1 ]]; then
-    echo "It's an intermediate CA, and its root couldn't be fetched: upload the root (the top of the chain) instead."
-  else
-    echo "That certificate doesn't validate what the firewall sends: HTTPS still fails for $(grep -v ' ok$' <<<"$result" | cut -d' ' -f1 | xargs)."
-  fi
-  return 1
-}
-
-# Makes sure the image builds (and the app) can use HTTPS; sets EXTRA_CA_FILE when the firewall
-# inspects TLS. Nothing is typed in the terminal: the firewall's own CA (from what it presents),
-# else this server's certificate store, else a one-time upload page in the browser.
-# $1: where to keep a CA it finds; $2: the port for the upload page (none: don't offer it).
-check_build_tls() {
-  local result failing current bundle h fingerprints="" file="$1/firewall-ca.pem" tmp
-  current=$(env_get EXTRA_CA_FILE)
-  if [[ -n $current ]]; then
-    [[ -f $current ]] || die "EXTRA_CA_FILE ($current) doesn't exist."
-    result=$(container_tls_check "$current" 2>/dev/null) || { warn "couldn't test HTTPS from a container (is Docker Hub reachable?)"; return; }
-    tls_all_ok "$result" && { ok "HTTPS from the image builds works (with $current)"; return; }
-  else
-    result=$(container_tls_check 2>/dev/null) || { warn "couldn't test HTTPS from a container (is Docker Hub reachable?)"; return; }
-    tls_all_ok "$result" && { ok "HTTPS from the image builds works"; return; }
-  fi
-  failing=$(cert_failures "$result")
-  if [[ -z $failing ]]; then
-    warn "some hosts the image builds need don't answer; allow them on the firewall (docs/deploy/install.md §4):"
-    grep -v ' ok$' <<<"$result" | sed 's/^/      /'
-    return
-  fi
-  warn "HTTPS from containers to $failing fails certificate checks: the firewall inspects TLS."
-  mkdir -p "$1"
-
-  # 1. The firewall's own CA, from what it presents (completed to its root): the same root for
-  #    every inspected host, and it has to make them all work before it's trusted.
-  if command -v openssl >/dev/null; then
-    tmp=$(mktemp -d)
-    for h in $failing; do
-      firewall_chain "$h" "$tmp/$h.pem"
-      [[ -s $tmp/$h.pem ]] && fingerprints+="$(last_cert < "$tmp/$h.pem" | openssl x509 -noout -fingerprint -sha256 2>/dev/null)"$'\n'
-    done
-    h=${failing%% *}
-    if [[ -s $tmp/$h.pem && $(sort -u <<<"$fingerprints" | grep -c .) == 1 ]]; then
-      cp "$tmp/$h.pem" "$file" && chmod 644 "$file"
-      if tls_all_ok "$(container_tls_check "$file" 2>/dev/null)"; then
-        rm -rf "$tmp"
-        export EXTRA_CA_FILE=$file
-        ok "using the firewall's certificate authority for the image builds and the app:"
-        note "    $(last_cert < "$file" | subject_of)"
-        note "    $(last_cert < "$file" | openssl x509 -noout -fingerprint -sha256 | sed 's/^.*Fingerprint=/SHA-256 /') (saved in $file)"
-        return
-      fi
-      rm -f "$file"
-    fi
-    rm -rf "$tmp"
-  fi
-
-  # 2. This server's certificate store, if IT installed the firewall's CA on it.
-  for bundle in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
-    [[ -s $bundle && $bundle != "$current" ]] || continue
-    if tls_all_ok "$(container_tls_check "$bundle" 2>/dev/null)"; then
-      export EXTRA_CA_FILE=$bundle
-      ok "this server already trusts the firewall's CA, so the builds and the app use its certificate store ($bundle)"
-      return
-    fi
-  done
-
-  # 3. In the browser: a one-time page takes the CA file exported from the firewall.
-  local address why=""
-  address=$(hostname -I 2>/dev/null | awk '{print $1}')
-  if [[ -z ${2:-} ]]; then
-    warn "the firewall's certificate authority isn't sent or trusted here; the installer will ask for it in the browser."
-    return
-  fi
-  command -v python3 >/dev/null || why="python3 isn't installed (sudo apt-get install -y python3)"
-  command -v openssl >/dev/null || why="openssl isn't installed (sudo apt-get install -y openssl)"
-  [[ -z $why ]] && port_in_use "$2" >/dev/null && why="port $2 is in use: $(port_in_use "$2")"
-  if [[ -z $why ]]; then
-    [[ $2 == 80 ]] || address="${address:-localhost}:$2"
-    warn "The firewall doesn't send its certificate authority, and this server doesn't trust it."
-    echo
-    echo "  ${B}Open http://${address:-<this server>}/ in a browser${N} and upload the firewall's CA certificate"
-    echo "  (FortiGate: System → Certificates → the CA used for SSL inspection → Download)."
-    echo "  Waiting for it… (Ctrl+C to stop)"
-    python3 "$REPO/scripts/ca-upload.py" "$2" "$file" bash "$REPO/install.sh" --verify-ca ||
-      die "stopped before a certificate was given."
-    chmod 644 "$file"
-    export EXTRA_CA_FILE=$file
-    ok "got the firewall's certificate authority: $(last_cert < "$file" | subject_of) (saved in $file)"
-    return
-  fi
-
-  warn "couldn't open the upload page: $why."
-  echo "    What the firewall shows for ${failing%% *}:"
-  describe_presented "${failing%% *}"
-  die "the firewall inspects HTTPS, and its certificate authority couldn't be found: it isn't sent with the
-  certificates it makes, and this server doesn't trust it. Export it from the firewall (FortiGate: System →
-  Certificates → the CA used for SSL inspection, as PEM), then run: sudo EXTRA_CA_FILE=/path/to/ca.pem ./install.sh"
-}
-
 # Docker Compose for this install.
 COMPOSE=(docker compose)
 dc() { "${COMPOSE[@]}" "$@"; }
@@ -341,7 +167,6 @@ trial_compose() { COMPOSE=(docker compose -p ithub-trial -f compose.yaml -f comp
 run_trial() {
   trial_compose
   check_machine "$REPO" 3000 4400 8443 5433
-  [[ $NO_BUILD == true ]] || check_build_tls "$REPO/.data" 3000
   step "Preparing the trial in $TRIAL_ROOT"
   mkdir -p "$TRIAL_ROOT"
   {
@@ -400,8 +225,6 @@ remove_trial() {
 }
 
 # ── production install
-SECRETS_CHANGED=false
-
 run_install() {
   [[ $(uname -s) == Linux ]] || warn "the production stack is meant for a Linux server; use --trial to try it here."
   [[ $EUID -eq 0 ]] || die "run it with sudo (it creates $ROOT and sets file ownership): sudo ./install.sh"
@@ -420,12 +243,11 @@ run_install() {
   if [[ $ROOT == /srv/ithub ]] && ! findmnt -n "$ROOT" >/dev/null 2>&1; then
     warn "$ROOT isn't a separate (encrypted) disk. That's fine for a test; for production see 'Encrypt the data disk' in docs/deploy/install.md."
   fi
-  check_build_tls "$ROOT" "$http_port"
 
-  # Everything else is set up in the browser (decision 25). .env keeps where the data lives, the
-  # version and the firewall CA; settings that moved to the browser are taken out of it.
+  # Everything else is set up in the browser (decision 25). .env keeps where the data lives and
+  # the version; settings that moved to the browser are taken out of it.
   step "Writing .env"
-  local extra="" key line retired=""
+  local extra="" key line retired="" dropped=""
   if [[ -f $ENV_FILE ]]; then
     cp -p "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d-%H%M%S)"
     while IFS= read -r line || [[ -n $line ]]; do
@@ -433,6 +255,7 @@ run_install() {
       key=${line%%=*}
       if is_known "$key"; then continue; fi
       if is_retired "$key"; then [[ -n ${line#*=} ]] && retired+=" $key"; continue; fi
+      if is_dropped "$key"; then dropped+=" $key"; continue; fi
       extra+="$line"$'\n'
     done < "$ENV_FILE"
   fi
@@ -443,7 +266,7 @@ run_install() {
     echo "APP_VERSION=${version:-$(env_get APP_VERSION | grep . || echo local)}"
     echo "ITHUB_ROOT=$ROOT"
     local k v
-    for k in HTTP_PORT HTTPS_PORT EXTRA_CA_FILE; do
+    for k in HTTP_PORT HTTPS_PORT; do
       v=$(env_get "$k"); [[ -n $v ]] && echo "$k=$v"
     done
     [[ -n $extra ]] && { echo "# Your own additions"; printf '%s' "$extra"; }
@@ -452,12 +275,11 @@ run_install() {
   chmod 640 "$ENV_FILE"
   ok ".env written"
   [[ -n $retired ]] && note "Removed from .env, now set in the browser (Admin):$retired"
+  [[ -n $dropped ]] && note "Removed from .env, no longer used:$dropped"
 
-  local ca_before
-  ca_before=$(cksum < .data/build-ca.pem 2>/dev/null || true)
-  EXTRA_CA_FILE=$(env_get EXTRA_CA_FILE) ITHUB_ROOT=$ROOT QUIET_PLACEHOLDERS=1 bash scripts/compose-init.sh | sed 's/^/  /'
-  # The app reads the firewall CA when it starts, like a secret.
-  [[ $(cksum < .data/build-ca.pem) != "$ca_before" ]] && SECRETS_CHANGED=true
+  ITHUB_ROOT=$ROOT QUIET_PLACEHOLDERS=1 bash scripts/compose-init.sh | sed 's/^/  /'
+  # Left by older versions, which handled a TLS-inspecting firewall's CA.
+  rm -f .data/build-ca.pem "$ROOT/firewall-ca.pem"
 
   if [[ $NO_BUILD == false ]]; then
     step "Building the images (5 to 15 minutes the first time; later builds reuse most of it)"
@@ -465,13 +287,7 @@ run_install() {
   fi
 
   step "Starting"
-  local was_running
-  was_running=$(dc ps -q web 2>/dev/null || true)
   dc up -d --remove-orphans
-  if [[ -n $was_running && $SECRETS_CHANGED == true ]]; then
-    # The app reads secrets when it starts; a changed secret alone doesn't make Compose restart it.
-    dc up -d --force-recreate --no-deps web worker caddy
-  fi
   wait_for_app 900
 
   step "Checking IT Hub through Caddy"
@@ -545,11 +361,9 @@ case $MODE in
   check)
     ROOT=${ROOT_ARG:-$(env_get ITHUB_ROOT)}
     check_machine "${ROOT:-/srv/ithub}" 80 443
-    check_build_tls "$(mktemp -d)"
     ok "ready to install: sudo ./install.sh"
     ;;
   trial) run_trial ;;
   trial-remove) remove_trial ;;
   install) run_install ;;
-  verify-ca) verify_ca "$CA_ARG" ;;
 esac

@@ -48,7 +48,7 @@ export const SetupStepInput = z.object({ step: z.enum(SETUP_STEPS), outcome: z.e
 
 export const FinishSetupInput = z.object({ disableBreakGlass: z.boolean().default(false) });
 
-/** Address and HTTPS. Empty secret fields keep the stored ones. */
+/** Address and HTTPS. Empty certificate fields keep the stored ones. */
 export const SaveSiteInput = z.object({
   host: z
     .string()
@@ -58,9 +58,7 @@ export const SaveSiteInput = z.object({
       /^$|^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|\d{1,3}(?:\.\d{1,3}){3})$/,
       "Enter a host name like ithub.example.com (no https://, no path), or an IP address.",
     ),
-  tls: z.enum(["none", "cloudflare", "custom", "internal"]),
-  acmeEmail: z.union([z.literal(""), z.email("Enter a valid email address.")]).default(""),
-  cloudflareToken: z.string().trim().max(500).default(""),
+  tls: z.enum(["none", "custom", "internal"]),
   certificate: z.string().trim().max(100_000).default(""),
   privateKey: z.string().trim().max(100_000).default(""),
 });

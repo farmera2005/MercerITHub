@@ -15,11 +15,6 @@ type Tls = SiteSetupView["tls"];
 
 const OPTIONS: Array<{ value: Tls; title: string; text: string }> = [
   {
-    value: "cloudflare",
-    title: "Let's Encrypt, through Cloudflare",
-    text: "For a real domain whose DNS is on Cloudflare, even if the name only resolves inside the network. Needs a Cloudflare API token (Edit zone DNS, for that zone).",
-  },
-  {
     value: "custom",
     title: "Your own certificate",
     text: "From your internal CA or a certificate you bought. Paste it here (PEM, full chain) with its private key; replace it here before it expires.",
@@ -74,8 +69,6 @@ export function SiteForm({ view }: { view: SiteSetupView }) {
     const res = await saveSiteSettingsAction({
       host: String(form.get("host") ?? ""),
       tls,
-      acmeEmail: String(form.get("acmeEmail") ?? ""),
-      cloudflareToken: String(form.get("cloudflareToken") ?? ""),
       certificate: String(form.get("certificate") ?? ""),
       privateKey: String(form.get("privateKey") ?? ""),
     });
@@ -83,8 +76,8 @@ export function SiteForm({ view }: { view: SiteSetupView }) {
     if (!res.ok) return setError(res.fieldErrors ? Object.values(res.fieldErrors).join(" ") : res.error);
     setSaved(true);
     router.refresh();
-    // Caddy picks up the new config within a second or two; Let's Encrypt can take longer.
-    if (tls !== "none") setTimeout(runCheck, tls === "cloudflare" ? 8000 : 2500);
+    // Caddy picks up the new config within a second or two.
+    if (tls !== "none") setTimeout(runCheck, 2500);
   }
 
   const httpsUrl = view.host && tls !== "none" ? `https://${view.host}` : undefined;
@@ -135,35 +128,6 @@ export function SiteForm({ view }: { view: SiteSetupView }) {
           </label>
         ))}
       </fieldset>
-
-      {tls === "cloudflare" && (
-        <div className="grid gap-4 rounded-md border p-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="acmeEmail">Email for certificate expiry notices</Label>
-            <Input
-              id="acmeEmail"
-              name="acmeEmail"
-              type="email"
-              defaultValue={view.acmeEmail}
-              placeholder="it@mercerlandmark.com"
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="cloudflareToken">Cloudflare API token</Label>
-            <Input
-              id="cloudflareToken"
-              name="cloudflareToken"
-              type="password"
-              autoComplete="off"
-              placeholder={view.hasCloudflareToken ? "Stored. Leave empty to keep it" : "Paste the token"}
-            />
-            <p className="text-muted-foreground text-xs">
-              Cloudflare → My Profile → API Tokens → Create token → &quot;Edit zone DNS&quot;, for this one zone. Stored
-              encrypted.
-            </p>
-          </div>
-        </div>
-      )}
 
       {tls === "custom" && (
         <div className="grid gap-4 rounded-md border p-3">
@@ -219,7 +183,7 @@ export function SiteForm({ view }: { view: SiteSetupView }) {
           <AlertDescription>
             {tls === "none"
               ? "Saved. IT Hub stays on plain HTTP."
-              : "Saved. Caddy is switching to HTTPS; this takes a few seconds (up to a minute for Let's Encrypt). You can carry on here: this address keeps working until you finish the setup."}
+              : "Saved. Caddy is switching to HTTPS; this takes a few seconds. You can carry on here: this address keeps working until you finish the setup."}
           </AlertDescription>
         </Alert>
       )}

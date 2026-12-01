@@ -52,5 +52,3 @@ next-env.d.ts
 /.data/
 /tests/e2e/.state/
 
-# Python bytecode (scripts/ca-upload.py)
-__pycache__/

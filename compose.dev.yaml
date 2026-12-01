@@ -1,4 +1,4 @@
-# Trial / development overlay: runs the full stack locally without Cloudflare or real Entra.
+# Trial / development overlay: runs the full stack locally without real Entra.
 # Easiest: ./install.sh --trial   (builds, starts, loads demo data, prints how to sign in)
 # By hand:
 #   ITHUB_ROOT=./.data/compose scripts/compose-init.sh
@@ -8,8 +8,6 @@
 
 services:
   caddy:
-    build: !reset null
-    image: ${DOCKERHUB_PREFIX:-docker.io/}library/caddy:2
     command: !reset null # the image's default: /etc/caddy/Caddyfile, i.e. Caddyfile.dev below
     ports: !override
       - "8443:8443"
@@ -46,7 +44,6 @@ services:
       args:
         DOCKERHUB_PREFIX: ${DOCKERHUB_PREFIX:-docker.io/}
         HTTPS_PROXY: ${BUILD_HTTPS_PROXY:-}
-      secrets: [extra_ca]
     image: ithub-oidc-dev:${APP_VERSION:-dev}
     environment:
       OIDC_ISSUER: http://oidc.localhost:4400

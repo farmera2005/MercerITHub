@@ -51,7 +51,7 @@ describe("Entra sign-in metadata", () => {
     const host = "login.microsoftonline.com";
     const check = (f: typeof fetch) => checkEntraDiscovery(ready, f, cfg());
     expect((await check(failWith("SELF_SIGNED_CERT_IN_CHAIN"))).detail).toMatch(
-      new RegExp(`^${host}: the certificate isn't trusted .*firewall's CA certificate`),
+      new RegExp(`^${host}: the certificate isn't trusted .*Exempt login\\.microsoftonline\\.com`),
     );
     expect((await check(failWith("ENOTFOUND"))).detail).toMatch(/doesn't resolve.*DNS/);
     expect((await check(failWith("ECONNREFUSED"))).detail).toMatch(/can't connect.*outbound/);

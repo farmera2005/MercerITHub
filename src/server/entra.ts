@@ -81,7 +81,8 @@ export function describeFetchError(err: unknown): string {
   }
   const code = e?.cause?.code ?? "";
   if (/CERT|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)/.test(code)) {
-    return `the certificate isn't trusted (${code}). If the firewall inspects TLS, run the installer again and give it the firewall's CA certificate.`;
+    // IT Hub trusts only the public CAs (decision 26): an inspecting firewall must leave Microsoft alone.
+    return `the certificate isn't trusted (${code}): the firewall inspects HTTPS to Microsoft. Exempt login.microsoftonline.com and graph.microsoft.com from SSL inspection on the firewall.`;
   }
   if (code === "ENOTFOUND" || code === "EAI_AGAIN")
     return `the name doesn't resolve (${code}). Check DNS on the server.`;

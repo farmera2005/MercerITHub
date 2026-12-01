@@ -81,23 +81,6 @@ describe("Address and HTTPS", () => {
     expect(await appUrl()).toBe("http://ithub.example.com");
   });
 
-  it("Cloudflare: the token goes to Caddy's folder (not the Caddyfile) and to the database encrypted", async () => {
-    const view = await saveSiteSettings(admin, {
-      host: "ithub.example.com",
-      tls: "cloudflare",
-      acmeEmail: "it@example.com",
-      cloudflareToken: "cf-token-123",
-    });
-    expect(view).toMatchObject({ url: "https://ithub.example.com", tls: "cloudflare", hasCloudflareToken: true });
-    expect(caddyfile()).toContain("dns cloudflare {file./etc/caddy/live/cloudflare_api_token}");
-    expect(caddyfile()).not.toContain("cf-token-123");
-    expect(readFileSync(join(dir, "cloudflare_api_token"), "utf8")).toBe("cf-token-123");
-    expect(statSync(join(dir, "cloudflare_api_token")).mode & 0o077).toBe(0); // owner only
-    const row = await db.storedSecret.findUniqueOrThrow({ where: { name: "cloudflare_api_token" } });
-    expect(row.valueEncrypted).not.toContain("cf-token-123");
-    expect(JSON.stringify(await db.auditEvent.findMany())).not.toContain("cf-token-123");
-  });
-
   it("your own certificate: checked against its key and the address before it's used", async () => {
     const good = selfSigned("ithub.example.com");
     const other = selfSigned("other.example.com");
@@ -127,9 +110,16 @@ describe("Address and HTTPS", () => {
       certificate: good.cert,
       privateKey: good.key,
     });
+    const view = await getSiteSetup();
+    expect(view).toMatchObject({ url: "https://ithub.example.com", tls: "custom", hasCertificate: true });
     expect(readFileSync(join(dir, "cert.pem"), "utf8")).toBe(good.cert);
+    expect(statSync(join(dir, "key.pem")).mode & 0o077).toBe(0); // the key: owner only
     expect(caddyfile()).toContain("tls /etc/caddy/live/cert.pem /etc/caddy/live/key.pem");
-    expect((await getSiteSetup()).hasCertificate).toBe(true);
+    expect(caddyfile()).not.toContain("PRIVATE KEY"); // the key stays in its own file
+    // Stored encrypted, and never in the audit log.
+    const row = await db.storedSecret.findUniqueOrThrow({ where: { name: "tls_key" } });
+    expect(row.valueEncrypted).not.toContain("PRIVATE KEY");
+    expect(JSON.stringify(await db.auditEvent.findMany())).not.toContain("PRIVATE KEY");
   });
 
   it("plain HTTP by IP keeps working until setup is finished, then redirects to the address", async () => {

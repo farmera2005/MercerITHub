@@ -61,23 +61,17 @@ docker compose version     # needs Compose v2.24 or later
 | Purpose | Hosts |
 |---------|-------|
 | Source code (`git pull`) | `github.com`, `codeload.github.com` |
-| Base images | `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` |
+| Images (Caddy, Postgres, Redis, ClamAV, Gotenberg, Node) | `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` |
 | npm packages (image builds) | `registry.npmjs.org` |
 | Prisma engines (image builds) | `binaries.prisma.sh` |
-| Caddy build (Cloudflare plugin) | `proxy.golang.org`, `sum.golang.org`, `storage.googleapis.com` |
-| TLS certificates | `acme-v02.api.letsencrypt.org`, `api.cloudflare.com`; DNS (UDP/TCP 53) to `1.1.1.1`, `1.0.0.1` |
 | Virus definitions | `database.clamav.net` |
 | Microsoft Entra ID / Graph | `login.microsoftonline.com`, `graph.microsoft.com` |
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
 | Teams (Phase 4) | added in Phase 4 |
 
-If the FortiGate inspects TLS, image builds (the app and Caddy) and the running app (to reach Microsoft for sign-in) need its CA. The installer tests HTTPS from a container, the way the builds see it, to each host above. If certificates fail, it finds the firewall's CA without asking anything in the terminal, trying in turn:
+Caddy comes ready-made from Docker Hub (the official `caddy:2` image); only IT Hub's own images are built on the VM, from npm and Prisma downloads.
 
-1. **What the firewall presents.** Many firewalls send their CA along with the certificates they make up; if not, the CA's "CA Issuers" address (corporate CAs publish one over plain HTTP) usually leads to it, up to the root. It's used only if it's the same CA for every host and makes them all work. The installer prints its name and SHA-256 fingerprint so you can compare them with the CA on the FortiGate, and keeps it in `/srv/ithub/firewall-ca.pem`.
-2. **This VM's certificate store**, if it already trusts the firewall.
-3. **The browser.** Otherwise it prints `http://<server>/` and waits: open it and upload the CA certificate exported from the FortiGate (System → Certificates → the CA used for SSL inspection → Download; PEM or `.cer`). Only a certificate that validates what the server sees from the firewall is accepted, so nobody else can slip in a CA; then the install carries on by itself.
-
-It's stored as `EXTRA_CA_FILE` in `.env`, passed to builds as a secret and to the app containers as `NODE_EXTRA_CA_CERTS`, never baked into images. `./install.sh --check` runs the same test.
+**SSL inspection.** IT Hub doesn't install or trust a firewall's certificate anywhere: there's no certificate step in the install (decision 26). If the FortiGate inspects HTTPS from the VM, exempt the hosts above from inspection for it (in the SSL/SSH inspection profile, or with a policy for the VM that uses certificate inspection only). Otherwise an image build stops with "certificate signed by unknown authority" or `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`, and Microsoft sign-in reports that "the certificate isn't trusted".
 
 ## 5. Get the code
 
@@ -97,19 +91,17 @@ cd /srv/ithub/app
 sudo ./install.sh
 ```
 
-It asks nothing (decision 25). It checks the machine (Docker and Compose versions, memory, free disk, ports 80 and 443) and HTTPS from the image builds (see [§4](#4-firewall-fortigate-rules)), then:
+It asks nothing (decision 25) and handles no certificates (decision 26). It checks the machine (Docker and Compose versions, memory, free disk, ports 80 and 443), then:
 
-1. Writes a short `.env` (where the data lives, the version, the firewall CA if there is one) and generates the internal secrets in `/srv/ithub/secrets`.
+1. Writes a short `.env` (where the data lives and the version) and generates the internal secrets in `/srv/ithub/secrets`.
 2. Builds the images: 5 to 15 minutes the first time.
 3. Starts the stack, waits until the database is migrated and the app and worker are healthy, and checks IT Hub answers through Caddy on port 80.
 4. Takes the first backup.
 5. Prints the address to open: `http://<this server's IP>/`.
 
-If the firewall inspects TLS, it finds the firewall's CA by itself (see [§4](#4-firewall-fortigate-rules)).
-
 **Open the address straight away.** On a new install, the first person to open it creates the admin account.
 
-**Run it again** after `git pull` to update, or to repair: nothing is lost. Settings older versions kept in `.env` (address, certificates, Entra IDs, break-glass) are taken out of it, since they're set in the browser now; the old file is kept as `.env.bak-<date>`. Options: `--root DIR` puts data somewhere other than `/srv/ithub`; `--no-build` reuses images already built; `--check` only checks the machine.
+**Run it again** after `git pull` to update, or to repair: nothing is lost. Settings older versions kept in `.env` (address, certificates, Entra IDs, break-glass) are taken out of it, since they're set in the browser now, and so is `EXTRA_CA_FILE`, which isn't used any more; the old file is kept as `.env.bak-<date>`. Options: `--root DIR` puts data somewhere other than `/srv/ithub`; `--no-build` reuses images already built; `--check` only checks the machine.
 
 ### What the installer does, by hand
 
@@ -117,7 +109,6 @@ For reference:
 
 ```bash
 sudo scripts/compose-init.sh                     # folders, ownership, internal secrets, Caddy's first config
-                                                 # (behind a TLS-inspecting firewall: sudo EXTRA_CA_FILE=/path/ca.pem scripts/compose-init.sh)
 sudo docker compose build
 sudo docker compose up -d
 sudo docker compose ps                           # services "healthy" / "running"; migrate "exited (0)"
@@ -145,15 +136,14 @@ After signing in, the setup wizard opens, and keeps opening for admins until som
 | BookStack import | Optional: the old BookStack's address and an API token. Start with a dry run. |
 | Finish | A summary. Finishing makes plain HTTP by IP address redirect to the HTTPS address. Once an Admin has signed in with Microsoft, you can turn the break-glass account off here, or keep it for emergencies. |
 
-Any step can be skipped. Everything stays editable afterwards under Admin (Address and HTTPS, Microsoft sign-in, Sites, Settings), and Admin → Setup wizard reopens it. Secrets typed in (the Entra client secret, the Cloudflare token, a certificate's private key) are stored encrypted in the database (decision 24).
+Any step can be skipped. Everything stays editable afterwards under Admin (Address and HTTPS, Microsoft sign-in, Sites, Settings), and Admin → Setup wizard reopens it. Secrets typed in (the Entra client secret, a certificate's private key) are stored encrypted in the database (decision 24).
 
 ### Certificates
 
 | Choice | When | You provide |
 |---|---|---|
-| **Let's Encrypt through Cloudflare** | The address is a real domain whose DNS is on Cloudflare, even if it resolves only internally (decision 3). | An email address for expiry notices, and a Cloudflare API token: My Profile → API Tokens → "Edit zone DNS" template, limited to the one zone. The certificate arrives within a minute or so. |
 | **Your own certificate** | You have an internal CA or a purchased certificate. | The certificate (PEM, full chain) and its private key, pasted in. They're checked against each other and the address. Paste a new one before it expires. |
-| **Caddy's own CA** | No Cloudflare and no internal CA, or a test install. | Nothing. Install Caddy's root certificate on the PCs, for example by Group Policy: it's at `http://<address>/ithub-root-ca.crt`. |
+| **Caddy's own CA** | No internal CA, or a test install. Nothing outside the network is involved. | Nothing. Install Caddy's root certificate on the PCs, for example by Group Policy: it's at `http://<address>/ithub-root-ca.crt`. |
 | **No HTTPS** | To start with. | Nothing, but Microsoft sign-in won't work. |
 
 ## 8. After installing
@@ -170,12 +160,12 @@ When the button shows "The server can't reach Microsoft right now", the app can'
 
 | Reason | Fix |
 |---|---|
-| The certificate isn't trusted | The firewall inspects TLS. Run `sudo ./install.sh` again: it finds the firewall's CA and gives it to the app (or set `EXTRA_CA_FILE` in `.env` first). |
+| The certificate isn't trusted | The firewall inspects HTTPS to Microsoft. Exempt `login.microsoftonline.com` and `graph.microsoft.com` from SSL inspection for the VM: IT Hub trusts only public certificate authorities (decision 26). |
 | Can't connect, or no answer | Allow outbound HTTPS from the VM to `login.microsoftonline.com` (and `graph.microsoft.com`) on the FortiGate. |
 | The name doesn't resolve | Fix DNS on the VM (`/etc/resolv.conf`); containers use the same servers. |
 | HTTP 400 | The tenant ID is wrong: correct it under Admin → Microsoft sign-in. |
 
-The app retries on every sign-in, so once the network is fixed the button works without a restart. A new firewall CA needs the installer re-run (it restarts the app).
+The app retries on every sign-in, so once the network is fixed the button works without a restart.
 
 If the sign-in page says "Open IT Hub at its own address", it was opened by IP address or another name: sign-in only works at the address set in Admin → Address and HTTPS.
 
@@ -187,10 +177,10 @@ To get the latest version, pull the code and run the installer again:
 cd /srv/ithub/app
 sudo docker compose run --rm backup once     # a backup first, in case you need to go back
 sudo git pull
-sudo ./install.sh --yes
+sudo ./install.sh
 ```
 
-`--yes` keeps every setting in `.env` and every stored secret, so it asks nothing. It rebuilds the images for the new code (5 to 15 minutes; the current version keeps serving meanwhile), applies database changes, restarts, and checks health and HTTPS. Each build is tagged with its commit (for example `ithub-web:476c07b`), and `.env` records it in `APP_VERSION`.
+It asks nothing and keeps every setting and stored secret. It rebuilds the images for the new code (5 to 15 minutes; the current version keeps serving meanwhile), applies database changes, restarts, and checks health. Each build is tagged with its commit (for example `ithub-web:476c07b`), and `.env` records it in `APP_VERSION`.
 
 If `git pull` says "You are not currently on a branch", the clone is pinned to a release tag: update with `scripts/upgrade.sh <tag>` instead ([upgrade.md](../ops/upgrade.md)), or go back to following the branch with `sudo git checkout <branch>` first.
 

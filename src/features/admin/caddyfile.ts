@@ -9,12 +9,11 @@ export const CADDY_LIVE_DIR = "/etc/caddy/live";
 /** Caddy's own CA root, served so PCs can install it (internal certificates only). */
 export const ROOT_CA_PATH = "/ithub-root-ca.crt";
 
-export type TlsMode = "none" | "cloudflare" | "custom" | "internal";
+export type TlsMode = "none" | "custom" | "internal";
 
 export interface CaddyInput {
   host: string;
   tls: TlsMode;
-  acmeEmail?: string;
   /**
    * Plain HTTP to other names or IP addresses redirects to https://host. Off until setup is
    * finished, so nobody is locked out while DNS or the certificate isn't there yet.
@@ -49,12 +48,6 @@ const ROOT_CA = `	handle ${ROOT_CA_PATH} {
 
 function tlsDirective(i: CaddyInput): string {
   switch (i.tls) {
-    case "cloudflare":
-      // DNS challenge: the name resolves only internally, so Let's Encrypt can't reach it over HTTP.
-      return `	tls ${i.acmeEmail ? `${i.acmeEmail} ` : ""}{
-		dns cloudflare {file.${CADDY_LIVE_DIR}/cloudflare_api_token}
-		resolvers 1.1.1.1 1.0.0.1
-	}`;
     case "custom":
       return `	tls ${CADDY_LIVE_DIR}/cert.pem ${CADDY_LIVE_DIR}/key.pem`;
     case "internal":

@@ -2,13 +2,12 @@ import "server-only";
 import { config, type Config } from "./config";
 import { db } from "./db";
 
-export type TlsMode = "none" | "cloudflare" | "custom" | "internal";
+export type TlsMode = "none" | "custom" | "internal";
 
 /** The site's address and HTTPS, as set in the browser (Admin → Address and HTTPS). */
 export interface SiteSettings {
   host: string; // "" until it's set
   tls: TlsMode;
-  acmeEmail: string;
   /** The address people use, e.g. https://ithub.example.com. Undefined until there is one. */
   url?: string;
   /**
@@ -38,7 +37,6 @@ export async function loadSiteSettings(c: Config = config()): Promise<SiteSettin
     return {
       host: "",
       tls: "none",
-      acmeEmail: "",
       url: c.APP_URL.replace(/\/$/, ""),
       enforced: true,
       source: "server",
@@ -46,21 +44,20 @@ export async function loadSiteSettings(c: Config = config()): Promise<SiteSettin
   }
   if (cached && Date.now() - cached.at < TTL_MS) return cached.value;
   const [rows, setup] = await Promise.all([
-    db.setting.findMany({ where: { key: { in: ["site.host", "site.tls", "site.acmeEmail"] } } }),
+    db.setting.findMany({ where: { key: { in: ["site.host", "site.tls"] } } }),
     db.systemState.findUnique({ where: { key: "setup" } }),
   ]);
   const finished = !!(setup?.value as { completedAt?: string } | null)?.completedAt;
   const get = (key: string) => rows.find((r) => r.key === key)?.value;
   const host = typeof get("site.host") === "string" ? (get("site.host") as string) : "";
   const tlsRaw = get("site.tls");
-  const tls: TlsMode = ["cloudflare", "custom", "internal"].includes(tlsRaw as string) ? (tlsRaw as TlsMode) : "none";
-  const acmeEmail = typeof get("site.acmeEmail") === "string" ? (get("site.acmeEmail") as string) : "";
+  const tls: TlsMode = ["custom", "internal"].includes(tlsRaw as string) ? (tlsRaw as TlsMode) : "none";
   let value: SiteSettings;
-  if (host) value = { host, tls, acmeEmail, url: siteUrl(host, tls, c), enforced: finished, source: "app" };
+  if (host) value = { host, tls, url: siteUrl(host, tls, c), enforced: finished, source: "app" };
   // Development without APP_URL: the dev server's own address.
   else if (c.NODE_ENV !== "production") {
-    value = { host, tls, acmeEmail, url: "http://localhost:3000", enforced: true, source: "none" };
-  } else value = { host, tls, acmeEmail, enforced: false, source: "none" };
+    value = { host, tls, url: "http://localhost:3000", enforced: true, source: "none" };
+  } else value = { host, tls, enforced: false, source: "none" };
   cached = { value, at: Date.now() };
   return value;
 }

@@ -37,7 +37,7 @@ Already agreed in `DECISIONS.md`: Better Auth instead of Auth.js, files in a fol
 | Security | DOMPurify 3.5 + jsdom (server-side sanitizing), argon2id, nonce-based CSP |
 | Logging | pino 10 (JSON), with a request id on every log line |
 | Tests | Vitest 5.1 (unit and service tests against a real Postgres), Playwright 1.65 (end-to-end flows) |
-| Containers | Caddy 2 (built with `caddy-dns/cloudflare`), ClamAV (`clamav/clamav`), Gotenberg 8 |
+| Containers | Caddy 2 (official image, decision 26), ClamAV (`clamav/clamav`), Gotenberg 8 |
 | Later phases | `@anthropic-ai/sdk` 1.x (P3), `voyageai` (P3), Microsoft Teams SDK `@microsoft/teams.apps` 2.x (P4) |
 
 ## 3. Repo layout
@@ -49,14 +49,14 @@ Already agreed in `DECISIONS.md`: Better Auth instead of Auth.js, files in a fol
 ├── README.md                       # quick start (dev) + links to docs/
 ├── docs/
 │   ├── SPEC.md  DECISIONS.md
-│   ├── deploy/                     # install.md (VM, LUKS, Docker, firewall allowlist, Cloudflare token),
+│   ├── deploy/                     # install.md (VM, LUKS, Docker, firewall allowlist, certificates),
 │   │                               # entra-app-registration.md, secrets.md
 │   └── ops/                        # backup.md, restore.md (+ checklist), upgrade.md (+ rollback), runbook.md
 ├── compose.yaml                    # production stack
 ├── compose.dev.yaml                # dev overrides: ports, OIDC stand-in, BookStack fixture
 ├── docker/
 │   ├── app.Dockerfile              # multi-stage; targets: web, worker, migrate
-│   ├── caddy/                      # Dockerfile (xcaddy + cloudflare), Caddyfile
+│   ├── caddy/                      # Caddyfile (first config; the app writes the live one)
 │   ├── postgres/                   # postgresql.conf overrides (WAL archiving), init.sql
 │   ├── backup/                     # Dockerfile + backup.sh, prune.sh, restore.sh (supercronic schedule)
 │   └── dev/                        # oidc stand-in, BookStack fixture seeding
@@ -122,7 +122,7 @@ Unit tests sit next to the code (`*.test.ts`). Service tests run against a throw
 
 | Service | Image | Notes |
 |---------|-------|-------|
-| `caddy` | built: Caddy 2 + `caddy-dns/cloudflare` | The only service with published ports (443, plus 80 to redirect). TLS through a Let's Encrypt DNS challenge on Cloudflare. In Phase 4, `/api/teams/messages` becomes the only path exposed to the internet. |
+| `caddy` | `caddy:2` (official, not built; decision 26) | The only service with published ports (443, plus 80 to redirect). TLS from your own certificate or Caddy's own CA, set in Admin → Address and HTTPS (decisions 25 and 26). In Phase 4, `/api/teams/messages` becomes the only path exposed to the internet. |
 | `web` | built: `app.Dockerfile` target `web` | Next.js standalone server. Non-root, read-only root filesystem. |
 | `worker` | built: target `worker` | BullMQ workers and scheduled jobs. |
 | `migrate` | built: target `migrate` | One-shot `prisma migrate deploy`. `web` and `worker` wait until it completes successfully. |
@@ -144,7 +144,7 @@ Dev profile adds: `oidc` (the Entra stand-in), `bookstack` + `bookstack-db` (a p
 └── secrets/             # files mounted as Docker secrets (root-only, 0400)
 ```
 
-Docker secrets: `db_password`, `auth_secret`, `app_encryption_key` (AES-256-GCM for webhook secrets and TOTP), `entra_client_secret`, `cloudflare_api_token`, `bookstack_token_id`, `bookstack_token_secret`, plus later-phase secrets (Graph mail, Anthropic, Voyage, Teams bot). `.env.example` lists every non-secret setting.
+Docker secrets: `db_password`, `auth_secret`, `app_encryption_key` (AES-256-GCM for webhook secrets and TOTP), `entra_client_secret`, `bookstack_token_id`, `bookstack_token_secret`, plus later-phase secrets (Graph mail, Anthropic, Voyage, Teams bot). `.env.example` lists every non-secret setting.
 
 ### 4.3 Upgrade and rollback (build on the VM)
 
@@ -2649,12 +2649,18 @@ Each item is done when its tests pass. The phase is done when every item is chec
 
 ### 7.15 Settings in the browser (owner request, decision 25)
 
-- [x] The installer asks nothing (only a firewall CA it can't find); it prints `http://<server>/`.
+- [x] The installer asks nothing; it prints `http://<server>/`.
 - [x] `/welcome`: the first visitor creates the break-glass admin (password, authenticator QR, backup codes), allowed from their address; open until an admin has signed in. The demo and e2e seeds mark their installs taken.
-- [x] Address and HTTPS (wizard step and Admin page): settings `site.*`, secrets for the Cloudflare token and certificate; `features/admin/caddyfile.ts` renders Caddy's config, written to `data/caddy-config` (Caddy `--watch`), also at startup (`instrumentation.ts`). Plain HTTP by IP until setup is finished. HTTPS check from inside the network.
+- [x] Address and HTTPS (wizard step and Admin page): settings `site.*`, a stored certificate and key; `features/admin/caddyfile.ts` renders Caddy's config, written to `data/caddy-config` (Caddy `--watch`), also at startup (`instrumentation.ts`). Plain HTTP by IP until setup is finished. HTTPS check from inside the network.
 - [x] The address the app uses (`server/site.ts`): auth base URL and trusted origins, the CSRF origin check, links in exports and CSV, OpenAPI. APP_URL in `.env` wins.
 - [x] Break-glass policy (`server/breakglass-policy.ts`): on while an active account exists, from the addresses in Settings; `.env` overrides.
 - [x] Tests: `caddyfile.test.ts` (and `caddy adapt` on each variant), `first-run.db.test.ts`, `site-setup.db.test.ts`, `tests/e2e/first-run.spec.ts`.
+
+### 7.16 No certificate handling in the install (owner request, decision 26)
+
+- [x] Caddy is the official `caddy:2` image (no Go build); Let's Encrypt through Cloudflare is gone from Address and HTTPS, settings, stored secrets and docs.
+- [x] The installer, Compose files and Dockerfiles have no CA handling: no detection, upload page, `EXTRA_CA_FILE`, `extra_ca` secret or `NODE_EXTRA_CA_CERTS`. Re-running the installer drops `EXTRA_CA_FILE` from `.env`.
+- [x] A certificate error reaching Microsoft says to exempt its hosts from SSL inspection.
 
 ## 8. How Phase 1 acceptance will be checked
 

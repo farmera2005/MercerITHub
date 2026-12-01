@@ -9,7 +9,7 @@ Self-hosted IT documentation wiki (BookStack-style) and ITIL 4 service desk, wit
 
 All you need is Docker (Engine with the Compose plugin, or Docker Desktop) and this repository.
 
-**Try it on your computer** (demo content, made-up test users; no Entra or Cloudflare needed):
+**Try it on your computer** (demo content, made-up test users; no Microsoft setup needed):
 
 ```bash
 ./install.sh --trial

@@ -1,4 +1,4 @@
-# Development: Caddy's internal CA on https://localhost:8443 (no Cloudflare).
+# Development: Caddy's internal CA on https://localhost:8443.
 {
 	local_certs
 	skip_install_trust
