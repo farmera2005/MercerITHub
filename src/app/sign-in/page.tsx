@@ -7,8 +7,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { config } from "@/server/config";
 import { entraReady, loadEntraSettings } from "@/server/entra";
-import { cidrList, clientIp, ipInList } from "@/server/net";
+import { breakGlassAllowedFor } from "@/server/breakglass-policy";
+import { clientIp } from "@/server/net";
+import { appUrl, requestOrigin } from "@/server/site";
 import { getActor } from "@/server/session";
+import { installClaimable } from "@/features/admin/first-run";
 import { MicrosoftSignInButton } from "./microsoft-button";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -24,16 +27,18 @@ const ERRORS: Record<string, string> = {
 
 export default async function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   if (await getActor()) redirect("/");
+  // A brand-new install: the first visitor creates the admin account (decision 25).
+  if (await installClaimable()) redirect("/welcome");
   const { error } = await searchParams;
   const errorCode = typeof error === "string" ? error : undefined;
   const c = config();
   const h = await headers();
-  // Sign-in only works at the configured address (cookies, the redirect URI and the origin
-  // check all use APP_URL), e.g. not by IP address or from another computer during a trial.
-  const appUrl = new URL(c.APP_URL);
+  // Once the site has an address, sign-in only works there (cookies, the redirect URI and the
+  // origin check use it), e.g. not by IP address, or from another computer during a trial.
+  const url = await appUrl();
   const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").toLowerCase();
-  const wrongAddress = host !== "" && host !== appUrl.host.toLowerCase();
-  const showBreakGlass = c.BREAKGLASS_ENABLED && ipInList(clientIp(h), cidrList(c.BREAKGLASS_ALLOWED_CIDRS));
+  const wrongAddress = !!url && host !== "" && host !== new URL(url).host.toLowerCase();
+  const showBreakGlass = await breakGlassAllowedFor(clientIp(h));
 
   return (
     <main className="bg-muted/40 flex min-h-dvh items-center justify-center p-4">
@@ -58,15 +63,15 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
               <AlertDescription>
                 <span>
                   Sign-in only works at{" "}
-                  <a href={new URL("/sign-in", c.APP_URL).href} className="font-medium underline">
-                    {c.APP_URL}
+                  <a href={new URL("/sign-in", url).href} className="font-medium underline">
+                    {url}
                   </a>
                   .
                 </span>
               </AlertDescription>
             </Alert>
           ) : entraReady(await loadEntraSettings()) ? (
-            <MicrosoftSignInButton appUrl={c.APP_URL} />
+            <MicrosoftSignInButton appUrl={url ?? requestOrigin(h) ?? ""} />
           ) : (
             <Alert data-testid="entra-not-configured">
               <Info />

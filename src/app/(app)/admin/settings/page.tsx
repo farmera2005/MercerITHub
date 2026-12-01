@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { BreakGlassAddresses } from "@/features/admin/components/breakglass-addresses";
 import { SettingsForm } from "@/features/admin/components/settings-form";
 import { getGeneralSettings } from "@/features/admin/setup";
 import { can } from "@/server/authz";
@@ -16,6 +17,7 @@ export default async function SettingsPage() {
         <h1 className="text-xl font-semibold">Settings and alerts</h1>
       </div>
       <SettingsForm values={await getGeneralSettings()} />
+      <BreakGlassAddresses />
     </section>
   );
 }

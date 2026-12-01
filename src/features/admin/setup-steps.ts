@@ -1,6 +1,7 @@
 /** The setup wizard's pages, in order. Shared by the server pages and the client navigation. */
 export const WIZARD_STEPS = [
   { id: "welcome", title: "Welcome" },
+  { id: "address", title: "Address and HTTPS" },
   { id: "microsoft", title: "Microsoft sign-in" },
   { id: "sites", title: "Sites" },
   { id: "settings", title: "Settings and alerts" },

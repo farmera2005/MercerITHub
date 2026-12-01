@@ -35,10 +35,26 @@ const bool = z
   .optional()
   .transform((v) => v === "true" || v === "1");
 
+/** true / false when set, undefined when not (so a default can depend on the data). */
+const optionalBool = z
+  .enum(["true", "false", "1", "0"])
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === "true" || v === "1"));
+
 const ConfigSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_NAME: z.string().default("Mercer Landmark IT Hub"),
-  APP_URL: z.url().default("http://localhost:3000"),
+  /**
+   * The address people use. Normally set in the browser (Admin → Address and HTTPS, see
+   * server/site.ts); when this is set it wins (development, the trial, tests).
+   */
+  APP_URL: z.url().optional(),
+  /** Ports Caddy publishes, when not 80/443 (part of the address people use). */
+  HTTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  HTTPS_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  /** Where the app writes Caddy's configuration (a volume Caddy watches). Unset: not behind our Caddy. */
+  CADDY_CONFIG_DIR: z.string().optional(),
+  CADDY_HOST: z.string().default("caddy"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().default("redis://localhost:6379"),
@@ -48,8 +64,9 @@ const ConfigSchema = z.object({
   ENTRA_CLIENT_ID: z.string().optional(),
   OIDC_DISCOVERY_URL: z.url().optional(), // defaults to the Entra tenant's discovery URL
   ENTRA_GRAPH_DISABLED: bool, // turn off Graph (directory sync, group lookup), e.g. in tests
-  // Break-glass admin
-  BREAKGLASS_ENABLED: bool,
+  // Break-glass admin. Normally decided in the app (an account exists, its allowed addresses are a
+  // setting); these override it when set.
+  BREAKGLASS_ENABLED: optionalBool,
   BREAKGLASS_ALLOWED_CIDRS: csv,
   // Internal services
   CLAMAV_HOST: z.string().default("localhost"),

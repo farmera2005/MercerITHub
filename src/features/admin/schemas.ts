@@ -41,9 +41,40 @@ export const GeneralSettingsInput = z.object({
 export type GeneralSettingsInput = z.input<typeof GeneralSettingsInput>;
 
 /** Setup wizard steps that record an outcome. "welcome" and "finish" don't. */
-export const SETUP_STEPS = ["microsoft", "sites", "settings", "bookstack"] as const;
+export const SETUP_STEPS = ["address", "microsoft", "sites", "settings", "bookstack"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 export const SetupStepInput = z.object({ step: z.enum(SETUP_STEPS), outcome: z.enum(["done", "skipped"]) });
 
 export const FinishSetupInput = z.object({ disableBreakGlass: z.boolean().default(false) });
+
+/** Address and HTTPS. Empty secret fields keep the stored ones. */
+export const SaveSiteInput = z.object({
+  host: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^$|^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|\d{1,3}(?:\.\d{1,3}){3})$/,
+      "Enter a host name like ithub.example.com (no https://, no path), or an IP address.",
+    ),
+  tls: z.enum(["none", "cloudflare", "custom", "internal"]),
+  acmeEmail: z.union([z.literal(""), z.email("Enter a valid email address.")]).default(""),
+  cloudflareToken: z.string().trim().max(500).default(""),
+  certificate: z.string().trim().max(100_000).default(""),
+  privateKey: z.string().trim().max(100_000).default(""),
+});
+export type SaveSiteInput = z.input<typeof SaveSiteInput>;
+
+/** Where the break-glass admin may sign in from. */
+export const BreakGlassAddressesInput = z.object({
+  allowedCidrs: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^[0-9a-fA-F:.]+(?:\/\d{1,3})?$/, "Enter addresses like 10.10.20.15 or 10.10.20.0/24."),
+    )
+    .min(1, "Give at least one address, or the break-glass account can't be used anywhere.")
+    .max(50),
+});

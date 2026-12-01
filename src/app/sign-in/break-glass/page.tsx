@@ -3,16 +3,16 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { config } from "@/server/config";
-import { cidrList, clientIp, ipInList } from "@/server/net";
+import { breakGlassAllowedFor } from "@/server/breakglass-policy";
+import { clientIp } from "@/server/net";
 import { BreakGlassForm } from "./form";
 
 export const metadata: Metadata = { title: "Emergency access" };
 
 /** Only rendered when break-glass is enabled and the visitor's IP is allowed; 404 otherwise. */
-export default async function BreakGlassPage() {
-  const c = config();
-  if (!c.BREAKGLASS_ENABLED || !ipInList(clientIp(await headers()), cidrList(c.BREAKGLASS_ALLOWED_CIDRS))) notFound();
+export default async function BreakGlassPage({ searchParams }: PageProps<"/sign-in/break-glass">) {
+  if (!(await breakGlassAllowedFor(clientIp(await headers())))) notFound();
+  const { username } = await searchParams;
   return (
     <main className="bg-muted/40 flex min-h-dvh items-center justify-center p-4">
       <Card className="w-full max-w-sm">
@@ -24,7 +24,7 @@ export default async function BreakGlassPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <BreakGlassForm />
+          <BreakGlassForm username={typeof username === "string" ? username : undefined} />
         </CardContent>
       </Card>
     </main>

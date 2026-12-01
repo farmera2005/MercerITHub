@@ -1,11 +1,12 @@
 # Mercer Landmark IT Hub — production stack (Docker Compose).
 #
-#   Install or reconfigure:  sudo ./install.sh     (asks a few questions, then builds and starts
-#                                                  everything; see docs/deploy/install.md)
-#   Day to day:              docker compose ps | logs -f web | up -d
+#   Install or update:  sudo ./install.sh   (asks nothing: builds, starts, prints the address)
+#   Then:               open the address in a browser; the setup wizard does the rest
+#   Day to day:         docker compose ps | logs -f web | up -d
 #
-# install.sh writes .env (settings) and ${ITHUB_ROOT}/secrets (secret files), then runs
-# `docker compose build` and `docker compose up -d`. You can also do those steps by hand.
+# Settings live in the app (decision 25). .env holds only where data lives, the version and, behind
+# a TLS-inspecting firewall, its CA. APP_URL / BREAKGLASS_* / ENTRA_* there override the app's own
+# settings (development, the trial, tests).
 #
 # Only Caddy publishes ports. Data lives under ${ITHUB_ROOT} (default /srv/ithub) on the
 # LUKS-encrypted data disk; Veeam backs up the VM including ${ITHUB_ROOT}/backups.
@@ -21,7 +22,9 @@ x-logging: &logging
 x-app-env: &app-env
   NODE_ENV: production
   APP_NAME: ${APP_NAME:-Mercer Landmark IT Hub}
-  APP_URL: ${APP_URL:?Set APP_URL in .env (or run ./install.sh), e.g. https://ithub.example.com}
+  APP_URL: ${APP_URL:-} # normally empty: the address is set in the browser (Admin → Address and HTTPS)
+  HTTP_PORT: ${HTTP_PORT:-}
+  HTTPS_PORT: ${HTTPS_PORT:-}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   DB_HOST: postgres
   DB_USER: ithub
@@ -34,7 +37,7 @@ x-app-env: &app-env
   ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
   ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
   OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-}
-  BREAKGLASS_ENABLED: ${BREAKGLASS_ENABLED:-false}
+  BREAKGLASS_ENABLED: ${BREAKGLASS_ENABLED:-}
   BREAKGLASS_ALLOWED_CIDRS: ${BREAKGLASS_ALLOWED_CIDRS:-}
   BUSINESS_TIMEZONE: ${BUSINESS_TIMEZONE:-America/New_York}
   # The firewall's CA, if it inspects TLS (empty file = none), so the app can reach Microsoft.
@@ -62,16 +65,15 @@ services:
       secrets: [extra_ca]
     image: ithub-caddy:${APP_VERSION:-dev}
     restart: unless-stopped
+    # The app writes this config from Admin → Address and HTTPS; --watch reloads it on change.
+    # Until then it's plain HTTP (docker/caddy/Caddyfile, copied there by compose-init.sh).
+    command: ["caddy", "run", "--config", "/etc/caddy/live/Caddyfile", "--adapter", "caddyfile", "--watch"]
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
-    environment:
-      APP_HOST: ${APP_HOST:?Set APP_HOST in .env (or run ./install.sh), e.g. ithub.example.com}
-      TLS_MODE: ${TLS_MODE:-cloudflare} # cloudflare | custom | internal (see docker/caddy/Caddyfile)
-      ACME_EMAIL: ${ACME_EMAIL:-}
-    secrets: [cloudflare_api_token, tls_cert, tls_key]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/caddy:/data
+      - ${ITHUB_ROOT:-/srv/ithub}/data/caddy-config:/etc/caddy/live:ro
     depends_on:
       web:
         condition: service_healthy
@@ -85,10 +87,13 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs: ["/tmp", "/app/.next/cache"]
-    environment: *app-env
+    environment:
+      <<: *app-env
+      CADDY_CONFIG_DIR: /caddy-config # where it writes Caddy's config (Admin → Address and HTTPS)
     secrets: [db_password, auth_secret, app_encryption_key, entra_client_secret, extra_ca]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
+      - ${ITHUB_ROOT:-/srv/ithub}/data/caddy-config:/caddy-config
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -245,12 +250,6 @@ secrets:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/app_encryption_key
   entra_client_secret:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/entra_client_secret
-  cloudflare_api_token:
-    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/cloudflare_api_token
-  tls_cert:
-    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/tls_cert
-  tls_key:
-    file: ${ITHUB_ROOT:-/srv/ithub}/secrets/tls_key
   bookstack_token_id:
     file: ${ITHUB_ROOT:-/srv/ithub}/secrets/bookstack_token_id
   bookstack_token_secret:

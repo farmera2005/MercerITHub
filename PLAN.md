@@ -2647,6 +2647,15 @@ Each item is done when its tests pass. The phase is done when every item is chec
 - [x] Admin → Microsoft sign-in, Sites, Settings: the same forms after setup. Admins are redirected to the wizard until it's finished; the demo and e2e seeds mark it finished.
 - [x] Tests: `entra-setup.db.test.ts` (Microsoft's error cases), `setup.db.test.ts`, `stored-secrets.db.test.ts`, `tests/e2e/setup-wizard.spec.ts`.
 
+### 7.15 Settings in the browser (owner request, decision 25)
+
+- [x] The installer asks nothing (only a firewall CA it can't find); it prints `http://<server>/`.
+- [x] `/welcome`: the first visitor creates the break-glass admin (password, authenticator QR, backup codes), allowed from their address; open until an admin has signed in. The demo and e2e seeds mark their installs taken.
+- [x] Address and HTTPS (wizard step and Admin page): settings `site.*`, secrets for the Cloudflare token and certificate; `features/admin/caddyfile.ts` renders Caddy's config, written to `data/caddy-config` (Caddy `--watch`), also at startup (`instrumentation.ts`). Plain HTTP by IP until setup is finished. HTTPS check from inside the network.
+- [x] The address the app uses (`server/site.ts`): auth base URL and trusted origins, the CSRF origin check, links in exports and CSV, OpenAPI. APP_URL in `.env` wins.
+- [x] Break-glass policy (`server/breakglass-policy.ts`): on while an active account exists, from the addresses in Settings; `.env` overrides.
+- [x] Tests: `caddyfile.test.ts` (and `caddy adapt` on each variant), `first-run.db.test.ts`, `site-setup.db.test.ts`, `tests/e2e/first-run.spec.ts`.
+
 ## 8. How Phase 1 acceptance will be checked
 
 | Criterion | How I'll verify it | What you verify |

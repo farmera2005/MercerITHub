@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { MicrosoftSignInForm } from "@/features/admin/components/microsoft-sign-in-form";
 import { getEntraSetup } from "@/features/admin/entra-setup";
 import { can } from "@/server/authz";
-import { config } from "@/server/config";
 import { requireActor } from "@/server/session";
 
 export const metadata: Metadata = { title: "Microsoft sign-in" };
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Microsoft sign-in" };
 export default async function MicrosoftSignInPage() {
   const actor = await requireActor();
   if (!can(actor, "admin.settings")) notFound();
-  const view = await getEntraSetup();
+  const view = await getEntraSetup(await headers());
   return (
     <section className="grid gap-6">
       <div>
@@ -21,7 +21,7 @@ export default async function MicrosoftSignInPage() {
           sync uses the same registration.
         </p>
       </div>
-      <MicrosoftSignInForm view={view} signInUrl={new URL("/sign-in", config().APP_URL).href} />
+      <MicrosoftSignInForm view={view} />
     </section>
   );
 }

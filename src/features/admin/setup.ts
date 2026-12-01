@@ -6,7 +6,14 @@ import { can } from "@/server/authz";
 import { db, type Tx } from "@/server/db";
 import { afterCommit, mutate, unchanged } from "@/server/mutate";
 import { getSetting, writeSetting } from "@/server/settings";
-import { FinishSetupInput, GeneralSettingsInput, SETUP_STEPS, SetupStepInput, type SetupStep } from "./schemas";
+import {
+  BreakGlassAddressesInput,
+  FinishSetupInput,
+  GeneralSettingsInput,
+  SETUP_STEPS,
+  SetupStepInput,
+  type SetupStep,
+} from "./schemas";
 
 /** The first-run setup wizard's progress (system_state "setup"). */
 const KEY = "setup";
@@ -97,6 +104,14 @@ export async function saveGeneralSettings(actor: Actor, raw: z.input<typeof Gene
     changed = (await writeSetting(tx, actor, "docs.staleDueSoonDays", input.staleDueSoonDays)) || changed;
     changed = (await writeSetting(tx, actor, "alerts.breakglassEmails", input.breakglassEmails)) || changed;
     if (!changed) unchanged();
+  });
+}
+
+/** Where the break-glass admin may sign in from (decision 8). BREAKGLASS_ALLOWED_CIDRS in .env wins. */
+export async function saveBreakGlassAddresses(actor: Actor, raw: z.input<typeof BreakGlassAddressesInput>) {
+  const input = BreakGlassAddressesInput.parse(raw);
+  await mutate(actor, async (tx) => {
+    if (!(await writeSetting(tx, actor, "breakglass.allowedCidrs", input.allowedCidrs))) unchanged();
   });
 }
 

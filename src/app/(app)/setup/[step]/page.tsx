@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +8,9 @@ import { FinishSetupForm } from "@/features/admin/components/finish-setup-form";
 import { MicrosoftSignInForm } from "@/features/admin/components/microsoft-sign-in-form";
 import { SettingsForm } from "@/features/admin/components/settings-form";
 import { SetupNav } from "@/features/admin/components/setup-nav";
+import { SiteForm } from "@/features/admin/components/site-form";
 import { SitesEditor } from "@/features/admin/components/sites-editor";
+import { BreakGlassAddresses } from "@/features/admin/components/breakglass-addresses";
 import { getEntraSetup } from "@/features/admin/entra-setup";
 import { SETUP_STEPS } from "@/features/admin/schemas";
 import {
@@ -17,10 +20,10 @@ import {
   microsoftAdminHasSignedIn,
 } from "@/features/admin/setup";
 import { neighbours, stepHref, WIZARD_STEPS, type WizardStepId } from "@/features/admin/setup-steps";
+import { getSiteSetup } from "@/features/admin/site-setup";
 import { listDivisions, listSiteRows, unmappedOfficeLocations } from "@/features/admin/sites";
 import { listImportJobs } from "@/features/integrations/bookstack/jobs";
 import type { Actor } from "@/server/actor";
-import { config } from "@/server/config";
 import { requireActor } from "@/server/session";
 import { StartImportForm } from "../../admin/imports/start-form";
 import { IMPORT_STATUS } from "../../admin/imports/import-status";
@@ -60,6 +63,10 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
           </Heading>
           <ol className="grid list-decimal gap-3 pl-5 text-sm">
             <li>
+              <strong>Address and HTTPS.</strong> The name people will use, and where its certificate comes from. Plain
+              HTTP is fine to start with.
+            </li>
+            <li>
               <strong>Microsoft sign-in.</strong> Register IT Hub in Entra ID and enter its IDs and secret. You need an
               Entra administrator for the admin consent (about 10 minutes).
             </li>
@@ -67,7 +74,8 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
               <strong>Sites.</strong> Your locations, and the Entra office locations that mean each one.
             </li>
             <li>
-              <strong>Settings and alerts.</strong> Upload size, page review interval, who hears about break-glass use.
+              <strong>Settings and alerts.</strong> Upload size, page review interval, where the emergency account may
+              sign in from, who hears about it.
             </li>
             <li>
               <strong>BookStack import</strong> (optional). The old docs, with a BookStack API token.
@@ -81,15 +89,29 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
         </>
       );
 
+    case "address": {
+      const view = await getSiteSetup();
+      return (
+        <>
+          <Heading title="Address and HTTPS">
+            IT Hub answers on plain HTTP until you choose how its HTTPS certificate is made. Microsoft sign-in needs
+            HTTPS, so do this first if you can; you can also skip it and come back.
+          </Heading>
+          <SiteForm view={view} />
+          <SetupNav step="address" prevHref={prevHref} nextHref={nextHref} />
+        </>
+      );
+    }
+
     case "microsoft": {
-      const view = await getEntraSetup();
+      const view = await getEntraSetup(await headers());
       return (
         <>
           <Heading title="Microsoft sign-in">
             Everyone signs in with their Microsoft 365 account; their roles come from the app roles you assign in Entra.
             Until this works, only the break-glass account can sign in.
           </Heading>
-          <MicrosoftSignInForm view={view} signInUrl={new URL("/sign-in", config().APP_URL).href} />
+          <MicrosoftSignInForm view={view} />
           <SetupNav
             step="microsoft"
             prevHref={prevHref}
@@ -130,6 +152,7 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
         <>
           <Heading title="Settings and alerts">The defaults suit most teams; change what you need and save.</Heading>
           <SettingsForm values={await getGeneralSettings()} />
+          <BreakGlassAddresses />
           <SetupNav step="settings" prevHref={prevHref} nextHref={nextHref} />
         </>
       );

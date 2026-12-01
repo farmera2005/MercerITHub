@@ -12,7 +12,7 @@ Entra admin center → **Identity → Applications → App registrations → New
 |-------|-------|
 | Name | `Mercer Landmark IT Hub` |
 | Supported account types | **Accounts in this organizational directory only** (single tenant) |
-| Redirect URI | Platform **Web**: `https://<APP_HOST>/api/auth/callback/entra` |
+| Redirect URI | Platform **Web**: `https://<address>/api/auth/callback/entra` (the wizard shows it to copy; it must be HTTPS, so set up the address and HTTPS first) |
 
 After it's created, copy from **Overview**:
 
@@ -83,7 +83,7 @@ MFA is enforced by your existing Conditional Access policies. Make sure a policy
 ## 8. Check it
 
 1. In the wizard (or Admin → Microsoft sign-in), click **Save and check**. It checks the tenant, the client ID and secret, and the Graph admin consent with Microsoft, and says what to fix. No restart is needed.
-2. Click **Test a Microsoft sign-in**, then in a private window open `https://<APP_HOST>` and click **Sign in with Microsoft** as an Admin. The wizard confirms who signed in and with which roles.
+2. Click **Test a Microsoft sign-in**, then in a private window open `https://<address>` and click **Sign in with Microsoft** as an Admin. The wizard confirms who signed in and with which roles.
 3. As an IT staff member, you should see the shelves your role allows. Your role is shown in the user menu.
 4. Admin → Users shows your account with its roles and last sign-in time.
 5. To start the first directory sync now, rather than waiting for 00:45: Admin → Jobs → Sync → Run now.

@@ -2,7 +2,7 @@ import { staleReport } from "@/features/docs/service/metadata";
 import { csvRow } from "@/lib/csv";
 import { businessToday, isoDay } from "@/lib/format";
 import { can } from "@/server/authz";
-import { config } from "@/server/config";
+import { baseUrlFor } from "@/server/site";
 import { getActor } from "@/server/session";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   if (!actor || !can(actor, "docs.staleReport")) return new Response("Not found", { status: 404 });
   const includeUndated = new URL(request.url).searchParams.get("undated") === "1";
   const rows = await staleReport(actor, { includeUndated });
-  const origin = config().APP_URL.replace(/\/$/, "");
+  const origin = await baseUrlFor(request.headers);
   let body = csvRow(["owner", "owner_email", "page", "book", "review_due", "last_reviewed", "status", "url"]);
   for (const r of rows) {
     body += csvRow([

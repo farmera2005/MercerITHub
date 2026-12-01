@@ -15,6 +15,7 @@ import {
 } from "@/server/entra";
 import { afterCommit, mutate, unchanged } from "@/server/mutate";
 import { clearSettingsCache, writeSetting } from "@/server/settings";
+import { baseUrlFor } from "@/server/site";
 import { setStoredSecret } from "@/server/stored-secrets";
 import { SaveEntraSettingsInput } from "./schemas";
 
@@ -28,22 +29,29 @@ export interface EntraSetupView {
   source: EntraSettings["source"];
   ready: boolean;
   redirectUri: string;
+  signInUrl: string;
+  /** Entra only accepts HTTPS redirect URIs (or http://localhost): false means set up HTTPS first. */
+  addressOk: boolean;
   appRoles: string[];
   /** The dev/trial stand-in replaces Microsoft (OIDC_DISCOVERY_URL); Graph checks are skipped. */
   standIn: boolean;
 }
 
-export async function getEntraSetup(): Promise<EntraSetupView> {
+/** `requestHeaders`: for the addresses to show before the site's own address is set. */
+export async function getEntraSetup(requestHeaders?: Headers): Promise<EntraSetupView> {
   invalidateEntraSettings();
-  const s = await loadEntraSettings();
+  const [s, base] = await Promise.all([loadEntraSettings(), baseUrlFor(requestHeaders)]);
   const c = config();
+  const url = base ? new URL(base) : undefined;
   return {
     tenantId: s.tenantId ?? "",
     clientId: s.clientId ?? "",
     hasSecret: !!s.clientSecret,
     source: s.source,
     ready: entraReady(s),
-    redirectUri: new URL("/api/auth/callback/entra", c.APP_URL).href,
+    redirectUri: url ? new URL("/api/auth/callback/entra", url).href : "",
+    signInUrl: url ? new URL("/sign-in", url).href : "/sign-in",
+    addressOk: !!url && (url.protocol === "https:" || url.hostname === "localhost"),
     appRoles: Object.keys(APP_ROLE_MAP),
     standIn: !!c.OIDC_DISCOVERY_URL,
   };

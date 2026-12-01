@@ -60,7 +60,14 @@ export function SettingsForm({ values, onSaved }: { values: GeneralSettings; onS
   );
 
   return (
-    <form action={save} className="grid max-w-xl gap-5" aria-label="Settings and alerts">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(new FormData(e.currentTarget));
+      }}
+      className="grid max-w-xl gap-5"
+      aria-label="Settings and alerts"
+    >
       {number("maxUploadMb", "Largest upload (MB)", "Per file, for images and attachments on pages.", 1, 500)}
       {number(
         "reviewIntervalMonths",

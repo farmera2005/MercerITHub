@@ -36,7 +36,14 @@ export function StartImportForm({ stayOnPage = false }: { stayOnPage?: boolean }
   }
 
   return (
-    <form action={submit} className="grid max-w-xl gap-4 rounded-lg border p-4" aria-label="Start a BookStack import">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit(new FormData(e.currentTarget));
+      }}
+      className="grid max-w-xl gap-4 rounded-lg border p-4"
+      aria-label="Start a BookStack import"
+    >
       <div className="grid gap-2">
         <Label htmlFor="baseUrl">BookStack address</Label>
         <Input id="baseUrl" name="baseUrl" type="url" placeholder="https://docs.mercerlandmark.com" required />

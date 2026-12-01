@@ -20,7 +20,12 @@ function RegistrationSteps({ view }: { view: EntraSetupView }) {
     <ol className="grid list-decimal gap-2 pl-5 text-sm">
       <li>
         Entra admin center → App registrations → <strong>New registration</strong>. Single tenant. Redirect URI
-        (platform Web): <CopyValue value={view.redirectUri} label="redirect-uri" />
+        (platform Web):{" "}
+        {view.redirectUri ? (
+          <CopyValue value={view.redirectUri} label="redirect-uri" />
+        ) : (
+          "set the site's address first"
+        )}
       </li>
       <li>
         <strong>Certificates &amp; secrets</strong> → New client secret (24 months). Copy its <em>Value</em>.
@@ -125,7 +130,7 @@ function SignInTest({ signInUrl }: { signInUrl: string }) {
   );
 }
 
-export function MicrosoftSignInForm({ view, signInUrl }: { view: EntraSetupView; signInUrl: string }) {
+export function MicrosoftSignInForm({ view }: { view: EntraSetupView }) {
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -174,6 +179,16 @@ export function MicrosoftSignInForm({ view, signInUrl }: { view: EntraSetupView;
 
   return (
     <div className="grid gap-6">
+      {!view.addressOk && (
+        <Alert data-testid="needs-https">
+          <AlertDescription>
+            <span>
+              Microsoft only accepts an <strong>https://</strong> redirect address, so set up the site&apos;s address
+              and HTTPS first (the previous step, or Admin → Address and HTTPS). You can still enter the details now.
+            </span>
+          </AlertDescription>
+        </Alert>
+      )}
       <details className="rounded-md border p-3" open={!view.ready}>
         <summary className="cursor-pointer text-sm font-medium">Register the app in Microsoft Entra ID</summary>
         <div className="mt-3">
@@ -181,7 +196,14 @@ export function MicrosoftSignInForm({ view, signInUrl }: { view: EntraSetupView;
         </div>
       </details>
 
-      <form action={save} className="grid max-w-xl gap-4" aria-label="Microsoft sign-in">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(new FormData(e.currentTarget));
+        }}
+        className="grid max-w-xl gap-4"
+        aria-label="Microsoft sign-in"
+      >
         {field("tenantId", "Directory (tenant) ID")}
         {field("clientId", "Application (client) ID")}
         <div className="grid gap-1.5">
@@ -232,7 +254,7 @@ export function MicrosoftSignInForm({ view, signInUrl }: { view: EntraSetupView;
         </p>
       )}
       {checks && <CheckList items={checks} />}
-      {view.ready && <SignInTest signInUrl={signInUrl} />}
+      {view.ready && <SignInTest signInUrl={view.signInUrl} />}
     </div>
   );
 }

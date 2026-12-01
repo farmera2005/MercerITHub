@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Mercer Landmark IT Hub — installer for Docker.
 #
-#   sudo ./install.sh            Install on this server, or change its settings later (re-run it).
-#                                Asks a few questions, then builds, starts and checks everything.
-#   sudo ./install.sh --yes      Unattended: no questions. Settings come from .env and/or the
-#                                environment (APP_HOST=…, TLS_MODE=…); secret values from
-#                                CLOUDFLARE_API_TOKEN, ENTRA_CLIENT_SECRET, TLS_CERT_FILE, TLS_KEY_FILE.
+#   sudo ./install.sh            Install on this server, or update it (re-run after `git pull`).
+#                                Asks nothing: checks the machine, builds, starts and prints the
+#                                address to open. Everything else is set up in the browser.
+#   sudo ./install.sh --yes      The same (kept for scripts that pass it).
 #   ./install.sh --trial         Try it on this computer: demo content, test users, no Entra or
 #                                Cloudflare needed. Opens on http://localhost:3000.
 #   ./install.sh --trial-remove  Stop the trial and delete its data.
@@ -61,28 +60,12 @@ ask() { # ask VAR "Question" "default" [required]
     echo "    This one is needed."
   done
 }
-ask_secret() { # ask_secret VAR "Question" has_current(true/false) [required]
-  local var=$1 q=$2 has=$3 req=${4:-} ans
-  if ! can_ask; then printf -v "$var" '%s' ""; return; fi
-  while true; do
-    if [[ $has == true ]]; then read -r -s -p "  $q [press Enter to keep the current one]: " ans || true
-    else read -r -s -p "  $q: " ans || true; fi
-    echo
-    if [[ -n $ans || $has == true || -z $req ]]; then printf -v "$var" '%s' "$ans"; return; fi
-    echo "    This one is needed."
-  done
-}
-confirm() { # confirm "Question" default(y/n)
-  local def=${2:-y} ans
-  can_ask || { [[ $def == y ]]; return; }
-  read -r -p "  $1 [$( [[ $def == y ]] && echo Y/n || echo y/N )]: " ans || true
-  ans=${ans:-$def}
-  [[ $ans == [yY]* ]]
-}
 
 # ── .env
 ENV_FILE=.env
-KNOWN_KEYS="APP_VERSION APP_NAME APP_HOST APP_URL TLS_MODE ACME_EMAIL ITHUB_ROOT ENTRA_TENANT_ID ENTRA_CLIENT_ID BREAKGLASS_ENABLED BREAKGLASS_ALLOWED_CIDRS BUSINESS_TIMEZONE LOG_LEVEL HTTP_PORT HTTPS_PORT BACKUP_AT EXTRA_CA_FILE"
+KNOWN_KEYS="APP_VERSION ITHUB_ROOT HTTP_PORT HTTPS_PORT EXTRA_CA_FILE"
+# Settings older installers kept in .env; they're set in the browser now (decision 25).
+RETIRED_KEYS="APP_HOST APP_URL TLS_MODE ACME_EMAIL ENTRA_TENANT_ID ENTRA_CLIENT_ID BREAKGLASS_ENABLED BREAKGLASS_ALLOWED_CIDRS"
 env_get() { # value from the environment, else from .env (inline "# comments" removed)
   local key=$1 v
   v=$(printenv "$key" 2>/dev/null || true)
@@ -92,8 +75,8 @@ env_get() { # value from the environment, else from .env (inline "# comments" re
   printf '%s' "$v"
 }
 is_known() { case " $KNOWN_KEYS " in *" $1 "*) return 0 ;; esac; return 1; }
+is_retired() { case " $RETIRED_KEYS " in *" $1 "*) return 0 ;; esac; return 1; }
 
-GUID_RE='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 
 # ── machine checks
 version_ge() { # version_ge 2.24.0 2.20 → true
@@ -235,13 +218,6 @@ wait_for_app() {
   done
 }
 
-# Microsoft sign-in was set up in the setup wizard (stored in the database), not in .env.
-entra_in_app() {
-  [[ -n $(dc ps -q postgres 2>/dev/null) ]] || return 1
-  [[ $(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT
-        (SELECT count(*) FROM settings WHERE key IN ('entra.tenantId', 'entra.clientId') AND value <> '\"\"'::jsonb) = 2
-        AND EXISTS (SELECT 1 FROM stored_secrets WHERE name = 'entra_client_secret')" 2>/dev/null) == t ]]
-}
 
 # The app's own check that it can fetch Entra's sign-in metadata: "ok|…", "down|<reason>" or
 # "unknown|<why>". Microsoft sign-in can't start while it's down.
@@ -321,22 +297,13 @@ remove_trial() {
 
 # ── production install
 SECRETS_CHANGED=false
-put_secret() { # put_secret name value
-  local f="$ROOT/secrets/$1"
-  [[ -s $f && $(cat "$f") == "$2" ]] && return 0
-  SECRETS_CHANGED=true
-  printf '%s' "$2" > "$f"
-  chgrp 1000 "$f" 2>/dev/null || true
-  chmod 440 "$f"
-}
-secret_set() { [[ -s "$ROOT/secrets/$1" ]]; }
 
 run_install() {
   [[ $(uname -s) == Linux ]] || warn "the production stack is meant for a Linux server; use --trial to try it here."
   [[ $EUID -eq 0 ]] || die "run it with sudo (it creates $ROOT and sets file ownership): sudo ./install.sh"
 
-  if [[ -f $ENV_FILE ]] && grep -qE '^DATABASE_URL=' "$ENV_FILE" && ! grep -qE '^APP_HOST=' "$ENV_FILE"; then
-    die "this folder's .env is for local development (pnpm dev). The Docker install keeps its settings in
+  if [[ -f $ENV_FILE ]] && grep -qE '^DATABASE_URL=' "$ENV_FILE" && ! grep -qE '^(ITHUB_ROOT|APP_HOST)=' "$ENV_FILE"; then
+    die "this folder's .env is for local development (pnpm dev). The Docker install keeps a few values in
   .env too, so install from a separate checkout (the server's own clone), or move .env aside.
   To try IT Hub here instead: ./install.sh --trial"
   fi
@@ -351,160 +318,42 @@ run_install() {
   fi
   check_build_tls
 
-  step "Settings"
-  if ! can_ask; then note "Using .env and the environment (--yes or no terminal)."
-  elif [[ -f $ENV_FILE ]]; then note "Current values (from .env) are shown in brackets; press Enter to keep them."; fi
-
-  ask APP_HOST "Address people will use, e.g. ithub.mercerlandmark.com" "$(env_get APP_HOST)" required
-  APP_HOST=${APP_HOST#https://}; APP_HOST=${APP_HOST%%/*}
-  [[ $APP_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "'$APP_HOST' isn't a host name."
-
-  local tls_default
-  tls_default=$(env_get TLS_MODE); tls_default=${tls_default:-cloudflare}
-  if can_ask; then
-    echo
-    echo "  How should HTTPS certificates be made?"
-    echo "    1) Let's Encrypt through Cloudflare DNS (recommended; needs a Cloudflare API token)"
-    echo "    2) Your own certificate and key (PEM files, e.g. from your internal CA)"
-    echo "    3) Caddy's own certificate authority (you install its root certificate on PCs)"
-    local pick def_pick=1
-    [[ $tls_default == custom ]] && def_pick=2
-    [[ $tls_default == internal ]] && def_pick=3
-    ask pick "Choose 1, 2 or 3" "$def_pick" required
-    case $pick in 1) TLS_MODE=cloudflare ;; 2) TLS_MODE=custom ;; 3) TLS_MODE=internal ;; *) die "choose 1, 2 or 3" ;; esac
-  else
-    TLS_MODE=$tls_default
+  # Everything else is set up in the browser (decision 25). .env keeps where the data lives, the
+  # version and the firewall CA; settings that moved to the browser are taken out of it.
+  step "Writing .env"
+  local extra="" key line retired=""
+  if [[ -f $ENV_FILE ]]; then
+    cp -p "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d-%H%M%S)"
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ $line =~ ^[[:space:]]*# || -z ${line// } ]] && continue
+      key=${line%%=*}
+      if is_known "$key"; then continue; fi
+      if is_retired "$key"; then [[ -n ${line#*=} ]] && retired+=" $key"; continue; fi
+      extra+="$line"$'\n'
+    done < "$ENV_FILE"
   fi
-  [[ $TLS_MODE =~ ^(cloudflare|custom|internal)$ ]] || die "TLS_MODE must be cloudflare, custom or internal."
-
-  mkdir -p "$ROOT"
-  local cf_token="" cert_file="" key_file=""
-  ACME_EMAIL=$(env_get ACME_EMAIL)
-  case $TLS_MODE in
-    cloudflare)
-      ask ACME_EMAIL "Email for Let's Encrypt notices" "$ACME_EMAIL" required
-      cf_token=$(printenv CLOUDFLARE_API_TOKEN || true)
-      if [[ -z $cf_token ]]; then
-        note "Cloudflare → My Profile → API Tokens → 'Edit zone DNS', limited to your zone."
-        ask_secret cf_token "Cloudflare API token" "$(secret_set cloudflare_api_token && echo true || echo false)" required
-      fi
-      [[ -n $cf_token ]] || secret_set cloudflare_api_token || die "a Cloudflare API token is needed (CLOUDFLARE_API_TOKEN)."
-      ;;
-    custom)
-      cert_file=$(printenv TLS_CERT_FILE || true)
-      key_file=$(printenv TLS_KEY_FILE || true)
-      if [[ -z $cert_file ]] && { ! secret_set tls_cert || confirm "Replace the current certificate?" n; }; then
-        ask cert_file "Certificate file (PEM, with the full chain)" "" required
-        ask key_file "Private key file (PEM)" "" required
-      fi
-      if [[ -n $cert_file ]]; then
-        grep -q "BEGIN CERTIFICATE" "$cert_file" 2>/dev/null || die "$cert_file isn't a PEM certificate."
-        grep -q "PRIVATE KEY" "$key_file" 2>/dev/null || die "$key_file isn't a PEM private key."
-      fi
-      [[ -n $cert_file ]] || secret_set tls_cert || die "a certificate is needed (TLS_CERT_FILE and TLS_KEY_FILE)."
-      ;;
-  esac
-
-  # Microsoft sign-in is set up in the browser, in the setup wizard (decision 24). Values already in
-  # .env, or given to an unattended install as variables, still apply and take priority there.
-  ENTRA_TENANT_ID=$(env_get ENTRA_TENANT_ID)
-  ENTRA_CLIENT_ID=$(env_get ENTRA_CLIENT_ID)
-  for v in ENTRA_TENANT_ID ENTRA_CLIENT_ID; do
-    [[ -z ${!v} || ${!v} =~ $GUID_RE ]] || die "$v must look like 00000000-0000-0000-0000-000000000000."
-  done
-  local entra_secret=""
-  entra_secret=$(printenv ENTRA_CLIENT_SECRET || true)
-  local entra_ready=false
-  if [[ -n $ENTRA_TENANT_ID && -n $ENTRA_CLIENT_ID ]] && { [[ -n $entra_secret ]] || secret_set entra_client_secret; }; then
-    entra_ready=true
-  elif entra_in_app; then
-    entra_ready=true
-  fi
-
-  BREAKGLASS_ENABLED=$(env_get BREAKGLASS_ENABLED)
-  if [[ $entra_ready == false ]]; then
-    BREAKGLASS_ENABLED=true
-    if can_ask; then
-      echo
-      note "Microsoft sign-in is set up afterwards, in the browser. Until then you sign in with an"
-      note "emergency (break-glass) admin account, which only works from the addresses you give here."
-    fi
-  elif can_ask; then
-    if confirm "Keep an emergency (break-glass) admin account for when Microsoft sign-in is down?" "$([[ $BREAKGLASS_ENABLED == true ]] && echo y || echo n)"; then
-      BREAKGLASS_ENABLED=true
-    else
-      BREAKGLASS_ENABLED=false
-    fi
-  fi
-  BREAKGLASS_ENABLED=${BREAKGLASS_ENABLED:-false}
-  BREAKGLASS_ALLOWED_CIDRS=$(env_get BREAKGLASS_ALLOWED_CIDRS)
-  if [[ $BREAKGLASS_ENABLED == true ]]; then
-    local cidr_default=$BREAKGLASS_ALLOWED_CIDRS
-    if [[ -z $cidr_default && -n ${SSH_CLIENT:-} ]]; then cidr_default="${SSH_CLIENT%% *}/32"; fi
-    ask BREAKGLASS_ALLOWED_CIDRS "Admin workstation addresses allowed to use it (comma-separated, e.g. 10.10.20.15/32)" "$cidr_default" required
-    [[ $BREAKGLASS_ALLOWED_CIDRS =~ ^[0-9A-Fa-f:./,\ ]+$ ]] || die "'$BREAKGLASS_ALLOWED_CIDRS' doesn't look like addresses (CIDR, comma-separated)."
-  fi
-
-  local tz_default
-  tz_default=$(env_get BUSINESS_TIMEZONE); tz_default=${tz_default:-America/New_York}
-  ask BUSINESS_TIMEZONE "Time zone" "$tz_default" required
-  if [[ -d /usr/share/zoneinfo && ! -f /usr/share/zoneinfo/$BUSINESS_TIMEZONE ]]; then die "unknown time zone '$BUSINESS_TIMEZONE'."; fi
-
-  APP_URL="https://$APP_HOST"; [[ $https_port != 443 ]] && APP_URL="$APP_URL:$https_port"
-  if can_ask; then
-    echo
-    echo "  ${B}Summary${N}"
-    echo "    Address:       $APP_URL"
-    echo "    Certificates:  $TLS_MODE"
-    echo "    Sign-in:       $([[ $entra_ready == true ]] && echo "Microsoft (Entra ID)" || echo "break-glass first, then Microsoft via the setup wizard")$([[ $BREAKGLASS_ENABLED == true ]] && echo ", break-glass from $BREAKGLASS_ALLOWED_CIDRS")"
-    echo "    Data folder:   $ROOT"
-    confirm "Install with these settings?" y || die "nothing was changed."
-  fi
-
-  step "Writing settings"
-  [[ -f $ENV_FILE ]] && cp "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d-%H%M%S)"
   local version
   version=$(git describe --tags --always --dirty 2>/dev/null || true)
-  version=${version:-$(env_get APP_VERSION)}; version=${version:-local}
-  local extra
-  extra=$( [[ -f $ENV_FILE ]] && grep -E '^[A-Z_][A-Z0-9_]*=' "$ENV_FILE" | while IFS= read -r line; do is_known "${line%%=*}" || echo "$line"; done || true)
   {
-    echo "# IT Hub settings, written by install.sh on $(date '+%Y-%m-%d %H:%M'). Re-run ./install.sh to change"
-    echo "# them; lines it doesn't manage (at the end) are kept. Secrets are files in $ROOT/secrets."
-    echo "APP_VERSION=$version"
-    echo "APP_HOST=$APP_HOST"
-    echo "APP_URL=$APP_URL"
-    echo "TLS_MODE=$TLS_MODE"
-    echo "ACME_EMAIL=$ACME_EMAIL"
+    echo "# IT Hub install (written by install.sh). Settings are made in the browser: Admin."
+    echo "APP_VERSION=${version:-$(env_get APP_VERSION | grep . || echo local)}"
     echo "ITHUB_ROOT=$ROOT"
-    echo "ENTRA_TENANT_ID=$ENTRA_TENANT_ID"
-    echo "ENTRA_CLIENT_ID=$ENTRA_CLIENT_ID"
-    echo "BREAKGLASS_ENABLED=$BREAKGLASS_ENABLED"
-    echo "BREAKGLASS_ALLOWED_CIDRS=$BREAKGLASS_ALLOWED_CIDRS"
-    echo "BUSINESS_TIMEZONE=$BUSINESS_TIMEZONE"
-    echo "LOG_LEVEL=$(env_get LOG_LEVEL | grep . || echo info)"
     local k v
-    for k in APP_NAME HTTP_PORT HTTPS_PORT BACKUP_AT EXTRA_CA_FILE; do
+    for k in HTTP_PORT HTTPS_PORT EXTRA_CA_FILE; do
       v=$(env_get "$k"); [[ -n $v ]] && echo "$k=$v"
     done
-    [[ -n $extra ]] && { echo "# Your own additions"; echo "$extra"; }
+    [[ -n $extra ]] && { echo "# Your own additions"; printf '%s' "$extra"; }
   } > "$ENV_FILE.new"
   mv "$ENV_FILE.new" "$ENV_FILE"
   chmod 640 "$ENV_FILE"
   ok ".env written"
+  [[ -n $retired ]] && note "Removed from .env, now set in the browser (Admin):$retired"
 
   local ca_before
   ca_before=$(cksum < .data/build-ca.pem 2>/dev/null || true)
   EXTRA_CA_FILE=$(env_get EXTRA_CA_FILE) ITHUB_ROOT=$ROOT QUIET_PLACEHOLDERS=1 bash scripts/compose-init.sh | sed 's/^/  /'
   # The app reads the firewall CA when it starts, like a secret.
   [[ $(cksum < .data/build-ca.pem) != "$ca_before" ]] && SECRETS_CHANGED=true
-  [[ -n $cf_token ]] && put_secret cloudflare_api_token "$cf_token"
-  [[ -n $entra_secret ]] && put_secret entra_client_secret "$entra_secret"
-  if [[ -n $cert_file ]]; then
-    put_secret tls_cert "$(cat "$cert_file")"
-    put_secret tls_key "$(cat "$key_file")"
-  fi
-  ok "secrets stored in $ROOT/secrets (readable by root and the app only)"
 
   if [[ $NO_BUILD == false ]]; then
     step "Building the images (5 to 15 minutes the first time; later builds reuse most of it)"
@@ -521,99 +370,70 @@ run_install() {
   fi
   wait_for_app 900
 
-  step "Checking HTTPS through Caddy"
-  # Straight to this machine: no proxy from the environment, and the name resolved locally.
-  local curl_opts=(-sS -o /dev/null -w '%{http_code}' --max-time 10 --noproxy '*' --resolve "$APP_HOST:$https_port:127.0.0.1")
-  [[ $TLS_MODE != cloudflare ]] && curl_opts+=(-k)
+  step "Checking IT Hub through Caddy"
   local code="" i
-  for i in $(seq 1 36); do
-    code=$(curl "${curl_opts[@]}" "https://$APP_HOST:$https_port/api/health" 2>/dev/null || true)
+  for i in $(seq 1 24); do
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --noproxy '*' "http://127.0.0.1:$http_port/api/health" 2>/dev/null || true)
     [[ $code == 200 ]] && break
     sleep 5
   done
-  if [[ $code == 200 ]]; then
-    ok "$APP_URL answers$([[ $TLS_MODE == cloudflare ]] && echo " with a valid Let's Encrypt certificate")"
+  if [[ $code == 200 ]]; then ok "IT Hub answers on port $http_port"
   else
-    warn "HTTPS isn't answering yet. Caddy's log:"
+    warn "IT Hub isn't answering through Caddy yet. Caddy's log:"
     dc logs --tail 15 caddy | sed 's/^/    /' || true
-    [[ $TLS_MODE == cloudflare ]] && note "Usually the Cloudflare token (needs Zone → DNS → Edit on the zone) or outbound access to Let's Encrypt."
   fi
 
-  local signin_problem=""
-  if [[ $entra_ready == true ]]; then
-    step "Checking Microsoft sign-in"
-    local result=""
-    for i in 1 2 3; do
-      result=$(entra_health)
-      [[ $result == ok\|* ]] && break
-      sleep 5
-    done
-    case $result in
-      ok\|*) ok "the app reaches Microsoft Entra ID, so sign-in can start" ;;
-      down\|*)
-        signin_problem=${result#*|}
-        warn "Microsoft sign-in can't start: $signin_problem"
-        note "The sign-in button can't work until this is fixed. The app retries on every sign-in, so no"
-        note "restart is needed (except for a new firewall CA: run the installer again for that)." ;;
-      *) warn "couldn't check Microsoft sign-in: ${result#*|}" ;;
-    esac
-  fi
-
-  if [[ $BREAKGLASS_ENABLED == true ]]; then
-    local have
-    have=$(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT count(*) FROM users WHERE kind = 'BREAK_GLASS' AND is_active" 2>/dev/null || echo 0)
-    if [[ $have == 0 ]]; then
-      step "Creating the break-glass admin account"
-      note "Shown ONCE: store it in the password vault and add the TOTP secret to an authenticator app."
-      dc run --rm -T migrate node dist/scripts/breakglass.mjs create breakglass
-    else
-      ok "break-glass account already exists (rotate it: docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass)"
-    fi
-  fi
+  # Microsoft sign-in, once it's set up in the browser: can the app reach Entra ID?
+  local result signin_problem=""
+  result=$(entra_health)
+  case $result in
+    ok\|not\ set\ up*) ;;
+    ok\|*) ok "the app reaches Microsoft Entra ID, so Microsoft sign-in can start" ;;
+    down\|*)
+      signin_problem=${result#*|}
+      warn "Microsoft sign-in can't start: $signin_problem" ;;
+  esac
 
   if [[ -z $(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT 1 FROM system_state WHERE key = 'backup.last_success'" 2>/dev/null) ]]; then
     step "Taking the first backup"
     dc run --rm -T backup once | tail -n 1 | sed 's/^/  /'
   fi
 
-  cat <<EOF
+  local address url
+  address=$(hostname -I 2>/dev/null | awk '{print $1}')
+  address=${address:-"<this server>"}
+  [[ $http_port != 80 ]] && address="$address:$http_port"
+  url=$(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT CASE WHEN h.value #>> '{}' = '' THEN '' WHEN coalesce(t.value #>> '{}', 'none') = 'none' THEN 'http://' || (h.value #>> '{}') ELSE 'https://' || (h.value #>> '{}') END FROM settings h LEFT JOIN settings t ON t.key = 'site.tls' WHERE h.key = 'site.host'" 2>/dev/null || true)
 
-${G}${B}IT Hub is installed: $APP_URL${N}
-
-EOF
-  [[ $TLS_MODE == internal ]] && cat <<EOF
-  ${B}Certificates:${N} install Caddy's root certificate on PCs (e.g. by Group Policy), or browsers warn:
-    $ROOT/data/caddy/caddy/pki/authorities/local/root.crt
-
-EOF
-  if [[ $entra_ready == true ]]; then
+  if [[ $(curl -sS -o /dev/null -w '%{redirect_url}' --max-time 10 --noproxy '*' "http://127.0.0.1:$http_port/sign-in" 2>/dev/null) == */welcome ]]; then
     cat <<EOF
-  ${B}Sign in${N} with Microsoft. In the Entra app registration, the redirect URI must be:
-    $APP_URL/api/auth/callback/entra
-EOF
-    [[ -n $signin_problem ]] && cat <<EOF
-  ${Y}Not working yet:${N} $signin_problem
-  Check it any time at $APP_URL/api/health/deep (the "entra" line).
+
+${G}${B}IT Hub is running.${N} Finish setting it up in a browser, now:
+
+    ${B}http://$address/${N}
+
+  The first person to open it creates the admin account (a password and an authenticator app),
+  so open it before anyone else does. A setup wizard then walks through the address and HTTPS,
+  Microsoft sign-in, sites, settings and the BookStack import.
 EOF
   else
     cat <<EOF
-  ${B}Finish setting up in the browser.${N} Open $APP_URL from an allowed address
-  ($BREAKGLASS_ALLOWED_CIDRS), choose "Emergency access" and sign in with the break-glass account.
-  The setup wizard opens and walks through Microsoft sign-in, sites, settings and the BookStack import.
+
+${G}${B}IT Hub is running${N} at ${B}${url:-http://$address/}${N}
+  Settings are under Admin in the app (Address and HTTPS, Microsoft sign-in, Sites, Settings).
 EOF
+    [[ -n $signin_problem ]] && echo "  ${Y}Microsoft sign-in isn't working:${N} $signin_problem"
   fi
   cat <<EOF
 
   Also:
-    - Internal DNS: point $APP_HOST at this server.
-    - Monitoring: alert on $APP_URL/api/health/deep (status "down" or HTTP 503).
+    - Monitoring: alert on /api/health/deep (status "down" or HTTP 503).
     - Backups run nightly into $ROOT/backups; rehearse a restore with scripts/restore-rehearsal.sh.
 
   Useful commands (from $(pwd)):
     docker compose ps                  status
     docker compose logs -f web worker  logs
-    sudo ./install.sh                  change settings
-    scripts/upgrade.sh <tag>           upgrade to a release
+    sudo git pull && sudo ./install.sh update to the latest version
 EOF
 }
 

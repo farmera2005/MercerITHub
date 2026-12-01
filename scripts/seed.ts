@@ -269,10 +269,15 @@ export async function seedDemo() {
     await tx.systemState.create({
       data: { key: MARKER, value: { at: new Date().toISOString(), pages: pageIds.size } },
     });
-    // A demo install is set up already (test users, sites): don't send its admins to the wizard.
+    // A demo install is set up already (test users, sites): no first-visit page, no wizard.
     await tx.systemState.upsert({
       where: { key: "setup" },
       create: { key: "setup", value: { completedAt: new Date().toISOString(), steps: {} } },
+      update: {},
+    });
+    await tx.systemState.upsert({
+      where: { key: "install.owner" },
+      create: { key: "install.owner", value: { seeded: true } },
       update: {},
     });
     await audit(tx, { action: "seed.demo", entityType: "system", after: { pages: pageIds.size } });

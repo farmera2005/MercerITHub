@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import type { Actor } from "./actor";
-import { config } from "./config";
+import { appUrl, requestOrigin } from "./site";
 import { AppError, ForbiddenError, UnauthorizedError, ValidationError } from "./errors";
 import { logger } from "./logger";
 import { runWithRequestContext, type RequestContext } from "./request-context";
@@ -88,7 +88,7 @@ export function handle<E extends Endpoint>(
       let status = 500;
       try {
         const bearer = request.headers.get("authorization")?.startsWith("Bearer ");
-        if (UNSAFE.has(request.method) && !bearer) assertSameOrigin(request);
+        if (UNSAFE.has(request.method) && !bearer) await assertSameOrigin(request);
 
         const actor = await resolveActor(request);
         if (endpoint.auth !== "public" && !actor) throw new UnauthorizedError();
@@ -147,11 +147,15 @@ async function readJson(request: NextRequest): Promise<unknown> {
   }
 }
 
-/** Cookie-authenticated writes must come from our own origin (CSRF defence). */
-export function assertSameOrigin(request: Request): void {
+/**
+ * Cookie-authenticated writes must come from our own origin (CSRF defence): the site's address,
+ * or before one is set (a fresh install), the host the request itself came in on.
+ */
+export async function assertSameOrigin(request: Request): Promise<void> {
   const origin = request.headers.get("origin");
-  const expected = new URL(config().APP_URL).origin;
-  if (origin !== expected) throw new ForbiddenError("Cross-origin request rejected.");
+  const url = await appUrl();
+  const expected = url ? new URL(url).origin : requestOrigin(request.headers);
+  if (!origin || origin !== expected) throw new ForbiddenError("Cross-origin request rejected.");
 }
 
 export function toProblemResponse(err: unknown, instance?: string): Response {

@@ -32,6 +32,11 @@ test.describe("setup wizard", () => {
     await expect(page).toHaveURL(/\/setup\/welcome$/);
     await page.getByTestId("setup-start").click();
 
+    // Address and HTTPS: APP_URL is set on this server, so there's nothing to change.
+    await expect(page).toHaveURL(/\/setup\/address$/);
+    await expect(page.getByText("The address is set on the server")).toBeVisible();
+    await page.getByTestId("setup-continue").click();
+
     // Microsoft sign-in: set on the server, so read-only; the check reaches the stand-in.
     await expect(page).toHaveURL(/\/setup\/microsoft$/);
     await expect(page.getByLabel("Directory (tenant) ID")).toBeDisabled();
@@ -76,6 +81,7 @@ test.describe("setup wizard", () => {
     await expect(page).toHaveURL(/\/setup\/finish$/);
     const summary = page.getByTestId("setup-summary");
     await expect(summary.getByRole("listitem")).toHaveText([
+      "DoneAddress and HTTPS",
       "DoneMicrosoft sign-in",
       "DoneSites",
       "DoneSettings and alerts",

@@ -20,7 +20,8 @@ const Problem = z
   })
   .meta({ id: "Problem", description: "RFC 9457 problem details" });
 
-export function buildOpenApiDocument() {
+/** `serverUrl`: the site's address (or the one the request used, before it's set). */
+export function buildOpenApiDocument(serverUrl = "/") {
   const paths: ZodOpenApiPathsObject = {};
   for (const e of allEndpoints) {
     const op: ZodOpenApiOperationObject = {
@@ -45,7 +46,7 @@ export function buildOpenApiDocument() {
   return createDocument({
     openapi: "3.1.0",
     info: { title: `${config().APP_NAME} API`, version: "1" },
-    servers: [{ url: config().APP_URL }],
+    servers: [{ url: serverUrl }],
     components: {
       securitySchemes: {
         session: { type: "apiKey", in: "cookie", name: "ithub.session_token" },

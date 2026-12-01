@@ -27,6 +27,7 @@ async function main() {
 
   // The other specs expect admins to land on the home page; setup-wizard.spec.ts reopens the wizard.
   await db.systemState.create({ data: { key: "setup", value: { completedAt: new Date().toISOString(), steps: {} } } });
+  await db.systemState.create({ data: { key: "install.owner", value: { seeded: true } } }); // no first-visit page
   const creds = await provisionBreakGlass("breakglass", { password: BREAKGLASS_PASSWORD });
   mkdirSync(dirname(BREAKGLASS_STATE_FILE), { recursive: true });
   writeFileSync(

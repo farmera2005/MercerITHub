@@ -5,14 +5,17 @@ import { z } from "zod";
 import { serverAction } from "@/server/actions";
 import { checkEntraSetup, latestMicrosoftSignIn, saveEntraSettings } from "./entra-setup";
 import {
+  BreakGlassAddressesInput,
   FinishSetupInput,
   GeneralSettingsInput,
   SaveEntraSettingsInput,
+  SaveSiteInput,
   SetSiteActiveInput,
   SetupStepInput,
   SiteInput,
 } from "./schemas";
-import { finishSetup, recordSetupStep, saveGeneralSettings } from "./setup";
+import { finishSetup, recordSetupStep, saveBreakGlassAddresses, saveGeneralSettings } from "./setup";
+import { checkHttps, saveSiteSettings, writeCaddyConfig } from "./site-setup";
 import { saveSite, setSiteActive } from "./sites";
 
 /** Server actions behind the setup wizard and the matching Admin pages. Admins only. */
@@ -75,4 +78,33 @@ export const recordSetupStepAction = serverAction(
   admin,
 );
 
-export const finishSetupAction = serverAction(FinishSetupInput, (actor, input) => finishSetup(actor, input), admin);
+export const finishSetupAction = serverAction(
+  FinishSetupInput,
+  async (actor, input) => {
+    await finishSetup(actor, input);
+    // With HTTPS on, plain HTTP by IP address now redirects to the address.
+    await writeCaddyConfig();
+  },
+  admin,
+);
+
+export const saveSiteSettingsAction = serverAction(
+  SaveSiteInput,
+  async (actor, input) => {
+    const view = await saveSiteSettings(actor, input);
+    revalidatePath("/", "layout");
+    return { url: view.url, tls: view.tls };
+  },
+  admin,
+);
+
+export const checkHttpsAction = serverAction(z.object({}), () => checkHttps(), admin);
+
+export const saveBreakGlassAddressesAction = serverAction(
+  BreakGlassAddressesInput,
+  async (actor, input) => {
+    await saveBreakGlassAddresses(actor, input);
+    revalidatePath("/admin/settings");
+  },
+  admin,
+);

@@ -10,11 +10,9 @@ services:
   caddy:
     build: !reset null
     image: ${DOCKERHUB_PREFIX:-docker.io/}library/caddy:2
+    command: !reset null # the image's default: /etc/caddy/Caddyfile, i.e. Caddyfile.dev below
     ports: !override
       - "8443:8443"
-    environment:
-      APP_HOST: localhost
-      ACME_EMAIL: dev@localhost
     volumes:
       - ./docker/caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
       - ${ITHUB_ROOT:-./.data/compose}/data/caddy:/data

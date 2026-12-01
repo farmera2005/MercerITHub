@@ -14,7 +14,26 @@ const optionalGuid = z.union([
  * Admin-editable settings. Every key has a zod schema and a default; values live in the
  * `settings` table. Never put secrets here: they go to stored-secrets.ts (or Docker secrets).
  */
+const hostname = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|\d{1,3}(?:\.\d{1,3}){3})$/,
+    "Enter a host name like ithub.example.com (no https://, no path), or an IP address.",
+  );
+const cidr = z
+  .string()
+  .trim()
+  .regex(/^[0-9a-fA-F:.]+(?:\/\d{1,3})?$/, "Enter addresses like 10.10.20.15 or 10.10.20.0/24.");
+
 export const settingDefinitions = {
+  // The site's address and HTTPS (server/site.ts; APP_URL in .env wins). Caddy follows these.
+  "site.host": { schema: z.union([z.literal(""), hostname]), default: "" },
+  "site.tls": { schema: z.enum(["none", "cloudflare", "custom", "internal"]), default: "none" as const },
+  "site.acmeEmail": { schema: z.union([z.literal(""), z.email()]), default: "" },
+  // Where the break-glass admin may sign in from (decision 8; BREAKGLASS_ALLOWED_CIDRS wins).
+  "breakglass.allowedCidrs": { schema: z.array(cidr).max(50), default: [] as string[] },
   // Microsoft sign-in, when the installer didn't set them (.env wins; see server/entra.ts).
   "entra.tenantId": { schema: optionalGuid, default: "" },
   "entra.clientId": { schema: optionalGuid, default: "" },

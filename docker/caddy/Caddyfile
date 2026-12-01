@@ -1,9 +1,4 @@
-# Production reverse proxy. TLS_MODE (set by install.sh in .env) picks how certificates are made:
-#   cloudflare  Let's Encrypt via a Cloudflare DNS challenge (the hostname resolves only on the
-#               internal network, so the HTTP challenge can't work). Needs the cloudflare_api_token secret.
-#   custom      Your own certificate: the tls_cert (full chain, PEM) and tls_key secrets.
-#   internal    Caddy's own certificate authority. Browsers trust it once its root certificate
-#               (data/caddy/caddy/pki/authorities/local/root.crt) is installed on the PCs.
+# Written by IT Hub from Admin → Address and HTTPS. Don't edit: every save replaces it.
 {
 	servers {
 		# Only Caddy's own view of the client counts; client-sent X-Forwarded-For is replaced.
@@ -11,24 +6,7 @@
 	}
 }
 
-(tls-cloudflare) {
-	tls {$ACME_EMAIL} {
-		dns cloudflare {file./run/secrets/cloudflare_api_token}
-		resolvers 1.1.1.1 1.0.0.1
-	}
-}
-
-(tls-custom) {
-	tls /run/secrets/tls_cert /run/secrets/tls_key
-}
-
-(tls-internal) {
-	tls internal
-}
-
-{$APP_HOST} {
-	import tls-{$TLS_MODE:cloudflare}
-
+(app) {
 	encode zstd gzip
 	request_body {
 		max_size 60MB
@@ -44,4 +22,9 @@
 		output stdout
 		format json
 	}
+}
+
+# No HTTPS yet: plain HTTP, any name or IP address.
+:80 {
+	import app
 }

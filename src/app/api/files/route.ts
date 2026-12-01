@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     async () => {
       try {
         // Cookie sessions must come from our own pages (CSRF); API tokens can't be forged by a page.
-        if (!request.headers.get("authorization")?.startsWith("Bearer ")) assertSameOrigin(request);
+        if (!request.headers.get("authorization")?.startsWith("Bearer ")) await assertSameOrigin(request);
         const actor = await resolveActor(request);
         if (!actor) throw new UnauthorizedError();
         const form = await request.formData().catch(() => {

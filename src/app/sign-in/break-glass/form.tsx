@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
 
-export function BreakGlassForm() {
+export function BreakGlassForm({ username }: { username?: string }) {
   const router = useRouter();
   const [step, setStep] = useState<"password" | "totp">("password");
   const [error, setError] = useState<string>();
@@ -48,7 +48,7 @@ export function BreakGlassForm() {
         <form action={submitPassword} className="grid gap-3">
           <div className="grid gap-1.5">
             <Label htmlFor="username">Username</Label>
-            <Input id="username" name="username" autoComplete="username" required />
+            <Input id="username" name="username" autoComplete="username" defaultValue={username} required />
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="password">Password</Label>

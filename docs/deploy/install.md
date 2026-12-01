@@ -4,7 +4,7 @@ This guide sets up the production stack on the HQ Linux VM. It assumes Ubuntu Se
 
 Related: [secrets.md](secrets.md) · [entra-app-registration.md](entra-app-registration.md) · [../ops/upgrade.md](../ops/upgrade.md) · [../ops/backup.md](../ops/backup.md)
 
-**In short:** prepare the VM (sections 1 to 4), clone the code, run `sudo ./install.sh`, then finish in the browser with the [setup wizard](#7-finish-in-the-browser-setup-wizard). To look around first, run `./install.sh --trial` on any computer with Docker ([Trying it first](#trying-it-first)).
+**In short:** prepare the VM (sections 1 to 4), clone the code, run `sudo ./install.sh` (it asks nothing), then open the address it prints and [finish in the browser](#7-finish-in-the-browser). To look around first, run `./install.sh --trial` on any computer with Docker ([Trying it first](#trying-it-first)).
 
 ## 1. The VM
 
@@ -91,85 +91,70 @@ cd /srv/ithub/app
 sudo ./install.sh
 ```
 
-It checks the machine first (Docker and Compose versions, memory, free disk, ports 80 and 443), then asks:
+It asks nothing (decision 25). It checks the machine (Docker and Compose versions, memory, free disk, ports 80 and 443) and HTTPS from the image builds (see [§4](#4-firewall-fortigate-rules)), then:
 
-| Question | Notes |
-|---|---|
-| Address | The internal DNS name, e.g. `ithub.mercerlandmark.com` (decision 3). |
-| Certificates | See [Certificates](#certificates) below. Let's Encrypt through Cloudflare is the default. |
-| Break-glass addresses | The admin workstations allowed to use the emergency (break-glass) admin account, e.g. `10.10.20.15/32`. You use it to sign in the first time, before Microsoft sign-in is set up. |
-| Time zone | Default `America/New_York`. |
-
-If the firewall inspects TLS, it uses this VM's certificate store when that already trusts the firewall, and otherwise asks for the firewall's CA certificate (see [§4](#4-firewall-fortigate-rules)).
-
-Then it does the rest and reports each step:
-
-1. Writes the settings to `.env` and the secrets to `/srv/ithub/secrets` (readable only by root and the app).
+1. Writes a short `.env` (where the data lives, the version, the firewall CA if there is one) and generates the internal secrets in `/srv/ithub/secrets`.
 2. Builds the images: 5 to 15 minutes the first time.
-3. Starts the stack and waits until the database is migrated and the app and worker are healthy.
-4. Checks HTTPS through Caddy, and, once Microsoft sign-in is set up, that the app can reach Microsoft Entra ID. If it can't, it says why; see [If "Sign in with Microsoft" doesn't work](#if-sign-in-with-microsoft-doesnt-work).
-5. Creates the break-glass admin if it's on, and shows its password, TOTP secret and backup codes **once**. Store them in the password vault, and enrol the TOTP secret in an authenticator app kept with the vault.
-6. Takes the first backup.
-7. Prints the address and how to sign in to finish setting up.
+3. Starts the stack, waits until the database is migrated and the app and worker are healthy, and checks IT Hub answers through Caddy on port 80.
+4. Takes the first backup.
+5. Prints the address to open: `http://<this server's IP>/`.
 
-**Run it again any time** to change something, for example the certificate. Current values are the defaults, and pressing Enter at a secret keeps the stored one. Nothing is lost on a re-run: data, secrets, the break-glass account and anything you added to `.env` yourself all stay.
+The one exception to "asks nothing": if the firewall inspects TLS and this VM doesn't already trust its CA, the image builds can't download anything, so it asks for the CA certificate file before building.
+
+**Open the address straight away.** On a new install, the first person to open it creates the admin account.
+
+**Run it again** after `git pull` to update, or to repair: nothing is lost. Settings older versions kept in `.env` (address, certificates, Entra IDs, break-glass) are taken out of it, since they're set in the browser now; the old file is kept as `.env.bak-<date>`. Options: `--root DIR` puts data somewhere other than `/srv/ithub`; `--no-build` reuses images already built; `--check` only checks the machine.
+
+### What the installer does, by hand
+
+For reference:
+
+```bash
+sudo scripts/compose-init.sh                     # folders, ownership, internal secrets, Caddy's first config
+                                                 # (behind a TLS-inspecting firewall: sudo EXTRA_CA_FILE=/path/ca.pem scripts/compose-init.sh)
+sudo docker compose build
+sudo docker compose up -d
+sudo docker compose ps                           # services "healthy" / "running"; migrate "exited (0)"
+sudo docker compose run --rm backup once
+```
+
+## 7. Finish in the browser
+
+### First visit: the admin account
+
+Open `http://<this server's IP>/`. A brand-new install shows **Welcome to IT Hub**: choose a username and password, then add the account to an authenticator app (scan the QR code) and keep the backup codes in the password vault. This is the emergency (break-glass) admin account (decision 8). Its sign-in works only from the address you created it from, to start with; the wizard lets you add others.
+
+This page only exists until that account (or any admin) has signed in. If someone created an account but never signed in with it, the next visitor can start over.
+
+### The setup wizard
+
+After signing in, the setup wizard opens, and keeps opening for admins until someone finishes it:
+
+| Step | What you do |
+|---|---|
+| Address and HTTPS | The name people will use (create its record on the internal DNS servers), and where the HTTPS certificate comes from: see [Certificates](#certificates). IT Hub works over plain HTTP until then, and keeps answering by IP address until the wizard is finished, so nobody is locked out while DNS or the certificate isn't ready. **Check HTTPS** connects as a browser would and says which certificate it got. |
+| Microsoft sign-in | Register the app in Entra ID (the page lists each step, with the redirect URI and role names to copy), then enter the tenant ID, client ID and secret. Entra only accepts an `https://` redirect URI, so do the address step first. **Save and check** tests each part with Microsoft and says exactly what's wrong, such as a wrong secret or missing admin consent. **Test a Microsoft sign-in** waits while you sign in as an Admin in a private window. |
+| Sites | Your sites, their division, and the Entra office locations that mean each one. People are matched straight away; office locations the directory sync found without a site are listed to pick from. |
+| Settings and alerts | Upload size, page review interval, the "due soon" window, where the break-glass account may sign in from, who to email about its use. |
+| BookStack import | Optional: the old BookStack's address and an API token. Start with a dry run. |
+| Finish | A summary. Finishing makes plain HTTP by IP address redirect to the HTTPS address. Once an Admin has signed in with Microsoft, you can turn the break-glass account off here, or keep it for emergencies. |
+
+Any step can be skipped. Everything stays editable afterwards under Admin (Address and HTTPS, Microsoft sign-in, Sites, Settings), and Admin → Setup wizard reopens it. Secrets typed in (the Entra client secret, the Cloudflare token, a certificate's private key) are stored encrypted in the database (decision 24).
 
 ### Certificates
 
 | Choice | When | You provide |
 |---|---|---|
-| **Let's Encrypt through Cloudflare** (`TLS_MODE=cloudflare`) | Default. The hostname is a real public domain whose DNS is on Cloudflare, resolved only internally (decision 3). | An email address for expiry notices, and a Cloudflare API token: My Profile → API Tokens → "Edit zone DNS" template, limited to the one zone. |
-| **Your own certificate** (`custom`) | You have an internal CA or a purchased certificate. | The certificate (PEM, full chain) and private key files. Re-run the installer to replace them before they expire. |
-| **Caddy's own CA** (`internal`) | A test install, or no Cloudflare. | Nothing. Install Caddy's root certificate (`/srv/ithub/data/caddy/caddy/pki/authorities/local/root.crt`) on PCs, for example by Group Policy, or browsers will warn. |
-
-### Unattended install
-
-`--yes` asks nothing. Settings come from `.env` (start from [`compose.env.example`](../../compose.env.example)) or from environment variables with the same names. Secret values come from `CLOUDFLARE_API_TOKEN` and `TLS_CERT_FILE` / `TLS_KEY_FILE` (file paths). Microsoft sign-in is normally set up in the setup wizard; an unattended install can set it instead with `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` and `ENTRA_CLIENT_SECRET`, which then take priority over the wizard:
-
-```bash
-sudo cp compose.env.example .env && sudo nano .env      # APP_HOST, TLS_MODE, ACME_EMAIL, BREAKGLASS_ALLOWED_CIDRS
-sudo --preserve-env=CLOUDFLARE_API_TOKEN ./install.sh --yes
-```
-
-Read secrets into variables with `read -rs CLOUDFLARE_API_TOKEN; export CLOUDFLARE_API_TOKEN` so they don't end up in shell history.
-
-Other options: `--root DIR` puts data somewhere other than `/srv/ithub`; `--no-build` reuses images already built; `--check` only checks the machine.
-
-### What the installer does, by hand
-
-For reference, or if you'd rather not use it:
-
-```bash
-sudo scripts/compose-init.sh                     # folders and ownership; generates internal secrets
-                                                 # (behind a TLS-inspecting firewall: sudo EXTRA_CA_FILE=/path/ca.pem scripts/compose-init.sh)
-sudo cp compose.env.example .env && sudo nano .env
-# fill in the secret files you need in /srv/ithub/secrets (see secrets.md)
-sudo docker compose build
-sudo docker compose up -d
-sudo docker compose ps                           # services "healthy" / "running"; migrate "exited (0)"
-sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs create breakglass
-sudo docker compose run --rm backup once
-```
-
-## 7. Finish in the browser (setup wizard)
-
-Open the address from one of the break-glass addresses, choose **Emergency access** and sign in with the break-glass account the installer showed (password and authenticator code). The setup wizard opens, and keeps opening for admins until someone finishes it:
-
-| Step | What you do |
-|---|---|
-| Microsoft sign-in | Register the app in Entra ID (the page lists each step, with the redirect URI and role names to copy), then enter the tenant ID, client ID and secret. **Save and check** tests each part with Microsoft and says exactly what's wrong, such as a wrong secret or missing admin consent. **Test a Microsoft sign-in** waits while you sign in as an Admin in a private window. |
-| Sites | Your sites, their division, and the Entra office locations that mean each one. People are matched straight away; office locations the directory sync found without a site are listed to pick from. |
-| Settings and alerts | Upload size, page review interval, the "due soon" window, who to email about break-glass use. |
-| BookStack import | Optional: the old BookStack's address and an API token. Start with a dry run. |
-| Finish | A summary. Once an Admin has signed in with Microsoft, you can turn the break-glass account off here, or keep it for emergencies. |
-
-Any step can be skipped. Everything stays editable afterwards under Admin (Microsoft sign-in, Sites, Settings), and Admin → Setup wizard reopens it. The client secret is stored encrypted in the database (decision 24); a secret file from the installer, if there is one, takes priority.
+| **Let's Encrypt through Cloudflare** | The address is a real domain whose DNS is on Cloudflare, even if it resolves only internally (decision 3). | An email address for expiry notices, and a Cloudflare API token: My Profile → API Tokens → "Edit zone DNS" template, limited to the one zone. The certificate arrives within a minute or so. |
+| **Your own certificate** | You have an internal CA or a purchased certificate. | The certificate (PEM, full chain) and its private key, pasted in. They're checked against each other and the address. Paste a new one before it expires. |
+| **Caddy's own CA** | No Cloudflare and no internal CA, or a test install. | Nothing. Install Caddy's root certificate on the PCs, for example by Group Policy: it's at `http://<address>/ithub-root-ca.crt`. |
+| **No HTTPS** | To start with. | Nothing, but Microsoft sign-in won't work. |
 
 ## 8. After installing
 
 - **DNS:** create the A record for the address on the internal DNS servers, pointing at the VM.
 - **Microsoft sign-in:** if you skipped it in the wizard, finish it under Admin → Microsoft sign-in ([entra-app-registration.md](entra-app-registration.md) has the full registration guide). Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
-- **Break-glass (decision 8):** sign-in is only offered to addresses in `BREAKGLASS_ALLOWED_CIDRS`. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
+- **Break-glass (decision 8):** sign-in is only offered to the addresses in Admin → Settings. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
 - **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
 - **Updates:** see [Updating](#updating) below.
 
@@ -186,7 +171,7 @@ When the button shows "The server can't reach Microsoft right now", the app can'
 
 The app retries on every sign-in, so once the network is fixed the button works without a restart. A new firewall CA needs the installer re-run (it restarts the app).
 
-If the sign-in page says "Open IT Hub at its own address", it was opened by IP address or another name: sign-in only works at the address set during install (`APP_URL`).
+If the sign-in page says "Open IT Hub at its own address", it was opened by IP address or another name: sign-in only works at the address set in Admin → Address and HTTPS.
 
 ### Updating
 
@@ -205,7 +190,7 @@ If `git pull` says "You are not currently on a branch", the clone is pinned to a
 
 ## 9. Monitoring (SolarWinds)
 
-Add an HTTP(S) monitor on `https://<APP_HOST>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check: when it's down, nobody can sign in with Microsoft. Container logs are JSON on stdout (`docker compose logs -f web worker`).
+Add an HTTP(S) monitor on `https://<address>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check: when it's down, nobody can sign in with Microsoft. Container logs are JSON on stdout (`docker compose logs -f web worker`).
 
 ## Trying it first
 

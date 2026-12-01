@@ -3,6 +3,7 @@ import { zipSync } from "fflate";
 import type { Actor } from "@/server/actor";
 import { audit } from "@/server/audit";
 import { config } from "@/server/config";
+import { baseUrlFor } from "@/server/site";
 import { AppError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { mutate } from "@/server/mutate";
@@ -26,7 +27,9 @@ export interface ExportFile {
 const FILE_ID = /\/api\/files\/([0-9a-f-]{36})/;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const appUrl = () => config().APP_URL.replace(/\/$/, "");
+/** The site's address for absolute links; set at the start of each render (exports run in the worker). */
+let base = "";
+const appUrl = () => base;
 
 interface Image {
   id: string;
@@ -67,6 +70,7 @@ function linkRewriter(b: ExportBundle) {
 // ── HTML (and PDF)
 
 export async function renderHtml(actor: Actor, b: ExportBundle): Promise<string> {
+  base = await baseUrlFor();
   const pages = pagesOf(b);
   const imageIds = pages.flatMap((p) =>
     [...p.html.matchAll(new RegExp(`<img\\b[^>]*\\bsrc="${FILE_ID.source}"`, "g"))].map((m) => m[1]!),
@@ -187,6 +191,7 @@ function imageIdsIn(doc: PMDoc): string[] {
 }
 
 async function renderMarkdown(actor: Actor, b: ExportBundle): Promise<ExportFile> {
+  base = await baseUrlFor();
   const rewrite = linkRewriter(b);
   const pages = pagesOf(b);
   const zip = b.type !== "PAGE";

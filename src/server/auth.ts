@@ -11,10 +11,12 @@ import { audit } from "./audit";
 import { config, readSecret } from "./config";
 import { sha256Hex } from "./crypto";
 import { db } from "./db";
+import { breakGlassPolicy } from "./breakglass-policy";
 import { entraDiscoveryUrl, entraReady, loadEntraSettings, NO_ENTRA, type EntraSettings } from "./entra";
 import { logger } from "./logger";
 import { mutate } from "./mutate";
 import { cidrList, clientIp, ipInList } from "./net";
+import { appUrl, requestOrigin } from "./site";
 
 export const ENTRA_PROVIDER_ID = "entra";
 export const SESSION_IDLE_SECONDS = 8 * 3600;
@@ -131,12 +133,11 @@ async function applyEntraSignIn(userId: string, tenantId: string): Promise<void>
   });
 }
 
-function createAuth(opts: { forScripts?: boolean; entra: EntraSettings }) {
-  const { entra } = opts;
+function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: string }) {
+  const { entra, url } = opts;
   const c = config();
   const secret = readSecret("auth_secret");
   if (!secret && c.NODE_ENV === "production") throw new Error("auth_secret is not configured");
-  const allowed = cidrList(c.BREAKGLASS_ALLOWED_CIDRS);
 
   const entraProvider: GenericOAuthConfig = {
     providerId: ENTRA_PROVIDER_ID,
@@ -164,9 +165,11 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings }) {
 
   return betterAuth({
     appName: c.APP_NAME,
-    baseURL: c.APP_URL,
+    // Before the address is set (a fresh install, over plain HTTP), whatever host the browser
+    // used; afterwards only the address (decision 25).
+    baseURL: url ?? { allowedHosts: ["*"], protocol: "http" },
     secret: secret ?? "development-only-auth-secret-change-me-0000",
-    trustedOrigins: [c.APP_URL],
+    trustedOrigins: url ? [url] : (request) => [request ? requestOrigin(request.headers) : undefined],
     database: prismaAdapter(db, { provider: "postgresql" }),
     disabledPaths: DISABLED_PATHS,
     emailAndPassword: { enabled: false },
@@ -227,11 +230,12 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings }) {
         if (!isBreakglassPath || !ctx.request) return; // server-side calls (CLI) skip the gate
         const ip = requestIp(ctx);
         const username = typeof ctx.body?.username === "string" ? ctx.body.username : undefined;
-        if (!c.BREAKGLASS_ENABLED || !ipInList(ip, allowed)) {
+        const policy = await breakGlassPolicy();
+        if (!policy.enabled || !ipInList(ip, cidrList(policy.allowed))) {
           await breakglassEvent("blocked", {
             ip,
             username,
-            reason: c.BREAKGLASS_ENABLED ? "ip_not_allowed" : "disabled",
+            reason: policy.enabled ? "ip_not_allowed" : "disabled",
           });
           throw new APIError("FORBIDDEN", { message: "Break-glass sign-in is not available here." });
         }
@@ -282,23 +286,26 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings }) {
 type Auth = ReturnType<typeof createAuth>;
 const globalForAuth = globalThis as unknown as { __ithubAuth?: { key: string; auth: Auth } };
 
-/** Changes whenever the Microsoft sign-in settings do (the secret only as a hash). */
-function entraKey(e: EntraSettings): string {
-  return [e.tenantId ?? "", e.clientId ?? "", e.clientSecret ? sha256Hex(e.clientSecret) : ""].join("|");
+/** Changes whenever the Microsoft sign-in settings or the address do (the secret only as a hash). */
+function authKey(e: EntraSettings, url: string | undefined): string {
+  return [e.tenantId ?? "", e.clientId ?? "", e.clientSecret ? sha256Hex(e.clientSecret) : "", url ?? ""].join("|");
 }
 
 /**
  * The Better Auth instance, created on first use (never at import/build time) and rebuilt when
- * the Microsoft sign-in settings change, e.g. after the setup wizard saves them.
+ * the Microsoft sign-in settings or the site's address change, e.g. after the setup wizard saves them.
  */
 export async function getAuth(): Promise<Auth> {
-  const entra = await loadEntraSettings();
-  const key = entraKey(entra);
-  if (globalForAuth.__ithubAuth?.key !== key) globalForAuth.__ithubAuth = { key, auth: createAuth({ entra }) };
+  const [entra, url] = await Promise.all([loadEntraSettings(), appUrl()]);
+  const key = authKey(entra, url);
+  if (globalForAuth.__ithubAuth?.key !== key) globalForAuth.__ithubAuth = { key, auth: createAuth({ entra, url }) };
   return globalForAuth.__ithubAuth.auth;
 }
 
-/** An instance for CLI scripts and tests (no Next.js request, so no next/headers cookies, no Entra). */
+/**
+ * An instance for server-side account setup (CLI scripts, the first-visit page, tests): no
+ * Next.js cookies, no Entra. It never serves a browser, so its base URL is only nominal.
+ */
 export function createScriptAuth() {
-  return createAuth({ forScripts: true, entra: NO_ENTRA });
+  return createAuth({ forScripts: true, entra: NO_ENTRA, url: "http://localhost" });
 }

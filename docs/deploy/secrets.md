@@ -2,7 +2,7 @@
 
 Secrets are files in `/srv/ithub/secrets` (on the encrypted data disk), mounted into containers as Docker secrets at `/run/secrets/<name>`. They are never in `.env`, the repository, or images.
 
-**`sudo ./install.sh` looks after them:** it generates the internal ones and asks for the others (the Cloudflare token, your certificate files). To change one later, run it again and enter the new value. The **Entra client secret** is normally entered in the setup wizard (Admin → Microsoft sign-in) and stored encrypted in the database with `app_encryption_key` (decision 24); a file here, if not empty, takes priority. Underneath, `scripts/compose-init.sh` creates the folder, generates the internal secrets and creates empty placeholders for the rest.
+**`sudo ./install.sh` generates the internal ones.** Secrets for outside services are typed into the browser instead (the setup wizard, or Admin): the Entra client secret, the Cloudflare API token and a certificate's private key. They're stored encrypted in the database with `app_encryption_key` (decisions 24 and 25), never shown again, and audited without the value. A non-empty `entra_client_secret` file here still takes priority over the one in the database. Underneath, `scripts/compose-init.sh` creates the folder, generates the internal secrets and creates empty placeholders for the rest.
 
 | Secret file | Used by | How to get it |
 |-------------|---------|---------------|
@@ -10,15 +10,15 @@ Secrets are files in `/srv/ithub/secrets` (on the encrypted data disk), mounted 
 | `auth_secret` | web | Generated. Signs session cookies; changing it signs everyone out. |
 | `app_encryption_key` | web, worker | Generated (32 random bytes, base64). Encrypts webhook and TOTP secrets in the database. **Back it up with the database**: encrypted values can't be read without it. |
 | `entra_client_secret` | web, worker | Optional: normally entered in the setup wizard instead. Client secret of the Entra app registration ([entra-app-registration.md](entra-app-registration.md)). Note its expiry date; rotate before it expires. |
-| `cloudflare_api_token` | caddy | Only with `TLS_MODE=cloudflare`. Cloudflare dashboard → My Profile → API Tokens → Create Token → "Edit zone DNS" template, limited to the one zone. |
-| `tls_cert`, `tls_key` | caddy | Only with `TLS_MODE=custom`: your certificate (PEM, full chain) and its private key. |
 | `bookstack_token_id`, `bookstack_token_secret` | worker | BookStack → your profile → API Tokens (an account that can see everything to be imported). Only needed while importing. |
+
+The Cloudflare token and a custom certificate and key are entered in Admin → Address and HTTPS; the app gives Caddy its own copy in `/srv/ithub/data/caddy-config` (readable only by root and the app).
 
 Later phases add: Graph mail credentials (Phase 2), `anthropic_api_key` and `voyage_api_key` (Phase 3), Teams bot credentials (Phase 4).
 
 ## Editing a secret by hand
 
-`sudo ./install.sh` is the easy way. By hand:
+For the files above (the browser is the way for the others). By hand:
 
 ```bash
 sudo sh -c 'printf "%s" "NEW-VALUE" > /srv/ithub/secrets/entra_client_secret'
