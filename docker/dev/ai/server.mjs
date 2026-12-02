@@ -11,56 +11,15 @@
 // Test controls: GET /_test/requests (what was received, keys removed), POST /_test/reset,
 // POST /_test/fail {"path": "/v1/messages", "status": 500, "times": 1}, GET /healthz.
 // In a request: "[[refuse]]" in the user text makes Claude refuse; the key "bad-key" is refused.
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { embedText, overlap, tokens } from "./embed.mjs";
 
 const PORT = Number(process.env.AI_STANDIN_PORT ?? 4700);
 const DIMS = 1024;
 
 let received = [];
 let failures = [];
-
-// ── text helpers
-const STOP = new Set(
-  "a an the and or of to in on for with is are was be by at as it this that from how do does i my our your we you can not no what when where which who why will".split(
-    " ",
-  ),
-);
-const stem = (w) => w.replace(/(ing|ed|es|s)$/, "");
-const words = (t) =>
-  (
-    String(t)
-      .toLowerCase()
-      .match(/[a-z0-9]{2,}/g) ?? []
-  )
-    .filter((w) => !STOP.has(w))
-    .map(stem);
-const tokens = (t) => Math.max(1, Math.ceil(String(t).length / 4));
-
-function hash(s) {
-  return createHash("sha256").update(s).digest();
-}
-
-/** Feature hashing: each word adds ±1 to two dimensions; L2-normalized. */
-function embedText(text, dims = DIMS) {
-  const v = new Array(dims).fill(0);
-  const ws = words(text);
-  for (const w of ws) {
-    const h = hash(w);
-    for (let k = 0; k < 2; k++) {
-      const i = h.readUInt32BE(k * 4) % dims;
-      v[i] += h[8 + k] & 1 ? 1 : -1;
-    }
-  }
-  if (!ws.length) v[0] = 1;
-  const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;
-  return v.map((x) => x / norm);
-}
-
-const overlap = (a, b) => {
-  const B = new Set(words(b));
-  return words(a).filter((w) => B.has(w)).length;
-};
 
 // ── request parsing
 function userParts(body) {

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SensitiveBadge } from "@/features/docs/components/status-badge";
 import { SearchInput } from "@/features/docs/search/parse";
-import { searchDocs } from "@/features/docs/search/service";
+import { hybridSearchDocs } from "@/features/ai/hybrid-search";
 import { Snippet } from "@/features/docs/search/snippet";
 import { tagIndex } from "@/features/docs/service/metadata";
 import { listBooks, listShelves } from "@/features/docs/service/tree";
@@ -27,12 +27,12 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
   const parsedInput = SearchInput.safeParse(raw);
   const input = parsedInput.success ? parsedInput.data : SearchInput.parse({ q: raw.q?.slice(0, 500) ?? "" });
   const [response, books, shelves, tags] = await Promise.all([
-    searchDocs(actor, input),
+    hybridSearchDocs(actor, input),
     listBooks(actor),
     listShelves(actor),
     tagIndex(actor),
   ]);
-  const { results, total, page, pageSize, ms } = response;
+  const { results, total, page, pageSize, ms, semantic } = response;
   const pages = Math.ceil(total / pageSize);
   const link = (p: number) => {
     const params = new URLSearchParams({ ...raw, page: String(p) });
@@ -112,6 +112,11 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
         <p className="text-muted-foreground text-sm" data-testid="search-summary">
           {total === 0 ? "No results." : `${total} result${total === 1 ? "" : "s"}`}
           {total > 0 && <span className="ml-1">({ms} ms)</span>}
+          {semantic && (
+            <span className="ml-1" data-testid="search-semantic">
+              · includes pages that match by meaning
+            </span>
+          )}
         </p>
       )}
 

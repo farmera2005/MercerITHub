@@ -49,6 +49,14 @@ export const queues = {
       send: z.object({ emailId: z.uuid() }),
     },
   },
+  ai: {
+    description: "The AI layer: indexing the docs, embeddings",
+    jobs: {
+      indexPage: z.object({ pageId: z.uuid() }),
+      embedPending: z.object({}).optional(),
+      reindexAll: z.object({}).optional(),
+    },
+  },
   maintenance: {
     description: "Housekeeping: purges, reports, permission checks",
     jobs: {

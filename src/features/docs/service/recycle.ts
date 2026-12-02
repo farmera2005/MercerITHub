@@ -1,4 +1,5 @@
 import "server-only";
+import { queueIndexPage } from "@/features/ai/indexing";
 import type { z } from "zod";
 import type { Actor } from "@/server/actor";
 import { audit } from "@/server/audit";
@@ -101,6 +102,10 @@ export async function restoreEntity(actor: Actor, input: z.output<typeof Restore
       await tx.chapter.updateMany({ where: { bookId: b.id, deletedAt: b.deletedAt }, data: live });
       await tx.page.updateMany({ where: { bookId: b.id, deletedAt: b.deletedAt }, data: live });
       await tx.book.update({ where: { id: b.id }, data: live });
+      queueIndexPage(
+        (await tx.page.findMany({ where: { bookId: b.id }, select: { id: true } })).map((x) => x.id),
+        0,
+      );
       name = b.name;
     } else if (input.type === "CHAPTER") {
       const c = await tx.chapter.findFirst({ where: { id: input.id, deletedAt: { not: null } } });
@@ -108,6 +113,10 @@ export async function restoreEntity(actor: Actor, input: z.output<typeof Restore
       await tx.page.updateMany({ where: { chapterId: c.id, deletedAt: c.deletedAt }, data: live });
       await tx.chapter.update({ where: { id: c.id }, data: live });
       await restoreBookChain(tx, c.bookId);
+      queueIndexPage(
+        (await tx.page.findMany({ where: { chapterId: c.id }, select: { id: true } })).map((x) => x.id),
+        0,
+      );
       name = c.name;
     } else {
       const p = await tx.page.findFirst({ where: { id: input.id, deletedAt: { not: null } } });
@@ -116,6 +125,7 @@ export async function restoreEntity(actor: Actor, input: z.output<typeof Restore
       if (p.chapterId)
         await tx.chapter.updateMany({ where: { id: p.chapterId, deletedAt: { not: null } }, data: live });
       await restoreBookChain(tx, p.bookId);
+      queueIndexPage(p.id, 0);
       name = p.title;
     }
     await recomputeResolvedPermissions(tx);

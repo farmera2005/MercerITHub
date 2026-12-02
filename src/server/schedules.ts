@@ -94,6 +94,13 @@ export const schedules: Schedule[] = [
     cron: "30 3 * * *",
     description: "Check stored docs permissions against a full recompute",
   },
+  {
+    id: "ai-reindex",
+    queue: "ai",
+    job: "reindexAll",
+    cron: "20 4 * * *",
+    description: "Re-index the docs for AI (catches renames and moves; only changed text is re-embedded)",
+  },
 ];
 
 export const SCHEDULE_TIMEZONE = process.env.BUSINESS_TIMEZONE ?? "America/New_York";

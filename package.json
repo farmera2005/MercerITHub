@@ -30,6 +30,7 @@
     "breakglass": "tsx --conditions=react-server scripts/breakglass.ts",
     "seed:perf": "tsx --conditions=react-server scripts/seed-perf.ts",
     "bench:search": "tsx --conditions=react-server scripts/bench-search.ts",
+    "bench:hybrid": "tsx --conditions=react-server scripts/bench-hybrid.ts",
     "import:bookstack": "tsx --conditions=react-server scripts/import-bookstack.ts",
     "db:seed": "tsx --conditions=react-server scripts/seed.ts"
   },

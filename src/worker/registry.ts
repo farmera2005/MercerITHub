@@ -13,6 +13,7 @@ import { autoCloseResolved } from "@/features/tickets/service/tickets";
 import { refreshHolidayDates } from "@/features/tickets/service/config";
 import { pollMailbox } from "@/features/tickets/email/intake";
 import { sendQueuedEmail } from "@/features/tickets/email/outgoing";
+import { embedPendingChunks, indexPage, reindexAll } from "@/features/ai/indexing";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -49,6 +50,14 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     slaSweep: () => sweepSlaClocks(),
     autoClose: () => autoCloseResolved(),
     refreshHolidays: () => refreshHolidayDates(),
+  },
+  ai: {
+    indexPage: async (job) => {
+      const r = await indexPage((job.data as { pageId: string }).pageId);
+      return { ...r, embedded: r.rewritten ? await embedPendingChunks() : 0 };
+    },
+    embedPending: () => embedPendingChunks(),
+    reindexAll: () => reindexAll(),
   },
   email: {
     poll: () => pollMailbox(),

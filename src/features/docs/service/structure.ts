@@ -1,4 +1,5 @@
 import "server-only";
+import { queueIndexPage, removePageChunks } from "@/features/ai/indexing";
 import type { z } from "zod";
 import type { EntityType } from "@/generated/prisma/enums";
 import { uniqueSlug } from "@/lib/slug";
@@ -386,6 +387,7 @@ export async function renamePage(actor: Actor, input: In<typeof RenamePageInput>
       data: { title: input.title, slug, updatedById: actor.userId },
     });
     await audit(tx, { action: "page.rename", entityType: "page", entityId: page.id, ...changedFields(before, page) });
+    queueIndexPage(page.id); // the title is part of each chunk's place
     return page;
   };
   return client ? run(client) : mutate(actor, run);
@@ -429,6 +431,7 @@ export async function movePage(actor: Actor, input: In<typeof MovePageInput>) {
       before: { bookId: page.bookId, chapterId: page.chapterId },
       after: { bookId: moved.bookId, chapterId: moved.chapterId },
     });
+    queueIndexPage(moved.id);
     return moved;
   });
 }
@@ -495,13 +498,22 @@ export async function deleteEntity(actor: Actor, input: In<typeof DeleteEntityIn
       const b = await tx.book.update({ where: { id: input.id }, data: stamp });
       await tx.chapter.updateMany({ where: { bookId: b.id, deletedAt: null }, data: stamp });
       await tx.page.updateMany({ where: { bookId: b.id, deletedAt: null }, data: stamp });
+      await removePageChunks(
+        tx,
+        (await tx.page.findMany({ where: { bookId: b.id }, select: { id: true } })).map((p) => p.id),
+      );
       summary = b.name;
     } else if (input.type === "CHAPTER") {
       const c = await tx.chapter.update({ where: { id: input.id }, data: stamp });
       await tx.page.updateMany({ where: { chapterId: c.id, deletedAt: null }, data: stamp });
+      await removePageChunks(
+        tx,
+        (await tx.page.findMany({ where: { chapterId: c.id }, select: { id: true } })).map((p) => p.id),
+      );
       summary = c.name;
     } else {
       const p = await tx.page.update({ where: { id: input.id }, data: stamp });
+      await removePageChunks(tx, [p.id]);
       summary = p.title;
     }
     await recomputeResolvedPermissions(tx);

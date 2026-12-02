@@ -3,7 +3,8 @@ import type { Actor } from "@/server/actor";
 import { audit } from "@/server/audit";
 import { db } from "@/server/db";
 import { BadRequestError } from "@/server/errors";
-import { mutate, unchanged } from "@/server/mutate";
+import { afterCommit, mutate, unchanged } from "@/server/mutate";
+import { enqueue } from "@/server/queue";
 import { writeSetting } from "@/server/settings";
 import { setStoredSecret } from "@/server/stored-secrets";
 import { budgetStatus } from "./budget";
@@ -48,7 +49,11 @@ export async function saveAiKeys(actor: Actor, raw: AiKeysInput) {
 
 export async function saveAiSettings(actor: Actor, raw: AiSettingsInput) {
   const input = AiSettingsInput.parse(raw);
+  const before = await loadAiSettings();
   return mutate(actor, async (tx) => {
+    // A new embedding model: every chunk is embedded again, in the background.
+    if (before.enabled && input.models.embedding !== before.models.embedding)
+      afterCommit(() => enqueue("ai", "reindexAll", {}));
     let changed = false;
     changed = (await writeSetting(tx, actor, "ai.features", input.features)) || changed;
     changed = (await writeSetting(tx, actor, "ai.models", input.models)) || changed;
@@ -141,6 +146,8 @@ export async function setAiEnabled(actor: Actor, raw: { enabled: boolean }) {
       entityId: "ai.enabled",
       summary: input.enabled ? "AI turned on" : "AI turned off",
     });
+    // Index the docs (only what changed since the last time AI was on gets re-embedded).
+    if (input.enabled) afterCommit(() => enqueue("ai", "reindexAll", {}));
     return { enabled: input.enabled };
   });
 }

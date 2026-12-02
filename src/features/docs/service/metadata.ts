@@ -1,4 +1,5 @@
 import "server-only";
+import { queueIndexPage, removePageChunks } from "@/features/ai/indexing";
 import type { z } from "zod";
 import type { EntityType } from "@/generated/prisma/enums";
 import type { Actor } from "@/server/actor";
@@ -44,6 +45,7 @@ async function applyTags(
     return false;
   }
   await tx.tagging.deleteMany({ where: { [fk]: ref.id } });
+  if (ref.type === "PAGE") queueIndexPage(ref.id); // a page's tags are part of its chunks' place
   for (const t of unique.values()) {
     // Tags are matched case-insensitively, so "Site: celina" reuses "site: Celina".
     const existing = await tx.tag.findFirst({
@@ -224,7 +226,10 @@ async function applyPageMeta(tx: Tx, actor: Actor, input: z.output<typeof PageMe
       entityId: page.id,
       summary: page.title,
     });
-    // Phase 3: chunks and embeddings for this page (and pages including it) are dropped or rebuilt here.
+    // The AI index: a Sensitive page's chunks and embeddings go now, in this transaction. Pages
+    // including it need nothing: chunks never hold included text (PLAN.md §12.1 H).
+    if (isSensitive) await removePageChunks(tx, [page.id]);
+    else queueIndexPage(page.id, 0);
   }
   if (Object.keys(rest).length > 0) {
     await audit(tx, {

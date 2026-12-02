@@ -1,4 +1,5 @@
 import "server-only";
+import { queueIndexPage } from "@/features/ai/indexing";
 import { z } from "zod";
 import type { RevisionState } from "@/generated/prisma/enums";
 import type { Actor } from "@/server/actor";
@@ -121,6 +122,7 @@ async function goLive(
   });
   await tx.pageRevision.update({ where: { id: revision.id }, data: { state: "PUBLISHED" } });
   await indexLiveRevision(tx, page.id, revision.id, revision.contentJson as PMDoc);
+  queueIndexPage(page.id); // the AI index (Phase 3), debounced
 }
 
 async function supersedePending(tx: Tx, pageId: string, exceptId?: string) {

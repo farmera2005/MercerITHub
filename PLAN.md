@@ -2988,12 +2988,12 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 - [x] Keys, check, switches, models, prices, budget; the wizard's AI step; the `ai` health check.
 
 #### 12.3.3 Indexing
-- [ ] Chunker (headings, sizes, anchors, prefixes; no included text), unit tested.
-- [ ] Publish-time job (debounced), backfill with progress, re-embedding by hash, removal on Sensitive, unpublish, delete and move.
-- [ ] Tests that a Sensitive page's text never reaches a chunk, an embedding, a call log or a stand-in request, including through an include.
+- [x] Chunker (headings, sizes, anchors, prefixes; no included text), unit tested.
+- [x] Publish-time job (debounced), backfill with progress, re-embedding by hash, removal on Sensitive, unpublish, delete and move. (Moves, renames and tags queue a re-index; a nightly re-index catches the rest.)
+- [x] Tests that a Sensitive page's text never reaches a chunk, an embedding, a call log or a stand-in request, including through an include.
 
 #### 12.3.4 Hybrid search
-- [ ] Keyword and vector over chunks with the permission filter, reciprocal rank fusion, the existing filters; the search page and Enter in quick search. Benchmark on the 2,000-page set (keyword path still under 300 ms; hybrid timings reported).
+- [x] Keyword and vector over chunks with the permission filter, reciprocal rank fusion, the existing filters; the search page (quick search stays keyword-only; its Enter opens the highlighted result). Benchmark on the 2,000-page set, 2026-12-02: keyword search p95 50 ms (agent) and 20 ms (group-restricted requester), still under 300 ms; hybrid retrieval (`pnpm bench:hybrid`, 5,668 chunks, database time without the provider's round trip) p95 46 ms and 14 ms, with full result lists for the restricted user and no leaks.
 
 #### 12.3.5 Ask the docs
 - [ ] The streaming route, citations mapped to anchors, "not covered", feedback, follow-ups.
