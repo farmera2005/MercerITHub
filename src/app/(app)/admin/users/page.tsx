@@ -26,7 +26,8 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
       <div>
         <h1 className="text-xl font-semibold">Users</h1>
         <p className="text-muted-foreground text-sm">
-          From Entra ID (nightly sync and sign-in). Roles come from Entra app roles; change them in Entra.
+          From the directory (nightly sync and sign-in). Roles come from the AD groups mapped under Admin → Active
+          Directory, or, without AD, from Entra app roles.
         </p>
       </div>
       <form className="flex flex-wrap gap-2" role="search">

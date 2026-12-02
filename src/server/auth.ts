@@ -6,6 +6,11 @@ import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, twoFactor, username, type GenericOAuthConfig } from "better-auth/plugins";
 import { decodeJwt } from "jose";
 import { alertBreakGlass } from "@/features/admin/breakglass-alerts";
+import { withAd } from "@/features/integrations/ad/client";
+import { rolesFromGroups } from "@/features/integrations/ad/ldap-utils";
+import { adActive, loadAdSettings } from "@/features/integrations/ad/settings";
+import type { Role } from "@/generated/prisma/enums";
+import { ldapSignIn } from "./auth-ldap";
 import { evaluateEntraClaims } from "@/features/integrations/entra/claims";
 import { systemActor } from "./actor";
 import { audit } from "./audit";
@@ -74,6 +79,26 @@ async function breakglassEvent(action: string, detail: Record<string, unknown>):
 }
 
 /**
+ * A Microsoft sign-in's roles when AD sign-in is on: the person's AD groups through the role
+ * mapping (none if they aren't in AD). "unchanged" when AD can't be reached (the roles from the
+ * last sign-in or sync stay); null when AD sign-in is off (Entra app roles apply, decision 2).
+ */
+async function adRolesFor(email: string): Promise<{ roles: Role[]; guid: string | null } | "unchanged" | null> {
+  const s = await loadAdSettings();
+  if (!adActive(s)) return null;
+  try {
+    return await withAd(s, async (ad) => {
+      const p = await ad.findPersonByEmail(email);
+      if (!p || !p.enabled) return { roles: [], guid: null };
+      return { roles: rolesFromGroups(await ad.groupsOf(p), s.roleGroups), guid: p.guid };
+    });
+  } catch (err) {
+    logger.warn({ err }, "Microsoft sign-in: AD unreachable; keeping the roles from the last sign-in or sync");
+    return "unchanged";
+  }
+}
+
+/**
  * Applies the verified ID token of a fresh Entra sign-in to our user row (roles, oid, name,
  * email, last login), audits it, then wipes the stored tokens: we never need them again.
  * Runs after Better Auth creates the session; a fresh `idToken` on the account marks a new sign-in.
@@ -89,8 +114,19 @@ async function applyEntraSignIn(userId: string, tenantId: string): Promise<void>
     throw new APIError("FORBIDDEN", { message: "Sign-in refused.", code: verdict.reason });
   }
   const { profile } = verdict;
+  // With AD sign-in on (decision 34c), roles come from AD groups whichever way someone signs in.
+  const fromAd = await adRolesFor(profile.email);
   await mutate(systemActor(), async (tx) => {
     const before = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { roles: true, isActive: true } });
+    const roles = fromAd === "unchanged" ? before.roles : fromAd ? fromAd.roles : profile.roles;
+    // Link the AD identity unless another IT Hub account already has it.
+    const guid =
+      fromAd &&
+      fromAd !== "unchanged" &&
+      fromAd.guid &&
+      !(await tx.user.findFirst({ where: { adObjectGuid: fromAd.guid, NOT: { id: userId } }, select: { id: true } }))
+        ? fromAd.guid
+        : null;
     if (!before.isActive)
       throw new APIError("FORBIDDEN", { message: "This account is disabled.", code: "account_disabled" });
     await tx.user.update({
@@ -101,7 +137,8 @@ async function applyEntraSignIn(userId: string, tenantId: string): Promise<void>
         email: profile.email,
         name: profile.name,
         emailVerified: true,
-        roles: profile.roles,
+        roles,
+        ...(guid ? { adObjectGuid: guid } : {}),
         lastLoginAt: new Date(),
       },
     });
@@ -119,17 +156,17 @@ async function applyEntraSignIn(userId: string, tenantId: string): Promise<void>
       action: "auth.login",
       entityType: "user",
       entityId: userId,
-      after: { method: "entra", roles: profile.roles },
+      after: { method: "entra", roles, rolesFrom: fromAd === null ? "entra" : "ad" },
     });
     const sortedBefore = [...before.roles].sort().join(",");
-    if (sortedBefore !== [...profile.roles].sort().join(",")) {
+    if (sortedBefore !== [...roles].sort().join(",")) {
       await audit(tx, {
         action: "user.roles.change",
         entityType: "user",
         entityId: userId,
-        summary: "App roles changed in Entra ID",
+        summary: fromAd === null ? "App roles changed in Entra ID" : "Roles changed in Active Directory",
         before: { roles: before.roles },
-        after: { roles: profile.roles },
+        after: { roles },
       });
     }
   });
@@ -286,6 +323,7 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: st
       genericOAuth({ config: entraReady(entra) ? [entraProvider] : [] }),
       username({ minUsernameLength: 3, maxUsernameLength: 64 }),
       twoFactor({ issuer: c.APP_NAME, skipVerificationOnEnable: true }),
+      ldapSignIn(), // AD accounts (decision 34); answers "not set up" while AD is off
       ...(opts.forScripts ? [] : [nextCookies()]), // nextCookies must stay last
     ],
   });

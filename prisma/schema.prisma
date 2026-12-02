@@ -219,6 +219,7 @@ model User {
   notificationPrefs   NotificationPreference[]
   deflections         Deflection[]
   emailsReviewed      EmailMessage[]           @relation("EmailReviewedBy")
+  authenticator       Authenticator?
 
   @@index([managerId])
   @@index([siteId])
@@ -273,6 +274,21 @@ model Verification {
 
   @@index([identifier])
   @@map("verifications")
+}
+
+/// IT Hub's own authenticator for LDAP sign-ins by Agents, Knowledge Managers and Admins
+/// (decision 34b). The TOTP secret is encrypted with app_encryption_key. Break-glass uses TwoFactor.
+model Authenticator {
+  userId       String   @id @map("user_id") @db.Uuid
+  secretEnc    String   @map("secret_enc")
+  /// The last 30-second step a code was accepted for, so a code can't be used twice.
+  lastUsedStep BigInt?  @map("last_used_step")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("authenticators")
 }
 
 model TwoFactor {

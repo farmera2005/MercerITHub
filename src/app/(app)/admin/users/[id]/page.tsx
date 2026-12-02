@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ResetAuthenticator } from "@/features/admin/components/reset-authenticator";
 import { getUserDetail } from "@/features/admin/users";
 import { formatDateTime, ROLE_NAMES } from "@/lib/format";
 import { can } from "@/server/authz";
@@ -20,7 +21,24 @@ export default async function UserDetailPage({ params }: PageProps<"/admin/users
   const { user, recentEvents } = detail;
   const fields: Array<[string, React.ReactNode]> = [
     ["Email", user.email],
-    ["Kind", user.kind === "BREAK_GLASS" ? "Break-glass admin" : "Entra ID"],
+    [
+      "Kind",
+      user.kind === "BREAK_GLASS"
+        ? "Break-glass admin"
+        : [user.adObjectGuid && "Active Directory", user.entraObjectId && "Entra ID"].filter(Boolean).join(" + ") ||
+          "Directory",
+    ],
+    [
+      "Authenticator",
+      user.authenticator ? (
+        <span className="flex flex-wrap items-center gap-2">
+          Set up {formatDateTime(user.authenticator.createdAt)}
+          {can(actor, "admin.resetAuthenticator") && <ResetAuthenticator userId={user.id} name={user.name} />}
+        </span>
+      ) : (
+        "—"
+      ),
+    ],
     ["Status", user.isActive ? "Active" : "Inactive"],
     ["Job title", user.jobTitle ?? "—"],
     ["Department", user.department ?? "—"],

@@ -13,7 +13,9 @@ import { clientIp } from "@/server/net";
 import { appUrl, requestOrigin } from "@/server/site";
 import { getActor } from "@/server/session";
 import { installClaimable } from "@/features/admin/first-run";
+import { adActive, loadAdSettings } from "@/features/integrations/ad/settings";
 import { MicrosoftSignInButton } from "./microsoft-button";
+import { NetworkSignIn } from "./network-sign-in";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -40,6 +42,8 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").toLowerCase();
   const wrongAddress = !!url && host !== "" && host !== new URL(url).host.toLowerCase();
   const showBreakGlass = await breakGlassAllowedFor(clientIp(h));
+  // Network (AD) accounts are the main way in once AD is on (decision 34); Microsoft stays an option.
+  const [adOn, entraOn] = await Promise.all([loadAdSettings().then(adActive), loadEntraSettings().then(entraReady)]);
 
   return (
     <AuthShell appName={c.APP_NAME}>
@@ -70,12 +74,22 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
                 </span>
               </AlertDescription>
             </Alert>
-          ) : entraReady(await loadEntraSettings()) ? (
-            <MicrosoftSignInButton appUrl={url ?? requestOrigin(h) ?? ""} />
+          ) : adOn || entraOn ? (
+            <>
+              {adOn && <NetworkSignIn />}
+              {adOn && entraOn && (
+                <div className="text-muted-foreground flex items-center gap-3 text-xs">
+                  <span className="bg-border h-px flex-1" />
+                  or
+                  <span className="bg-border h-px flex-1" />
+                </div>
+              )}
+              {entraOn && <MicrosoftSignInButton appUrl={url ?? requestOrigin(h) ?? ""} />}
+            </>
           ) : (
             <Alert data-testid="entra-not-configured">
               <Info />
-              <AlertTitle>Microsoft sign-in isn&apos;t set up yet</AlertTitle>
+              <AlertTitle>Sign-in isn&apos;t set up yet</AlertTitle>
               <AlertDescription>
                 An administrator finishes it in the setup wizard, after signing in with the break-glass account.{" "}
                 {showBreakGlass

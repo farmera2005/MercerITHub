@@ -56,6 +56,7 @@ export async function getUserDetail(id: string) {
       site: true,
       manager: { select: { id: true, name: true } },
       groupMembers: { include: { group: { select: { id: true, name: true, isActive: true } } } },
+      authenticator: { select: { createdAt: true } },
     },
   });
   if (!user || user.kind === "SYSTEM") throw new NotFoundError("User not found.");

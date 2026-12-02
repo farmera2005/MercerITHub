@@ -10,6 +10,7 @@ export const SYSTEM_ACTIONS = [
   "admin.access", // see the Admin area at all
   "admin.settings",
   "admin.users", // view users and their roles
+  "admin.resetAuthenticator", // reset a person's IT Hub authenticator (LDAP sign-in, decision 34)
   "admin.groups", // register Entra groups, view members
   "admin.audit", // read the audit log
   "admin.jobs", // job queues, retry failed jobs, run scheduled jobs now
