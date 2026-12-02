@@ -220,6 +220,13 @@ model User {
   deflections         Deflection[]
   emailsReviewed      EmailMessage[]           @relation("EmailReviewedBy")
   authenticator       Authenticator?
+  askQuestions        AskQuestion[]
+  aiCalls             AiCallLog[]
+  aiSuggestionsActed  AiSuggestion[]           @relation("SuggestionActor")
+  evalQuestions       EvalQuestion[]           @relation("EvalQuestionCreator")
+  evalReviews         EvalQuestion[]           @relation("EvalQuestionReviewer")
+  evalTickets         EvalTicket[]             @relation("EvalTicketCreator")
+  evalRuns            EvalRun[]                @relation("EvalRunStarter")
 
   @@index([managerId])
   @@index([siteId])
@@ -721,6 +728,11 @@ model Page {
   feedback            PageFeedback[]
   ticketCitations     TicketPageLink[]
   deflections         Deflection[]
+  chunks              DocChunk[]
+  aiSuggestions       AiSuggestion[]
+  aiCalls             AiCallLog[]
+  evalQuestions       EvalQuestion[]
+  evalTickets         EvalTicket[]
 
   @@unique([bookId, slug])
   @@index([chapterId])
@@ -764,6 +776,7 @@ model PageRevision {
   pendingFor   Page?          @relation("PagePendingRevision")
   blocks       PageBlock[]
   feedback     PageFeedback[]
+  chunks       DocChunk[]
 
   @@unique([pageId, version])
   @@index([state])
@@ -1307,6 +1320,10 @@ model Ticket {
   emails        EmailMessage[]
   notifications Notification[]
   deflection    Deflection[]
+  askQuestions  AskQuestion[]
+  knowledge     TicketKnowledge?
+  aiSuggestions AiSuggestion[]
+  aiCalls       AiCallLog[]
 
   @@unique([type, number])
   @@index([status, assignmentGroupId])
@@ -1828,10 +1845,299 @@ model Deflection {
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user         User    @relation(fields: [userId], references: [id])
-  solvedByPage Page?   @relation(fields: [solvedByPageId], references: [id])
-  ticket       Ticket? @relation(fields: [ticketId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+  solvedByPage Page?        @relation(fields: [solvedByPageId], references: [id])
+  askQuestion  AskQuestion? @relation(fields: [askQuestionId], references: [id])
+  ticket       Ticket?      @relation(fields: [ticketId], references: [id])
 
   @@index([createdAt])
   @@map("deflections")
+}
+
+// ─────────────────────────────────────────────── AI [P3] (PLAN.md §12)
+
+enum AiFeature {
+  ASK
+  TRIAGE
+  DUPLICATES
+  SUMMARY
+  RECOMMENDATION
+  DRAFT_REPLY
+  KB_DRAFT
+  DIGEST
+  TEAMS_INTAKE
+  EMBEDDING
+  EVAL
+}
+
+enum AiProvider {
+  ANTHROPIC
+  VOYAGE
+}
+
+enum AiCallStatus {
+  OK
+  ERROR
+  REFUSAL
+  BUDGET_BLOCKED
+}
+
+enum SuggestionStatus {
+  PENDING
+  ACCEPTED
+  PARTIALLY_ACCEPTED
+  DISMISSED
+  USED
+}
+
+enum Feedback {
+  HELPFUL
+  NOT_HELPFUL
+}
+
+enum EvalItemStatus {
+  DRAFT
+  KEPT
+  REJECTED
+}
+
+enum EvalItemSource {
+  AI
+  MANUAL
+  IMPORT
+}
+
+enum EvalRunStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// Retrieval chunks of published, NON-sensitive pages (300-800 tokens, split at headings), holding
+// the page's own blocks only (never included text: decision 41 / PLAN §12.1 H).
+// Vector: vec.doc_chunk_embeddings(chunk_id -> id, model, embedding vector(1024)), HNSW.
+model DocChunk {
+  id             String                   @id @default(uuid(7)) @db.Uuid
+  pageId         String                   @map("page_id") @db.Uuid
+  revisionId     String                   @map("revision_id") @db.Uuid
+  position       Int // order within the page
+  anchor         String // first block anchor (citation target)
+  anchors        String[] // every block anchor covered, in order
+  headingPath    String                   @map("heading_path")
+  contextPrefix  String                   @map("context_prefix") // "Shelf > Book > Chapter > Page > Heading [tags]"
+  text           String // masked
+  tokenCount     Int                      @map("token_count")
+  contentHash    String                   @map("content_hash") // re-embed only when changed
+  embeddingModel String?                  @map("embedding_model")
+  embeddedAt     DateTime?                @map("embedded_at") @db.Timestamptz(3)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // tsv: page title A, heading path B, text C — trigger-maintained, GIN-indexed (raw SQL)
+  tsv            Unsupported("tsvector")?
+
+  page     Page         @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  revision PageRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@unique([pageId, position])
+  @@index([contentHash])
+  @@index([tsv], map: "doc_chunks_tsv_idx", type: Gin)
+  @@map("doc_chunks")
+}
+
+// Second corpus: resolved/closed tickets, indexed on resolve.
+// Vector: vec.ticket_embeddings(ticket_id, kind 'new'|'resolved', model, embedding vector(1024)), HNSW.
+model TicketKnowledge {
+  ticketId       String                   @id @map("ticket_id") @db.Uuid
+  summary        String // AI summary of the problem
+  resolution     String
+  text           String // what was embedded (masked)
+  contentHash    String                   @map("content_hash")
+  embeddingModel String?                  @map("embedding_model")
+  embeddedAt     DateTime?                @map("embedded_at") @db.Timestamptz(3)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  tsv            Unsupported("tsvector")?
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([tsv], map: "ticket_knowledge_tsv_idx", type: Gin)
+  @@map("ticket_knowledge")
+}
+
+// "Ask the docs" questions and answers; not-covered and unhelpful ones feed the Doc gaps report.
+model AskQuestion {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  conversationId String?   @map("conversation_id") @db.Uuid // the first question's id, for follow-ups
+  question       String
+  answer         String?
+  citations      Json? // [{ n, kind: "page"|"ticket", pageId?, anchor?, ticketId?, quote }]
+  lowConfidence  Boolean   @default(false) @map("low_confidence")
+  feedback       Feedback?
+  ticketId       String?   @map("ticket_id") @db.Uuid // "Still need help?" (later phase)
+  aiCallId       String?   @map("ai_call_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user        User         @relation(fields: [userId], references: [id])
+  ticket      Ticket?      @relation(fields: [ticketId], references: [id])
+  aiCall      AiCallLog?   @relation(fields: [aiCallId], references: [id])
+  deflections Deflection[]
+
+  @@index([lowConfidence, createdAt])
+  @@index([conversationId])
+  @@map("ask_questions")
+}
+
+model AiSuggestion {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  feature    AiFeature
+  ticketId   String?          @map("ticket_id") @db.Uuid
+  pageId     String?          @map("page_id") @db.Uuid
+  model      String
+  output     Json // typed per feature by zod
+  sources    Json? // [{ kind: "chunk"|"ticket", id, pageId, anchor }]
+  confidence Json? // per-field scores for triage
+  agentNotes String?          @map("agent_notes") // "Re-run with my notes"
+  status     SuggestionStatus @default(PENDING)
+  actedById  String?          @map("acted_by_id") @db.Uuid
+  actedAt    DateTime?        @map("acted_at") @db.Timestamptz(3)
+  feedback   Feedback?
+  aiCallId   String?          @map("ai_call_id") @db.Uuid
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket  Ticket?    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  page    Page?      @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  actedBy User?      @relation("SuggestionActor", fields: [actedById], references: [id])
+  aiCall  AiCallLog? @relation(fields: [aiCallId], references: [id])
+
+  @@index([ticketId, feature])
+  @@map("ai_suggestions")
+}
+
+// Every AI provider call. Stores IDs of what was sent (sourceRefs), never prompt text;
+// the Phase 3 tests assert no Sensitive page ever appears here.
+model AiCallLog {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  feature          AiFeature
+  provider         AiProvider
+  model            String
+  promptVersion    String?      @map("prompt_version")
+  userId           String?      @map("user_id") @db.Uuid
+  ticketId         String?      @map("ticket_id") @db.Uuid
+  pageId           String?      @map("page_id") @db.Uuid
+  sourceRefs       Json?        @map("source_refs")
+  maskedCount      Int          @default(0) @map("masked_count")
+  inputTokens      Int          @default(0) @map("input_tokens")
+  outputTokens     Int          @default(0) @map("output_tokens")
+  cacheReadTokens  Int          @default(0) @map("cache_read_tokens")
+  cacheWriteTokens Int          @default(0) @map("cache_write_tokens")
+  costUsd          Decimal      @default(0) @map("cost_usd") @db.Decimal(12, 6)
+  latencyMs        Int          @map("latency_ms")
+  status           AiCallStatus
+  stopReason       String?      @map("stop_reason")
+  errorCode        String?      @map("error_code")
+  requestId        String?      @map("request_id")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user        User?          @relation(fields: [userId], references: [id])
+  ticket      Ticket?        @relation(fields: [ticketId], references: [id])
+  page        Page?          @relation(fields: [pageId], references: [id])
+  suggestions AiSuggestion[]
+  questions   AskQuestion[]
+
+  @@index([createdAt])
+  @@index([feature, createdAt])
+  @@map("ai_call_logs")
+}
+
+// The evaluation set (decision 39): questions with the page that answers them, and past tickets
+// with known fixes. Runs keep their models and prompt versions with the results.
+model EvalQuestion {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  question       String
+  expectedPageId String?        @map("expected_page_id") @db.Uuid
+  status         EvalItemStatus @default(DRAFT)
+  source         EvalItemSource @default(MANUAL)
+  createdById    String?        @map("created_by_id") @db.Uuid
+  reviewedById   String?        @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?      @map("reviewed_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  expectedPage Page?        @relation(fields: [expectedPageId], references: [id], onDelete: SetNull)
+  createdBy    User?        @relation("EvalQuestionCreator", fields: [createdById], references: [id])
+  reviewedBy   User?        @relation("EvalQuestionReviewer", fields: [reviewedById], references: [id])
+  results      EvalResult[]
+
+  @@index([status])
+  @@map("eval_questions")
+}
+
+model EvalTicket {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  title          String
+  description    String
+  resolution     String // how it was fixed
+  expectedPageId String?        @map("expected_page_id") @db.Uuid
+  externalRef    String?        @map("external_ref") // e.g. the NinjaOne ticket number
+  status         EvalItemStatus @default(KEPT)
+  source         EvalItemSource @default(MANUAL)
+  createdById    String?        @map("created_by_id") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  expectedPage Page?        @relation(fields: [expectedPageId], references: [id], onDelete: SetNull)
+  createdBy    User?        @relation("EvalTicketCreator", fields: [createdById], references: [id])
+  results      EvalResult[]
+
+  @@map("eval_tickets")
+}
+
+model EvalRun {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  status         EvalRunStatus @default(RUNNING)
+  startedById    String?       @map("started_by_id") @db.Uuid
+  models         Json // { answer, fast, embedding }
+  promptVersions Json          @map("prompt_versions")
+  questions      Int           @default(0)
+  tickets        Int           @default(0)
+  hitAt1         Decimal?      @map("hit_at_1") @db.Decimal(5, 4)
+  hitAt5         Decimal?      @map("hit_at_5") @db.Decimal(5, 4)
+  citedRight     Decimal?      @map("cited_right") @db.Decimal(5, 4) // Ask cited the expected page
+  ticketHitAt5   Decimal?      @map("ticket_hit_at_5") @db.Decimal(5, 4)
+  costUsd        Decimal       @default(0) @map("cost_usd") @db.Decimal(12, 6)
+  error          String?
+  startedAt      DateTime      @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?     @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  startedBy User?        @relation("EvalRunStarter", fields: [startedById], references: [id])
+  results   EvalResult[]
+
+  @@index([startedAt])
+  @@map("eval_runs")
+}
+
+model EvalResult {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  runId            String   @map("run_id") @db.Uuid
+  questionId       String?  @map("question_id") @db.Uuid
+  ticketId         String?  @map("ticket_id") @db.Uuid // an eval ticket
+  rank             Int? // 1-based rank of the expected page; null when not in the results
+  retrievedPageIds String[] @map("retrieved_page_ids") @db.Uuid
+  citedExpected    Boolean? @map("cited_expected")
+  detail           Json?
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  run      EvalRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  question EvalQuestion? @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  ticket   EvalTicket?   @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+
+  @@index([runId])
+  @@map("eval_results")
 }

@@ -38,7 +38,7 @@ Already agreed in `DECISIONS.md`: Better Auth instead of Auth.js, files in a fol
 | Logging | pino 10 (JSON), with a request id on every log line |
 | Tests | Vitest 5.1 (unit and service tests against a real Postgres), Playwright 1.65 (end-to-end flows) |
 | Containers | Caddy 2 (official image, decision 26), ClamAV (`clamav/clamav`), Gotenberg 8 |
-| Later phases | `@anthropic-ai/sdk` 1.x (P3), `voyageai` (P3), Microsoft Teams SDK `@microsoft/teams.apps` 2.x (P4) |
+| Later phases | `@anthropic-ai/sdk` 1.9 (P3; pinned), Voyage AI's REST embeddings endpoint called with `fetch` (P3; one endpoint didn't justify another package), Microsoft Teams SDK `@microsoft/teams.apps` 2.x (P4) |
 
 ## 3. Repo layout
 
@@ -2979,10 +2979,10 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 ### 12.3 Checklist
 
 #### 12.3.1 Foundations
-- [ ] Migration: the Phase 3 models, the `vec` schema and HNSW indexes, the evaluation tables; `pnpm db:check-drift` clean.
-- [ ] Settings and stored secrets (`anthropic_api_key`, `voyage_api_key`); `can()` actions with authz tests.
-- [ ] Masking module, unit tested on realistic IT text (passwords, keys, card and SSN-like numbers, and look-alikes that must stay).
-- [ ] Provider wrapper: call log, cost from the price table, budget check, prompt versions, refusal fallback. The Anthropic and Voyage stand-ins.
+- [x] Migration: the Phase 3 models, the `vec` schema and HNSW indexes, the evaluation tables; `pnpm db:check-drift` clean.
+- [x] Settings and stored secrets (`anthropic_api_key`, `voyage_api_key`); `can()` actions with authz tests.
+- [x] Masking module, unit tested on realistic IT text (passwords, keys, card and SSN-like numbers, and look-alikes that must stay).
+- [x] Provider wrapper: call log, cost from the price table, budget check, prompt versions, refusal fallback. The Anthropic and Voyage stand-ins.
 
 #### 12.3.2 Admin → AI and the wizard step
 - [ ] Keys, check, switches, models, prices, budget; the wizard's AI step; the `ai` health check.

@@ -70,6 +70,11 @@ const ConfigSchema = z.object({
   ENTRA_LOGIN_URL: z.url().default("https://login.microsoftonline.com"),
   /** How often the worker reads the help desk mailbox (when email intake is on). */
   EMAIL_POLL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
+  // Where the AI providers are: the real APIs, or the stand-ins in development and tests
+  // (docker/dev/ai). Never set in production. Not ANTHROPIC_BASE_URL: the SDK would also read that
+  // one by itself, so IT Hub always passes its own.
+  AI_ANTHROPIC_URL: z.url().default("https://api.anthropic.com"),
+  AI_VOYAGE_URL: z.url().default("https://api.voyageai.com"),
   // Break-glass admin. Normally decided in the app (an account exists, its allowed addresses are a
   // setting); these override it when set.
   BREAKGLASS_ENABLED: optionalBool,

@@ -109,6 +109,64 @@ export const settingDefinitions = {
   },
   /** Off until an Admin switches over from NinjaOne (proposal B): read the mailbox and send from it. */
   "email.enabled": { schema: z.boolean(), default: false },
+  // The AI layer (PLAN.md §12). Admin → AI.
+  /** Off until the check passes (proposal A); nothing reaches Anthropic or Voyage before. */
+  "ai.enabled": { schema: z.boolean(), default: false },
+  /** One switch per feature, under the master switch. */
+  "ai.features": {
+    schema: z.object({
+      ask: z.boolean().default(true),
+      triage: z.boolean().default(true),
+      duplicates: z.boolean().default(true),
+      summaries: z.boolean().default(true),
+      ticketPanel: z.boolean().default(true),
+      kbDrafts: z.boolean().default(true),
+      digest: z.boolean().default(true),
+    }),
+    default: {
+      ask: true,
+      triage: true,
+      duplicates: true,
+      summaries: true,
+      ticketPanel: true,
+      kbDrafts: true,
+      digest: true,
+    },
+  },
+  /** Models (proposal B): answers and drafts; triage and summaries; embeddings. */
+  "ai.models": {
+    schema: z.object({
+      answer: z.string().trim().min(1).max(100),
+      fast: z.string().trim().min(1).max(100),
+      embedding: z.string().trim().min(1).max(100),
+    }),
+    default: { answer: "claude-sonnet-5-5", fast: "claude-haiku-5-5", embedding: "voyage-3.5" },
+  },
+  /**
+   * USD per million tokens, per model, for the cost log and the budget (proposal I). Check them
+   * against the providers' price lists; a model without a price is logged at $0.
+   */
+  "ai.prices": {
+    schema: z.record(
+      z.string().max(100),
+      z.object({
+        input: z.number().min(0).max(1000),
+        output: z.number().min(0).max(1000),
+        cacheRead: z.number().min(0).max(1000).default(0),
+        cacheWrite: z.number().min(0).max(1000).default(0),
+      }),
+    ),
+    default: {
+      "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+      "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+      "voyage-3.5": { input: 0.06, output: 0, cacheRead: 0, cacheWrite: 0 },
+    } as Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }>,
+  },
+  /** Monthly cap in USD (decision 38): an alert at 80%, Claude calls stop at 100%. */
+  "ai.budgetUsd": { schema: z.number().min(1).max(100_000), default: 500 },
+  /** Triage may set the category by itself at or above this confidence (spec); off at first (decision 40). */
+  "ai.autoApplyCategory": { schema: z.boolean(), default: false },
+  "ai.autoApplyThreshold": { schema: z.number().min(0.5).max(1), default: 0.9 },
 } as const;
 
 export type SettingKey = keyof typeof settingDefinitions;

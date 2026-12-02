@@ -11,7 +11,14 @@ import { logger } from "./logger";
  * Each one stands in for the Docker secret of the same name, which wins when it's set
  * (decision 24). Values are encrypted with app_encryption_key and never logged or audited.
  */
-export const STORED_SECRET_NAMES = ["entra_client_secret", "tls_cert", "tls_key", "ad_bind_password"] as const;
+export const STORED_SECRET_NAMES = [
+  "entra_client_secret",
+  "tls_cert",
+  "tls_key",
+  "ad_bind_password",
+  "anthropic_api_key",
+  "voyage_api_key",
+] as const;
 export type StoredSecretName = (typeof STORED_SECRET_NAMES)[number];
 
 /** "server": a Docker secret file (or variable) from the installer; "app": entered in the app. */

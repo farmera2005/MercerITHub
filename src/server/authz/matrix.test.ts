@@ -51,6 +51,26 @@ describe("can() — system actions", () => {
     expect(can(multi, "docs.markSensitive")).toBe(true);
   });
 
+  it("gives the AI features to IT staff only (decision 40)", () => {
+    for (const a of [actor(), actor("APPROVER")]) {
+      for (const action of ["ai.ask", "ai.ticketPanel", "ai.kbDraft", "ai.docGaps", "ai.evaluation"] as const)
+        expect(can(a, action), action).toBe(false);
+    }
+    const agent = actor("AGENT");
+    expect(can(agent, "ai.ask")).toBe(true);
+    expect(can(agent, "ai.ticketPanel")).toBe(true);
+    expect(can(agent, "ai.kbDraft")).toBe(true);
+    expect(can(agent, "ai.docGaps")).toBe(false);
+    expect(can(agent, "ai.evaluation")).toBe(false);
+    const km = actor("KNOWLEDGE_MANAGER");
+    expect(can(km, "ai.ask")).toBe(true);
+    expect(can(km, "ai.docGaps")).toBe(true);
+    expect(can(km, "ai.evaluation")).toBe(true);
+    expect(can(km, "ai.ticketPanel")).toBe(false); // works no tickets
+    expect(can(km, "ai.configure")).toBe(false);
+    expect(can(actor("ADMIN"), "ai.configure")).toBe(true);
+  });
+
   it("gives admins everything", () => {
     const admin = actor("ADMIN");
     expect(can(admin, "admin.audit")).toBe(true);

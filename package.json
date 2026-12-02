@@ -26,6 +26,7 @@
     "oidc:dev": "node docker/dev/oidc/server.mjs",
     "graph:dev": "node docker/dev/graph/server.mjs",
     "ad:dev": "node docker/dev/ad/server.mjs",
+    "ai:dev": "node docker/dev/ai/server.mjs",
     "breakglass": "tsx --conditions=react-server scripts/breakglass.ts",
     "seed:perf": "tsx --conditions=react-server scripts/seed-perf.ts",
     "bench:search": "tsx --conditions=react-server scripts/bench-search.ts",
@@ -33,6 +34,7 @@
     "db:seed": "tsx --conditions=react-server scripts/seed.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.9.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

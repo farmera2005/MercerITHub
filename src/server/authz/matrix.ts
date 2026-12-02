@@ -36,6 +36,13 @@ export const SYSTEM_ACTIONS = [
   "servicedesk.configure", // services, categories, groups, priority matrix, SLAs, calendars, canned responses, email
   "catalog.manage", // catalog items, forms, approvals, checklists
   "approvals.override", // decide an approval that's assigned to someone else
+  // the AI layer (PLAN.md §12, decision 40)
+  "ai.ask", // Ask the docs (IT staff only in Phase 3)
+  "ai.ticketPanel", // triage, duplicates, summaries, related pages and tickets, Draft a fix / a reply
+  "ai.kbDraft", // "Draft KB article" on a resolved ticket
+  "ai.docGaps", // the Doc gaps report
+  "ai.evaluation", // Admin → AI → Evaluation: the evaluation set and runs
+  "ai.configure", // Admin → AI: keys, switches, models, prices, budget, usage
 ] as const;
 
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
@@ -50,9 +57,21 @@ const KM: SystemAction[] = [
   "docs.unmarkSensitive",
   "docs.publishDirectly",
   "docs.staleReport",
+  "ai.ask",
+  "ai.kbDraft",
+  "ai.docGaps",
+  "ai.evaluation",
 ];
 
-const AGENT: SystemAction[] = ["docs.markSensitive", "docs.staleReport", "tickets.work", "tickets.reviewEmail"];
+const AGENT: SystemAction[] = [
+  "docs.markSensitive",
+  "docs.staleReport",
+  "tickets.work",
+  "tickets.reviewEmail",
+  "ai.ask",
+  "ai.ticketPanel",
+  "ai.kbDraft",
+];
 
 export const ROLE_MATRIX: Record<Role, readonly SystemAction[]> = {
   REQUESTER: [],
