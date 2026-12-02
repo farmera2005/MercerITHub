@@ -98,6 +98,11 @@ export const NOTIFICATION_EVENTS = {
     audience: "docs",
     defaults: { IN_APP: true, EMAIL: true },
   },
+  "ai.digest": {
+    label: "Weekly docs digest: unanswered questions, recurring incidents, pages past review (Knowledge Managers)",
+    audience: "docs",
+    defaults: { IN_APP: true, EMAIL: true },
+  },
 } as const satisfies Record<string, EventDef>;
 
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS;

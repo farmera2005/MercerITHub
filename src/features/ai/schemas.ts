@@ -64,3 +64,6 @@ export const AcceptTriageInput = z.object({
   suggestionId: z.uuid(),
   fields: z.array(z.enum(["category", "subcategory", "service", "site", "group", "urgency", "impact"])).min(1),
 });
+
+/** "Draft KB article" on a resolved ticket: into the book the person picks. */
+export const KbDraftInput = z.object({ ticketId: z.uuid(), bookId: z.uuid({ message: "Pick a book." }) });

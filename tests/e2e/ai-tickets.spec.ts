@@ -124,6 +124,31 @@ test.describe.serial("AI on tickets", () => {
     await alex.context().close();
   });
 
+  test("once resolved, the agent drafts a KB article into the suggested book, for review", async ({ browser }) => {
+    const alex = await as(browser, "agent@ithub.test");
+    await alex.goto(`/tickets/${key}`);
+    await expect(alex.getByTestId("kb-draft")).toHaveCount(0); // not resolved yet
+    await alex.getByRole("button", { name: "Resolved", exact: true }).click();
+    const resolve = alex.getByRole("form", { name: "Resolve" });
+    await resolve.getByLabel("Resolution code").selectOption({ index: 1 });
+    await resolve.getByLabel("Resolution notes").fill("Opened the cover and pulled out the label backing.");
+    await resolve.getByRole("button", { name: "Resolved" }).click();
+    await expect(alex.getByTestId("status")).toHaveText("Resolved");
+
+    const kb = alex.getByTestId("kb-draft");
+    await expect(kb.getByLabel("Book for the article")).toHaveValue(/.+/);
+    await expect(kb.getByLabel("Book for the article").locator("option:checked")).toHaveText(
+      "Label printers AI (suggested)",
+    );
+    await kb.getByRole("button", { name: "Draft KB article" }).click();
+    const done = kb.getByTestId("kb-draft-done");
+    await expect(done).toBeVisible({ timeout: 30_000 });
+    await done.getByRole("link").click();
+    await expect(alex).toHaveURL(/\/books\/label-printers-ai\/page\//);
+    await expect(alex.getByText("In review").first()).toBeVisible();
+    await alex.context().close();
+  });
+
   test.afterAll(async ({ browser }) => {
     const ada = await as(browser, "admin@ithub.test");
     await ada.goto("/admin/ai");

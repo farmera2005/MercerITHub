@@ -19,7 +19,11 @@ export default async function DocGapsPage() {
         <h1 className="text-2xl font-semibold">Doc gaps</h1>
         <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
           Questions from Ask the docs in the last 90 days that the docs didn&apos;t cover, or whose answer was marked
-          not helpful. Similar questions are grouped, most asked first.
+          not helpful. Similar questions are grouped, most asked first. See also the{" "}
+          <Link href="/reports/digest" className="text-primary hover:underline">
+            weekly digest
+          </Link>
+          .
         </p>
       </div>
       {gaps.length === 0 && <p className="text-muted-foreground">No gaps yet.</p>}

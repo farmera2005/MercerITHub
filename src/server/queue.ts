@@ -58,6 +58,7 @@ export const queues = {
       ticketCreated: z.object({ ticketId: z.uuid() }),
       ticketResolved: z.object({ ticketId: z.uuid() }),
       ticketSummary: z.object({ ticketId: z.uuid() }),
+      digest: z.object({}).optional(),
     },
   },
   maintenance: {

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FileText, Lock, Paperclip, Sparkles } from "lucide-react";
+import { KbDraftBox } from "@/features/ai/components/kb-draft-box";
 import { TicketAiPanel } from "@/features/ai/components/ticket-ai-panel";
+import { kbDraftOptions } from "@/features/ai/kb-draft";
 import { getTicketAiPanel } from "@/features/ai/ticket-panel";
 import { pageUrl } from "@/features/docs/urls";
 import { PriorityBadge, SlaBadge, StatusBadge } from "@/features/tickets/components/badges";
@@ -96,6 +98,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
       ])
     : [[], [], [], [], [], [], []];
   const ai = agent && can(actor, "ai.ticketPanel") ? await getTicketAiPanel(actor, t.id) : null;
+  const kb = agent && can(actor, "ai.kbDraft") ? await kbDraftOptions(actor, t.id) : null;
   const done = DONE.includes(t.status);
   const final = FINAL.includes(t.status);
   const tz = t.slas[0]?.policy.calendar.timezone ?? "America/New_York";
@@ -420,6 +423,8 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
             ))}
           </section>
         )}
+
+        {kb && <KbDraftBox ticketId={t.id} options={kb} />}
 
         {agent && (
           <TimePanel

@@ -101,6 +101,13 @@ export const schedules: Schedule[] = [
     cron: "20 4 * * *",
     description: "Re-index the docs for AI (catches renames and moves; only changed text is re-embedded)",
   },
+  {
+    id: "ai-digest",
+    queue: "ai",
+    job: "digest",
+    cron: "35 7 * * 1",
+    description: "Weekly docs digest to Knowledge Managers (Monday morning, when AI is on)",
+  },
 ];
 
 export const SCHEDULE_TIMEZONE = process.env.BUSINESS_TIMEZONE ?? "America/New_York";

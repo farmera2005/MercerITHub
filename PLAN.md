@@ -3009,8 +3009,8 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 - [x] Related pages and similar tickets; Draft a fix (on request, streamed, kept) and Draft a reply; feedback and "Used this"; re-run with notes. Drafts use the clicking agent's permissions; a reply is drafted from the public conversation only; `POST /api/v1/ai/tickets/{key}/draft` streams.
 
 #### 12.3.8 KB drafts and the weekly digest
-- [ ] "Draft KB article" into the Known Error template as a draft for review.
-- [ ] The weekly digest.
+- [x] "Draft KB article" into the Known Error template as a draft for review (always in review, even for people who publish directly; tagged `ai-generated`; linked to the ticket).
+- [x] The weekly digest (Mondays 07:35, in the app and by email, event `ai.digest`; also on /reports/digest).
 
 #### 12.3.9 Usage and the budget cap
 - [ ] The usage page; the 80% alert and the 100% stop, with every feature falling back as described.

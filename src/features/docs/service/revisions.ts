@@ -139,7 +139,15 @@ export interface SaveResult {
   live: boolean;
 }
 
-export async function savePage(actor: Actor, input: z.output<typeof SavePageInput>): Promise<SaveResult> {
+/**
+ * Saves a new revision. `forReview` (server only, for AI-drafted articles) sends it to review
+ * even for people who may publish directly.
+ */
+export async function savePage(
+  actor: Actor,
+  input: z.output<typeof SavePageInput>,
+  opts: { forReview?: boolean } = {},
+): Promise<SaveResult> {
   return mutate(actor, async (tx) => {
     await assertCanOn(actor, "update", { type: "PAGE", id: input.pageId }, tx);
     const page = await tx.page.findFirst({ where: { id: input.pageId, deletedAt: null } });
@@ -163,7 +171,7 @@ export async function savePage(actor: Actor, input: z.output<typeof SavePageInpu
 
     const doc = ensureBlockIds(input.content);
     const html = await renderDocHtml(doc);
-    const direct = can(actor, "docs.publishDirectly");
+    const direct = !opts.forReview && can(actor, "docs.publishDirectly");
     const neverPublished = !page.publishedRevisionId;
     const state: RevisionState = direct
       ? "PUBLISHED"
