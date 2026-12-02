@@ -5,7 +5,8 @@
 //
 // At start it makes a throwaway CA and a server certificate for localhost with openssl, so the
 // client must trust that CA, as IT Hub must trust the internal CA (Admin → Active Directory).
-// GET http://localhost:4637/ca.pem returns it.
+// GET http://localhost:4637/ca.pem returns it. To reach it from a container (a Docker install),
+// set AD_LISTEN=0.0.0.0 and AD_CERT_NAMES to the names it's reached by, e.g. "172.18.0.1".
 //
 // The directory (DC=ithub,DC=test) mirrors the Entra stand-in's users, AD-shaped: sAMAccountName,
 // userPrincipalName, mail, objectGUID (binary), userAccountControl, manager, memberOf (also on
@@ -23,6 +24,12 @@ import { USERS } from "../oidc/users.mjs";
 
 const PORT = Number(process.env.AD_PORT ?? 4636);
 const HTTP_PORT = Number(process.env.AD_HTTP_PORT ?? 4637);
+const LISTEN = process.env.AD_LISTEN ?? "127.0.0.1";
+const EXTRA_NAMES = (process.env.AD_CERT_NAMES ?? "")
+  .split(",")
+  .map((n) => n.trim())
+  .filter(Boolean)
+  .map((n) => (/^[\d.]+$/.test(n) ? `IP:${n}` : `DNS:${n}`));
 const BASE = "DC=ithub,DC=test";
 export const PASSWORD = "ithub-test-password";
 export const SERVICE_DN = `CN=svc-ithub,OU=Service Accounts,${BASE}`;
@@ -62,7 +69,10 @@ ssl(
   "-out",
   join(dir, "dc.csr"),
 );
-writeFileSync(join(dir, "dc.ext"), "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n");
+writeFileSync(
+  join(dir, "dc.ext"),
+  `subjectAltName=${["DNS:localhost", "IP:127.0.0.1", ...EXTRA_NAMES].join(",")}\nextendedKeyUsage=serverAuth\n`,
+);
 ssl(
   "x509",
   "-req",
@@ -247,7 +257,7 @@ server.search(BASE, (req, res, next) => {
   return next();
 });
 
-server.listen(PORT, "127.0.0.1", () => console.log(`AD stand-in on ldaps://localhost:${PORT} (base ${BASE})`));
+server.listen(PORT, LISTEN, () => console.log(`AD stand-in on ldaps://localhost:${PORT} (base ${BASE})`));
 
 // ── HTTP: health and the CA certificate
 createHttpServer((req, res) => {

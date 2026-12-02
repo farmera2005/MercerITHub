@@ -25,6 +25,7 @@
     "test:e2e": "playwright test",
     "oidc:dev": "node docker/dev/oidc/server.mjs",
     "graph:dev": "node docker/dev/graph/server.mjs",
+    "ad:dev": "node docker/dev/ad/server.mjs",
     "breakglass": "tsx --conditions=react-server scripts/breakglass.ts",
     "seed:perf": "tsx --conditions=react-server scripts/seed-perf.ts",
     "bench:search": "tsx --conditions=react-server scripts/bench-search.ts",

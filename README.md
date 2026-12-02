@@ -75,6 +75,15 @@ EMAIL_POLL_SECONDS=10
 
 Then set the mailbox in Admin → Email and turn email on. Send a test email into the mailbox with `curl -X POST localhost:4500/_test/deliver -d '{"from":{"address":"requester@ithub.test"},"subject":"Printer jammed","text":"Floor 2"}'`; what IT Hub sends is at `localhost:4500/_test/sent`.
 
+**Active Directory locally.** Start the AD stand-in with `pnpm ad:dev` (it needs the `openssl` command). In Admin → Active Directory, enter:
+
+- **Domain controllers:** `ldaps://localhost:4636`
+- **Base DN:** `DC=ithub,DC=test`
+- **Service account:** `CN=svc-ithub,OU=Service Accounts,DC=ithub,DC=test`, password `svc-password`
+- **Internal root CA certificate:** the output of `curl localhost:4637/ca.pem` (it changes each time the stand-in starts)
+
+Map IT Admins to Admin and IT Staff to Agent, then turn network sign-in on. Everyone in `docker/dev/oidc/users.mjs` signs in with their account name (`agent`, `requester`, …) and `ithub-test-password`; `former` is disabled. See `docs/deploy/active-directory.md` for a real domain.
+
 ### Full stack in Docker (as in production)
 
 `./install.sh --trial` does this for you. By hand:
@@ -96,7 +105,7 @@ The dev overlay serves the app on http://localhost:3000 and https://localhost:84
 | `pnpm test` | Vitest: `unit` project, then `db` project against `<database>_test` |
 | `pnpm db:check-drift` | Fails if the migrated DB and `prisma/schema.prisma` differ |
 | `pnpm build` | Production build (standalone output) |
-| `pnpm test:e2e` | Playwright against the build, the Entra stand-in, the worker and a fake ClamAV (`PW_CHROMIUM_PATH` to use a local Chromium; PDF tests need Gotenberg on port 3100) |
+| `pnpm test:e2e` | Playwright against the build, the Entra and AD stand-ins, the worker and a fake ClamAV (`PW_CHROMIUM_PATH` to use a local Chromium; PDF tests need Gotenberg on port 3100) |
 | `pnpm seed:perf && pnpm bench:search` | 2,000-page database (`<db>_perf`) and the search benchmark (fails if p95 ≥ 300 ms) |
 
 ## Other commands
