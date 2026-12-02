@@ -1,5 +1,7 @@
 "use client";
 
+import type { GroupSource } from "@/generated/prisma/enums";
+
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +16,7 @@ export interface AssignmentGroupRow {
   id: string;
   name: string;
   description: string | null;
-  source: "ENTRA" | "MANUAL";
+  source: GroupSource;
   email: string | null;
   isActive: boolean;
   teamLead: Person | null;
@@ -29,13 +31,15 @@ export function GroupsEditor({
 }: {
   groups: AssignmentGroupRow[];
   agents: Person[];
-  /** Registered Entra groups that don't work tickets yet. */
-  otherGroups: Array<{ id: string; name: string; source: "ENTRA" | "MANUAL" }>;
+  /** Registered directory groups that don't work tickets yet. */
+  otherGroups: Array<{ id: string; name: string; source: GroupSource }>;
 }) {
   const empty = { name: "", description: "", teamLeadId: "", email: "", memberIds: [] as string[] };
-  const [draft, setDraft] = useState<typeof empty & { id?: string; source?: "ENTRA" | "MANUAL" }>(empty);
+  const [draft, setDraft] = useState<typeof empty & { id?: string; source?: GroupSource }>(empty);
   const { run, pending, error, setError } = useAction();
-  const entra = draft.source === "ENTRA";
+  // A directory group (Entra or AD) keeps the directory's name and members.
+  const entra = !!draft.source && draft.source !== "MANUAL";
+  const directoryName = draft.source === "AD" ? "Active Directory" : "Entra ID";
   const toggleMember = (id: string) =>
     setDraft({
       ...draft,
@@ -59,9 +63,9 @@ export function GroupsEditor({
             <TableRow key={g.id} className={g.isActive ? undefined : "opacity-60"}>
               <TableCell>
                 <span className="font-medium">{g.name}</span>
-                {g.source === "ENTRA" && (
+                {g.source !== "MANUAL" && (
                   <Badge variant="outline" className="ml-2">
-                    Entra
+                    {g.source === "AD" ? "AD" : "Entra"}
                   </Badge>
                 )}
                 {g.email && <span className="text-muted-foreground block text-xs">{g.email}</span>}
@@ -91,7 +95,7 @@ export function GroupsEditor({
                 >
                   Edit
                 </Button>
-                {g.source === "ENTRA" ? (
+                {g.source !== "MANUAL" ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -126,7 +130,11 @@ export function GroupsEditor({
         }}
       >
         <h3 className="text-sm font-medium">{draft.id ? `Edit ${draft.name}` : "Add a group"}</h3>
-        <Field id="grp-name" label="Name" hint={entra ? "Entra groups keep their name from Entra." : undefined}>
+        <Field
+          id="grp-name"
+          label="Name"
+          hint={entra ? `Directory groups keep their name from ${directoryName}.` : undefined}
+        >
           <Input
             id="grp-name"
             value={draft.name}
@@ -168,14 +176,16 @@ export function GroupsEditor({
           </Field>
         </div>
         {entra ? (
-          <p className="text-muted-foreground text-xs">Members come from Entra ID, at sign-in and every night.</p>
+          <p className="text-muted-foreground text-xs">
+            Members come from {directoryName}, at sign-in and every night.
+          </p>
         ) : (
           <fieldset className="grid gap-1.5">
             <legend className="mb-1 text-sm font-medium">Members</legend>
             {agents.length === 0 && (
               <p className="text-muted-foreground text-xs">
-                Nobody has the Agent role yet. Assign it in Entra ID (app roles), then people appear here after signing
-                in.
+                Nobody has the Agent role yet. Give it through the AD group mapped to Agent (Admin → Active Directory),
+                or the Entra app role; people appear here after signing in.
               </p>
             )}
             <div className="grid max-h-48 gap-1 overflow-y-auto sm:grid-cols-2">
@@ -208,8 +218,8 @@ export function GroupsEditor({
 
       {otherGroups.length > 0 && (
         <section className="grid gap-2">
-          <SectionHeading title="Registered Entra groups">
-            Groups registered under Admin → Groups can work tickets too; their members come from Entra.
+          <SectionHeading title="Registered directory groups">
+            Groups registered under Admin → Groups can work tickets too; their members come from the directory.
           </SectionHeading>
           <ul className="grid gap-1 text-sm">
             {otherGroups.map((g) => (

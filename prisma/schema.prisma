@@ -57,6 +57,7 @@ enum PrincipalType {
 
 enum GroupSource {
   ENTRA
+  AD // on-prem Active Directory over LDAP (decision 34)
   MANUAL
 }
 
@@ -160,9 +161,10 @@ model User {
   username         String?   @unique // break-glass only
   displayUsername  String?   @map("display_username")
   twoFactorEnabled Boolean   @default(false) @map("two_factor_enabled")
-  kind             UserKind  @default(ENTRA)
+  kind             UserKind  @default(ENTRA) // ENTRA: a person from the organization's directory (Entra or AD)
   entraObjectId    String?   @unique @map("entra_object_id") @db.Uuid
-  roles            Role[]    @default([]) // Entra app roles from the last sign-in or sync
+  adObjectGuid     String?   @unique @map("ad_object_guid") @db.Uuid // AD objectGUID (decision 34)
+  roles            Role[]    @default([]) // from AD groups (decision 34) or Entra app roles, at the last sign-in or sync
   isActive         Boolean   @default(true) @map("is_active")
   jobTitle         String?   @map("job_title")
   department       String?
@@ -298,6 +300,7 @@ model Group {
   description       String?
   source            GroupSource @default(MANUAL)
   entraObjectId     String?     @unique @map("entra_object_id") @db.Uuid
+  adObjectGuid      String?     @unique @map("ad_object_guid") @db.Uuid // AD objectGUID (decision 34)
   isAssignmentGroup Boolean     @default(false) @map("is_assignment_group")
   email             String? // team mailbox for notifications
   teamLeadId        String?     @map("team_lead_id") @db.Uuid

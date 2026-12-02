@@ -58,6 +58,42 @@ export const settingDefinitions = {
   },
   /** Resolved (or fulfilled) tickets close after this many business days without a reply. */
   "tickets.autoCloseBusinessDays": { schema: z.number().int().min(1).max(30), default: 3 },
+  // Sign-in with Active Directory over LDAPS (decision 34). Admin → Active Directory.
+  /** Off until a check passes; then AD is the main way to sign in, and the directory comes from AD. */
+  "ad.enabled": { schema: z.boolean(), default: false },
+  /** Domain controllers, tried in order: ldaps://dc1.corp.example:636. */
+  "ad.urls": {
+    schema: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(
+            /^ldaps:\/\/[a-z0-9.-]+(:\d{1,5})?$/i,
+            "Enter addresses like ldaps://dc1.corp.example:636 (LDAPS only).",
+          ),
+      )
+      .max(5),
+    default: [] as string[],
+  },
+  "ad.baseDn": { schema: z.string().trim().max(500), default: "" },
+  /** The service account that reads the directory (DN or user@domain); its password is a stored secret. */
+  "ad.bindDn": { schema: z.string().trim().max(500), default: "" },
+  /** The internal root CA certificate(s) that signed the domain controllers' LDAPS certificates (PEM). */
+  "ad.caCertificate": { schema: z.string().trim().max(50_000), default: "" },
+  /** AD groups (their DNs) whose members get each role, nested groups included. */
+  "ad.roleGroups": {
+    schema: z.object({
+      AGENT: z.array(z.string().max(500)).max(20).default([]),
+      KNOWLEDGE_MANAGER: z.array(z.string().max(500)).max(20).default([]),
+      APPROVER: z.array(z.string().max(500)).max(20).default([]),
+      ADMIN: z.array(z.string().max(500)).max(20).default([]),
+    }),
+    default: { AGENT: [], KNOWLEDGE_MANAGER: [], APPROVER: [], ADMIN: [] } as Record<
+      "AGENT" | "KNOWLEDGE_MANAGER" | "APPROVER" | "ADMIN",
+      string[]
+    >,
+  },
   // The help desk mailbox (PLAN.md §10.2 "Email intake", decision 28). Admin → Email.
   "email.mailbox": { schema: z.union([z.literal(""), z.email().toLowerCase()]), default: "" },
   /** Senders in these domains who aren't in IT Hub yet are looked up in the directory and added. */

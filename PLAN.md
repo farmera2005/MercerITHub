@@ -2836,3 +2836,61 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - **Cutting quoted text and signatures** is rule-based and won't be perfect. The full original is always one click away, and the rules are unit tested against real Outlook, Gmail and Apple Mail samples.
 - **NinjaOne and IT Hub must not read the mailbox at the same time** (proposal B).
 - **Phase 2 is large.** I'll report section by section (10.3.1 → 10.3.10), so you can try parts as they land.
+
+## 11. Sign-in with Active Directory (decision 34)
+
+Owner's request (2026-12-02), between Phase 2 and Phase 3: AD over LDAP becomes the main way to sign in; "Sign in with Microsoft" stays as an option.
+
+### 11.1 Design
+
+**Settings (Admin → Active Directory, and the setup wizard's step of the same name, before Microsoft sign-in).**
+- Domain controllers: one or more `ldaps://dc1.corp.example:636` URLs, tried in order.
+- The base DN to search.
+- A service account: bind DN or UPN, plus its password, a stored secret (decision 24).
+- The internal root CA certificate (PEM, pasted in).
+- The AD groups that give each role (Agent, Knowledge Manager, Approver, Admin), picked by searching AD.
+- On/off: off until a check passes.
+- **Check** binds as the service account and counts the people it can read. It also reads the mapped groups and reports the TLS certificate's issuer and expiry.
+
+**Signing in (`features/integrations/ad`, a Better Auth plugin in `server/auth-ldap.ts`).**
+1. The sign-in page shows a form for the network account (`jsmith`, `jsmith@corp…` or the email address), "Sign in with Microsoft" below it when that's set up, and the break-glass link as today.
+2. `POST /api/auth/sign-in/ldap` looks the person up with the service account: `sAMAccountName`, `userPrincipalName` or `mail`, enabled accounts only. It then binds as them with their password, over LDAPS only, with no anonymous or empty-password binds. Failures are one generic message, rate limited per address, audited and logged like break-glass events.
+3. It creates or updates the IT Hub person (below), with roles from the role mapping. Group membership is resolved through nested groups by following `memberOf`.
+4. **No second factor needed** (Requester, Approver): a session.
+5. **Agent, Knowledge Manager or Admin:**
+   - With an authenticator: a 5-minute pending step (signed cookie plus a verification row) and `/sign-in/ldap/totp` for the code. Five wrong codes end it.
+   - Without one: `/sign-in/ldap/enroll` shows a QR code. The first good code enables the authenticator (stored as Better Auth stores TOTP, encrypted) and signs them in.
+   - There's no session before the code.
+   - Admin → Users can reset a person's authenticator; the next sign-in sets it up again.
+
+**One person, two ways in.**
+- IT Hub people get `ad_object_guid` (from `objectGUID`).
+- A Microsoft sign-in links to the same person by email/UPN (Better Auth account linking, as today).
+- With AD on, a Microsoft sign-in takes its roles from AD (that person's groups through the mapping), not from Entra app roles. If AD can't be reached, the roles from the last sign-in or sync stay.
+- `kind` stays `ENTRA`, meaning "a person from the organization's directory", so the existing queries keep working.
+
+**Directory sync from AD** (nightly, replacing the Graph sync when AD is on).
+- People, paged through the `person` objects that have an email or UPN: name, title, department, office (to a site, as today), phone, manager (a DN, resolved to a person), and enabled or disabled from `userAccountControl`.
+- Roles from the mapping. Registered groups' members, nested.
+- People no longer in AD, or disabled there, are deactivated and their sessions ended. Never on an empty result.
+- Admin → Groups searches AD instead of Entra when AD is on; registered AD groups get `source = AD` and the group's `objectGUID`.
+
+**Health.** `/api/health/deep` gains `ad`: the service account can bind, when AD is on.
+
+**Tests.**
+- A local AD stand-in (`docker/dev/ad`, `ldapjs`): LDAPS with a CA generated at start, AD-shaped people and nested groups, a disabled account.
+- Unit tests: filter escaping, `objectGUID` formatting, role mapping, nested groups.
+- Database tests: sign-in, linking, the authenticator steps, sync.
+- Playwright:
+  - An Admin sets up AD and maps groups.
+  - A requester signs in with a password.
+  - An agent enrolls an authenticator, then signs in with a code.
+  - A disabled AD account is refused.
+
+### 11.2 Checklist
+- [x] Schema: `users.ad_object_guid`, `groups.ad_object_guid`, `GroupSource.AD`; settings and the `ad_bind_password` stored secret.
+- [x] AD client (`ldapts`): LDAPS with the pasted CA, failover, user lookup and bind, nested groups, paged search, group search; unit tests. The AD stand-in.
+- [ ] Sign-in: the Better Auth plugin (password, authenticator, enrollment), the sign-in page, roles from AD for Microsoft sign-ins, audit and rate limits; Admin → Users "Reset authenticator".
+- [ ] Admin → Active Directory and the wizard step (connection, CA, check, role mapping, on/off); the `ad` health check.
+- [ ] Directory sync from AD and AD groups in Admin → Groups.
+- [ ] Docs (`docs/deploy/active-directory.md`: service account, the CA certificate, LDAPS, firewall), the seed's demo stand-in, Playwright, `docker compose up`.
