@@ -46,6 +46,7 @@ export function ReplyBox({
   const [uploading, setUploading] = useState(false);
   const [cannedId, setCannedId] = useState<string>();
   const [mentions, setMentions] = useState<string[]>([]);
+  const [noAi, setNoAi] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -53,6 +54,19 @@ export function ReplyBox({
   useEffect(() => {
     onReplyingChange?.(html.length > 0);
   }, [html, onReplyingChange]);
+
+  // The AI panel's "Use in reply" (Phase 3): the draft lands here, as a public reply to edit.
+  useEffect(() => {
+    const onDraft = (e: Event) => {
+      const draft = (e as CustomEvent<{ ticketId: string; html: string }>).detail;
+      if (draft.ticketId !== ticketId) return;
+      setMode("PUBLIC");
+      editor.current?.insertHtml(draft.html);
+      editor.current?.focus();
+    };
+    window.addEventListener("ithub:draft-reply", onDraft);
+    return () => window.removeEventListener("ithub:draft-reply", onDraft);
+  }, [ticketId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -94,6 +108,7 @@ export function ReplyBox({
       attachmentIds: files.map((f) => f.id),
       cannedResponseId: cannedId,
       mentionIds: mode === "INTERNAL" ? mentions : [],
+      doNotSendToAi: canNote && noAi,
     });
     setPending(false);
     if (!res.ok) return setError(res.error);
@@ -101,6 +116,7 @@ export function ReplyBox({
     setFiles([]);
     setCannedId(undefined);
     setMentions([]);
+    setNoAi(false);
     if (res.data.newTicket) {
       setNotice(`This ticket was closed, so your message started a new one: ${res.data.newTicket.key}.`);
       router.push(`/tickets/${res.data.newTicket.key}`);
@@ -201,6 +217,18 @@ export function ReplyBox({
         >
           {pending ? "Sending…" : note ? "Add note" : "Send reply"}
         </Button>
+        {canNote && (
+          <label className="text-muted-foreground flex items-center gap-1 text-sm" title="Keep this message out of AI">
+            <input
+              type="checkbox"
+              className="accent-primary size-3.5"
+              checked={noAi}
+              onChange={(e) => setNoAi(e.target.checked)}
+              data-testid="no-ai"
+            />
+            Don&apos;t send to AI
+          </label>
+        )}
         <label className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1 text-sm">
           <Paperclip className="size-4" aria-hidden />
           {uploading ? "Uploading…" : "Attach files"}

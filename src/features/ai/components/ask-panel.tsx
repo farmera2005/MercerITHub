@@ -1,23 +1,26 @@
 "use client";
 
-import { Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import { rateAnswerAction } from "../actions";
+import {
+  addCitation,
+  addCite,
+  addText,
+  CitedText,
+  events,
+  FeedbackButtons,
+  SourceList,
+  type Block,
+  type StreamCitation,
+} from "./stream";
 
-/** What the Ask stream sends (src/features/ai/ask.ts). */
-interface Citation {
-  n: number;
-  title: string;
-  section: string;
-  url: string;
-  quote: string;
-}
+type Citation = StreamCitation;
 interface Turn {
   question: string;
-  blocks: Array<{ text: string; cites: number[] }>;
+  blocks: Block[];
   citations: Citation[];
   sources: Array<{ title: string; section: string; url: string }>;
   status: "asking" | "done" | "error";
@@ -28,26 +31,6 @@ interface Turn {
 }
 
 const NOT_COVERED = "NOT COVERED";
-
-/** Reads "event:/data:" pairs from a server-sent-events body. */
-async function* events(body: ReadableStream<Uint8Array>) {
-  const reader = body.getReader();
-  const dec = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let i: number;
-    while ((i = buf.indexOf("\n\n")) >= 0) {
-      const raw = buf.slice(0, i);
-      buf = buf.slice(i + 2);
-      const event = /^event: (.+)$/m.exec(raw)?.[1];
-      const data = /^data: (.+)$/m.exec(raw)?.[1];
-      if (event && data) yield { event, data: JSON.parse(data) as Record<string, unknown> };
-    }
-  }
-}
 
 function Answer({ turn }: { turn: Turn }) {
   const text = turn.blocks.map((b) => b.text).join("");
@@ -61,33 +44,12 @@ function Answer({ turn }: { turn: Turn }) {
     );
   }
   return (
-    <div className="text-sm leading-relaxed whitespace-pre-wrap" data-testid="ask-answer">
-      {turn.blocks.map((b, i) => {
-        // Citation markers go right after the cited words, before any trailing line break.
-        const body = b.text.trimEnd();
-        return (
-          <span key={i}>
-            {body}
-            {b.cites.map((n) => {
-              const c = turn.citations.find((x) => x.n === n);
-              return c ? (
-                <a
-                  key={n}
-                  href={c.url}
-                  className="text-primary ml-0.5 align-super text-[0.7rem] font-medium hover:underline"
-                  title={`${c.title}${c.section ? ` › ${c.section}` : ""}`}
-                  data-testid="ask-citation"
-                >
-                  [{n}]
-                </a>
-              ) : null;
-            })}
-            {b.text.slice(body.length)}
-          </span>
-        );
-      })}
-      {turn.status === "asking" && <span className="bg-foreground/60 ml-0.5 inline-block h-4 w-1.5 animate-pulse" />}
-    </div>
+    <CitedText
+      blocks={turn.blocks}
+      citations={turn.citations}
+      streaming={turn.status === "asking"}
+      testid="ask-answer"
+    />
   );
 }
 
@@ -122,24 +84,15 @@ export function AskPanel({ question, autoStart = false }: { question: string; au
       }
       for await (const { event, data } of events(res.body)) {
         if (event === "sources") update((t) => ({ ...t, sources: data.sources as Turn["sources"] }));
-        else if (event === "text") {
-          const index = data.index as number;
-          update((t) => {
-            const blocks = [...t.blocks];
-            while (blocks.length <= index) blocks.push({ text: "", cites: [] });
-            blocks[index] = { ...blocks[index]!, text: blocks[index]!.text + (data.text as string) };
-            return { ...t, blocks };
-          });
-        } else if (event === "citation") {
+        else if (event === "text")
+          update((t) => ({ ...t, blocks: addText(t.blocks, data.index as number, data.text as string) }));
+        else if (event === "citation") {
           const c = data as unknown as Citation & { index: number };
-          update((t) => {
-            const blocks = [...t.blocks];
-            while (blocks.length <= c.index) blocks.push({ text: "", cites: [] });
-            const b = blocks[c.index]!;
-            if (!b.cites.includes(c.n)) blocks[c.index] = { ...b, cites: [...b.cites, c.n] };
-            const citations = t.citations.some((x) => x.n === c.n) ? t.citations : [...t.citations, c];
-            return { ...t, blocks, citations };
-          });
+          update((t) => ({
+            ...t,
+            blocks: addCite(t.blocks, c.index, c.n),
+            citations: addCitation(t.citations, c),
+          }));
         } else if (event === "done") {
           setConversationId(data.conversationId as string);
           update((t) => ({
@@ -199,21 +152,7 @@ export function AskPanel({ question, autoStart = false }: { question: string; au
             ) : (
               <Answer turn={t} />
             )}
-            {t.citations.length > 0 && (
-              <ol className="text-muted-foreground grid gap-0.5 text-xs" aria-label="Sources">
-                {[...t.citations]
-                  .sort((a, b) => a.n - b.n)
-                  .map((c) => (
-                    <li key={c.n}>
-                      [{c.n}]{" "}
-                      <a href={c.url} className="hover:underline">
-                        {c.title}
-                        {c.section ? ` › ${c.section}` : ""}
-                      </a>
-                    </li>
-                  ))}
-              </ol>
-            )}
+            <SourceList citations={t.citations} />
             {t.status === "done" && !t.covered && t.sources.length > 0 && (
               <div className="text-xs">
                 <p className="text-muted-foreground">Closest pages:</p>
@@ -233,21 +172,7 @@ export function AskPanel({ question, autoStart = false }: { question: string; au
               <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
                 <span className="bg-background rounded border px-1.5 py-0.5">AI-generated from the docs</span>
                 <span>Was this helpful?</span>
-                {(["HELPFUL", "NOT_HELPFUL"] as const).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    aria-label={f === "HELPFUL" ? "Helpful" : "Not helpful"}
-                    aria-pressed={t.feedback === f}
-                    className={cn(
-                      "hover:text-foreground rounded p-1",
-                      t.feedback === f && "text-foreground bg-background",
-                    )}
-                    onClick={() => void rate(i, f)}
-                  >
-                    {f === "HELPFUL" ? <ThumbsUp className="size-3.5" /> : <ThumbsDown className="size-3.5" />}
-                  </button>
-                ))}
+                <FeedbackButtons value={t.feedback} onRate={(f) => void rate(i, f)} />
               </div>
             )}
           </div>

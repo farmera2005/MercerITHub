@@ -81,7 +81,7 @@ test.describe.serial("Ask the docs", () => {
     const alex = await as(browser, "agent@ithub.test");
     const turn = await askOnSearchPage(alex, "How do I restart the scale indicator?");
     await expect(turn.getByTestId("ask-answer")).toContainText("Hold the zero key");
-    const cite = turn.getByTestId("ask-citation").first();
+    const cite = turn.getByTestId("citation").first();
     await expect(cite).toHaveAttribute("href", /\/books\/scale-house-ai\/page\/restart-the-scale-indicator#/);
     await alex.screenshot({ path: "test-results/ai-ask.png", fullPage: true });
     await turn.getByRole("button", { name: "Helpful", exact: true }).click();
@@ -101,7 +101,7 @@ test.describe.serial("Ask the docs", () => {
 
     const sam = await as(browser, "secagent@ithub.test"); // in IT-Security
     const samTurn = await askOnSearchPage(sam, question);
-    await expect(samTurn.getByTestId("ask-citation").first()).toHaveAttribute("href", /firewall-jump-host#/);
+    await expect(samTurn.getByTestId("citation").first()).toHaveAttribute("href", /firewall-jump-host#/);
     await sam.context().close();
   });
 

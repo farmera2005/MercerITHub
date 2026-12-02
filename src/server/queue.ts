@@ -55,6 +55,9 @@ export const queues = {
       indexPage: z.object({ pageId: z.uuid() }),
       embedPending: z.object({}).optional(),
       reindexAll: z.object({}).optional(),
+      ticketCreated: z.object({ ticketId: z.uuid() }),
+      ticketResolved: z.object({ ticketId: z.uuid() }),
+      ticketSummary: z.object({ ticketId: z.uuid() }),
     },
   },
   maintenance: {

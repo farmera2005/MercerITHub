@@ -3001,12 +3001,12 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 - [x] Doc gaps report.
 
 #### 12.3.6 Tickets
-- [ ] Ticket embeddings (new and resolved, with the AI summary on resolve).
-- [ ] Triage with structured output, Accept and Accept all, category auto-apply; possible duplicates.
-- [ ] Thread summaries.
+- [x] Ticket embeddings (new and resolved, with the AI summary on resolve).
+- [x] Triage with structured output, Accept and Accept all, category auto-apply; possible duplicates. In the e2e run (stand-in providers), suggestions show on the agent's ticket page within 15 seconds of the employee sending the ticket.
+- [x] Thread summaries (messages marked "Don't send to AI" are left out of every prompt).
 
 #### 12.3.7 Recommendations panel
-- [ ] Related pages and similar tickets; Draft a fix (on request, streamed, kept) and Draft a reply; feedback and "Used this"; re-run with notes.
+- [x] Related pages and similar tickets; Draft a fix (on request, streamed, kept) and Draft a reply; feedback and "Used this"; re-run with notes. Drafts use the clicking agent's permissions; a reply is drafted from the public conversation only; `POST /api/v1/ai/tickets/{key}/draft` streams.
 
 #### 12.3.8 KB drafts and the weekly digest
 - [ ] "Draft KB article" into the Known Error template as a draft for review.

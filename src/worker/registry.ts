@@ -14,6 +14,7 @@ import { refreshHolidayDates } from "@/features/tickets/service/config";
 import { pollMailbox } from "@/features/tickets/email/intake";
 import { sendQueuedEmail } from "@/features/tickets/email/outgoing";
 import { embedPendingChunks, indexPage, reindexAll } from "@/features/ai/indexing";
+import { onTicketCreated, onTicketResolved, onTicketSummary } from "@/features/ai/tickets";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -58,6 +59,9 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     },
     embedPending: () => embedPendingChunks(),
     reindexAll: () => reindexAll(),
+    ticketCreated: (job) => onTicketCreated((job.data as { ticketId: string }).ticketId),
+    ticketResolved: (job) => onTicketResolved((job.data as { ticketId: string }).ticketId),
+    ticketSummary: (job) => onTicketSummary((job.data as { ticketId: string }).ticketId),
   },
   email: {
     poll: () => pollMailbox(),

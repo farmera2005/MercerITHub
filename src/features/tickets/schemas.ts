@@ -302,6 +302,8 @@ export const AddCommentInput = z.object({
   attachmentIds: ids(20),
   /** The canned response used, if any: counted, and its macro steps applied. */
   cannedResponseId: z.uuid().optional(),
+  /** Agents: keep this message out of everything sent to AI (spec guardrail). */
+  doNotSendToAi: z.boolean().default(false),
 });
 export type AddCommentInput = z.input<typeof AddCommentInput>;
 

@@ -40,6 +40,7 @@ function fromSchema(schema, text, defs) {
   if (!schema) return null;
   if (schema.$ref) return fromSchema(defs?.[schema.$ref.split("/").pop()], text, defs);
   if ("const" in schema) return schema.const;
+  if (schema.type === "null") return null;
   if (schema.enum) {
     let best = schema.enum[0];
     let score = -1;

@@ -1,5 +1,4 @@
 import "server-only";
-import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { pageUrl } from "@/features/docs/urls";
 import type { Actor } from "@/server/actor";
@@ -7,10 +6,10 @@ import { can } from "@/server/authz";
 import { db } from "@/server/db";
 import { ForbiddenError } from "@/server/errors";
 import { logger } from "@/server/logger";
-import { chunkBlocks } from "./chunker";
 import { ASK_PROMPT, NOT_COVERED } from "./prompts/ask";
 import { AiCallError, AiUnavailableError, claudeStream } from "./provider";
 import { retrieveChunks, type RetrievedChunk } from "./retrieval";
+import { citationMapper, pageSources, searchResults, sseStream, type Citation } from "./sources";
 import { featureOn, loadAiSettings } from "./settings";
 
 /**
@@ -29,15 +28,7 @@ export type AskInput = z.input<typeof AskInput>;
 export const ASK_CHUNKS = 10;
 const HISTORY_TURNS = 4;
 
-export interface AskCitation {
-  n: number;
-  pageId: string;
-  anchor: string;
-  title: string;
-  section: string;
-  url: string;
-  quote: string;
-}
+export type AskCitation = Citation;
 
 /** The events the browser reads (event name: data). */
 export type AskEvent =
@@ -48,41 +39,6 @@ export type AskEvent =
   | { event: "error"; data: { message: string; reason: string } };
 
 const urlOf = (c: RetrievedChunk, anchor: string) => pageUrl(c.bookSlug, c.pageSlug, anchor);
-
-/** Maps an API citation to the page paragraph it came from, numbering pages in order of use. */
-export function citationMapper(chunks: RetrievedChunk[]) {
-  const numbers = new Map<string, number>();
-  return (c: Anthropic.Beta.BetaTextCitation): AskCitation | null => {
-    if (c.type !== "search_result_location") return null;
-    const chunk = chunks[c.search_result_index];
-    if (!chunk) return null;
-    const blocks = chunkBlocks(chunk.text);
-    const anchor =
-      blocks.length === chunk.anchors.length ? (chunk.anchors[c.start_block_index] ?? chunk.anchor) : chunk.anchor;
-    const key = `${chunk.pageId}#${anchor}`;
-    if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
-    return {
-      n: numbers.get(key)!,
-      pageId: chunk.pageId,
-      anchor,
-      title: chunk.pageTitle,
-      section: chunk.headingPath,
-      url: urlOf(chunk, anchor),
-      quote: c.cited_text.length > 300 ? `${c.cited_text.slice(0, 300)}…` : c.cited_text,
-    };
-  };
-}
-
-/** The chunks as search results: one text block per page block, so citations land on a paragraph. */
-export function searchResults(chunks: RetrievedChunk[]): Anthropic.Beta.BetaSearchResultBlockParam[] {
-  return chunks.map((c) => ({
-    type: "search_result",
-    source: `page:${c.pageId}#${c.anchor}`,
-    title: c.contextPrefix,
-    content: chunkBlocks(c.text).map((text) => ({ type: "text" as const, text })),
-    citations: { enabled: true },
-  }));
-}
 
 /**
  * Runs one question and reports progress through `emit`. Throws only before anything was emitted
@@ -134,7 +90,7 @@ export async function ask(
         conversationId,
         question: input.question,
         answer,
-        citations: citations.map(({ n, pageId, anchor, quote }) => ({ n, kind: "page", pageId, anchor, quote })),
+        citations: citations.map(({ n, kind, pageId, anchor, quote }) => ({ n, kind, pageId, anchor, quote })),
         lowConfidence: !covered,
         aiCallId,
       },
@@ -150,7 +106,8 @@ export async function ask(
     return;
   }
 
-  const toCitation = citationMapper(chunks);
+  const sources = pageSources(chunks);
+  const toCitation = citationMapper(sources);
   const citations: AskCitation[] = [];
   try {
     const result = await claudeStream({
@@ -169,7 +126,7 @@ export async function ask(
           { role: "user" as const, content: h.question },
           { role: "assistant" as const, content: h.answer || "(no answer)" },
         ]),
-        { role: "user", content: [...searchResults(chunks), { type: "text", text: input.question }] },
+        { role: "user", content: [...searchResults(sources), { type: "text", text: input.question }] },
       ],
       onEvent: (e) => {
         if (e.type === "text") emit({ event: "text", data: { index: e.index, text: e.text } });
@@ -197,27 +154,12 @@ export async function ask(
   }
 }
 
-/** Server-sent events for `ask`: one "event:/data:" pair per event. */
+/** Server-sent events for `ask`. */
 export function askStream(actor: Actor, input: AskInput, signal?: AbortSignal): ReadableStream<Uint8Array> {
-  const enc = new TextEncoder();
-  return new ReadableStream({
-    async start(controller) {
-      const emit = (e: AskEvent) => {
-        try {
-          controller.enqueue(enc.encode(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`));
-        } catch {
-          // The browser went away; the answer is still saved.
-        }
-      };
-      try {
-        await ask(actor, input, emit, signal);
-      } catch (err) {
-        emit({ event: "error", data: { message: (err as Error).message, reason: "forbidden" } });
-      } finally {
-        controller.close();
-      }
-    },
-  });
+  return sseStream<AskEvent>(
+    (emit) => ask(actor, input, emit, signal),
+    (err) => ({ event: "error", data: { message: (err as Error).message, reason: "forbidden" } }),
+  );
 }
 
 /** Helpful / not helpful on one of the person's own answers. Not helpful ones join the Doc gaps report. */

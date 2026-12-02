@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FileText, Lock, Paperclip } from "lucide-react";
+import { FileText, Lock, Paperclip, Sparkles } from "lucide-react";
+import { TicketAiPanel } from "@/features/ai/components/ticket-ai-panel";
+import { getTicketAiPanel } from "@/features/ai/ticket-panel";
 import { pageUrl } from "@/features/docs/urls";
 import { PriorityBadge, SlaBadge, StatusBadge } from "@/features/tickets/components/badges";
 import { ApprovalSteps } from "@/features/tickets/components/approval-steps";
@@ -23,6 +25,7 @@ import { DONE, FINAL, STATUS_LABELS, TYPE_LABELS, ticketKey } from "@/features/t
 import { listSites } from "@/features/admin/sites";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { can } from "@/server/authz";
 import { NotFoundError } from "@/server/errors";
 import { getSetting } from "@/server/settings";
 import { requireActor } from "@/server/session";
@@ -92,6 +95,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
         listCannedResponses(actor),
       ])
     : [[], [], [], [], [], [], []];
+  const ai = agent && can(actor, "ai.ticketPanel") ? await getTicketAiPanel(actor, t.id) : null;
   const done = DONE.includes(t.status);
   const final = FINAL.includes(t.status);
   const tz = t.slas[0]?.policy.calendar.timezone ?? "America/New_York";
@@ -137,6 +141,16 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
             )}
           </div>
         </div>
+
+        {ai?.features.summaries && ai.summary && (
+          <section className="bg-muted/40 rounded-lg border p-3 text-sm" aria-label="Summary" data-testid="ai-summary">
+            <h2 className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase">
+              <Sparkles className="text-primary size-3.5" aria-hidden /> Summary
+              <span className="font-normal tracking-normal normal-case">· AI-generated</span>
+            </h2>
+            <p>{ai.summary}</p>
+          </section>
+        )}
 
         <ol className="grid gap-3" data-testid="conversation">
           <li className="rounded-lg border p-4">
@@ -262,6 +276,9 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
             editable={t.canUpdate && !final}
             tasks={t.tasks.map((x) => ({ id: x.id, title: x.title, isDone: x.isDone, doneBy: x.doneBy?.name ?? null }))}
           />
+        )}
+        {ai && (ai.features.triage || ai.features.panel || ai.features.duplicates) && (
+          <TicketAiPanel ticketId={t.id} ticketKey={t.key} initial={ai} editable={t.canUpdate && !final} />
         )}
         {agent ? (
           <PropertiesPanel

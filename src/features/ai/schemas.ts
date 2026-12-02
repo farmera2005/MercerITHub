@@ -51,3 +51,16 @@ export const MODEL_NAMES: Record<string, string> = {
   "voyage-3.5": "Voyage 3.5",
 };
 export const modelName = (id: string) => MODEL_NAMES[id] ?? id;
+
+/** Draft a fix / Draft a reply on a ticket (PLAN.md §12.2). */
+export const DraftInput = z.object({
+  kind: z.enum(["fix", "reply"]),
+  /** "Re-run with my notes". */
+  notes: z.string().trim().max(2000).optional(),
+});
+
+/** Accepting suggested fields on a ticket. */
+export const AcceptTriageInput = z.object({
+  suggestionId: z.uuid(),
+  fields: z.array(z.enum(["category", "subcategory", "service", "site", "group", "urgency", "impact"])).min(1),
+});

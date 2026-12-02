@@ -1,4 +1,5 @@
 import "server-only";
+import { queueTicketCreated, queueTicketResolved, queueTicketSummary } from "@/features/ai/tickets";
 import { sanitizeHtml } from "@/features/docs/content/sanitize";
 import type { Level, TicketStatus, TicketType } from "@/generated/prisma/enums";
 import type { Prisma, Ticket } from "@/generated/prisma/client";
@@ -343,6 +344,10 @@ export async function createTicketTx(
       email: { intro: `${actor.displayName} in IT logged this for you:`, html },
     });
   }
+  // AI (Phase 3): triage, duplicates and related pages; a ticket resolved on first contact also
+  // joins the resolved-ticket corpus.
+  queueTicketCreated(t.id);
+  if (firstContact) queueTicketResolved(t.id);
   return { id: t.id, key, status: t.status, priority: t.priority };
 }
 
@@ -522,6 +527,7 @@ export async function applyStatus(
       email,
     });
   if (to === "RESOLVED" || to === "FULFILLED") {
+    queueTicketResolved(t.id); // AI (Phase 3): the resolved-ticket corpus
     // "How did we do?": each star opens the ticket with that rating picked; sending it is a
     // click there (mail scanners open every link in a message).
     const stars = await Promise.all(
@@ -614,12 +620,14 @@ export async function addComment(
         channel: opts.channel ?? "PORTAL",
         bodyHtml: html,
         bodyText: text,
+        doNotSendToAi: agent && input.doNotSendToAi,
         emailMessageId: opts.emailMessageId,
         graphMessageId: opts.graphMessageId,
         createdAt: now,
       },
     });
     await claimAttachments(tx, actor, input.attachmentIds, { ticketId: t.id, commentId: comment.id });
+    queueTicketSummary(t.id); // AI (Phase 3): refresh the thread summary, debounced
     const key = ticketKey(t);
     const fromRequester = !agent;
 
