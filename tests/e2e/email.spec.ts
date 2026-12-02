@@ -158,19 +158,42 @@ test.describe.serial("email to and from the help desk mailbox", () => {
     await expect(alex.getByTestId("review-item").filter({ hasText: "Great prices on toner" })).toHaveCount(0);
   });
 
-  test("another mail server: IMAP and SMTP details are saved, the password never shown", async () => {
+  test("another mail server: IMAP and SMTP details are saved, the password never shown, and checked", async () => {
+    // With GreenMail running (IMAP_TEST_HOST, as in CI) the check talks to a real mail server.
+    const host = process.env.IMAP_TEST_HOST;
     await ada.goto("/admin/email");
     await ada.getByTestId("connection-imap").check();
     const form = ada.getByRole("form", { name: "Mail server" });
-    await form.getByLabel("Server").first().fill("imap.example.net");
+    await form
+      .getByLabel("Server")
+      .first()
+      .fill(host ?? "imap.example.net");
+    if (host) {
+      await form.getByLabel("Security").first().selectOption("none");
+      await form.getByLabel("Port").first().fill("3143");
+    }
     await form.getByLabel("Username").first().fill(E2E_MAILBOX);
-    await form.getByLabel("Password", { exact: true }).fill("not-shown-again");
-    await form.getByLabel("Server").nth(1).fill("smtp.example.net");
+    await form.getByLabel("Password", { exact: true }).fill(host ? "mail-secret" : "not-shown-again");
+    await form
+      .getByLabel("Server")
+      .nth(1)
+      .fill(host ?? "smtp.example.net");
+    if (host) {
+      await form.getByLabel("Security").nth(1).selectOption("none");
+      await form.getByLabel("Port").nth(1).fill("3025");
+    }
     await form.getByTestId("save-mail-server").click();
     await expect(ada.getByText("Another mail server (IMAP and SMTP) · in use")).toBeVisible();
     await expect(form.getByLabel("Password", { exact: true })).toHaveValue("");
     await expect(form.getByText("Saved. Leave empty to keep it.")).toBeVisible();
-    expect(await ada.content()).not.toContain("not-shown-again");
+    expect(await ada.content()).not.toContain(host ? "mail-secret" : "not-shown-again");
+    if (host) {
+      await ada.getByTestId("check-mailbox").click();
+      const checks = ada.getByTestId("mailbox-checks");
+      await expect(checks.locator('li[data-status="ok"]')).toHaveCount(3);
+      await expect(checks).toContainText("IT Hub can sign in to the SMTP server to send");
+      await ada.screenshot({ path: "test-results/email-imap.png", fullPage: true });
+    }
     // Back to signing in (still signed in from the first test).
     await ada.getByTestId("connection-signin").check();
     await ada.getByRole("button", { name: "Use this" }).click();
