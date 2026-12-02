@@ -143,10 +143,20 @@ test.describe.serial("AI on tickets", () => {
     await kb.getByRole("button", { name: "Draft KB article" }).click();
     const done = kb.getByTestId("kb-draft-done");
     await expect(done).toBeVisible({ timeout: 30_000 });
+    const title = (await done.getByRole("link").innerText()).trim();
     await done.getByRole("link").click();
     await expect(alex).toHaveURL(/\/books\/label-printers-ai\/page\//);
     await expect(alex.getByText("In review").first()).toBeVisible();
     await alex.context().close();
+
+    // A Knowledge Manager reviews it like any other draft (decision 5), and publishes it.
+    const kim = await as(browser, "km@ithub.test");
+    await kim.goto("/reviews");
+    await kim.getByTestId("review-queue").getByRole("link", { name: title }).click();
+    await expect(kim.getByText(/AI-generated draft from ticket INC-/).first()).toBeVisible();
+    await kim.getByRole("button", { name: "Approve and publish" }).click();
+    await expect(kim.getByTestId("page-content")).toContainText("Symptoms");
+    await kim.context().close();
   });
 
   test.afterAll(async ({ browser }) => {
