@@ -111,6 +111,29 @@ test.describe.serial("sign-in with Active Directory", () => {
     await again.context().close();
   });
 
+  test("plain LDAP, for testing: confirmed by the Admin, flagged, and sign-in still works", async ({ browser }) => {
+    await ada.goto("/admin/active-directory");
+    await ada.getByLabel("Domain controllers").fill(`ldap://localhost:${AD_PORT + 2}`);
+    await expect(ada.getByRole("note")).toContainText("Plain LDAP is unencrypted");
+    await ada.getByTestId("save-ad").click();
+    await expect(ada.getByText(/Tick the box to confirm/)).toBeVisible();
+    await ada.getByTestId("ad-plain-ok").check();
+    await ada.screenshot({ path: "test-results/ad-plain.png", fullPage: true });
+    await ada.getByTestId("save-ad").click();
+    await expect(ada.getByTestId("ad-plain")).toContainText("Plain LDAP");
+    await ada.getByTestId("check-ad").click();
+    await expect(ada.getByTestId("ad-checks")).toContainText("over plain LDAP as the service account");
+
+    const riley = await networkSignIn(browser, "requester");
+    await expectSignedIn(riley, "Riley Requester");
+    await riley.context().close();
+
+    // Back to LDAPS for the rest.
+    await ada.getByLabel("Domain controllers").fill(`ldaps://localhost:${AD_PORT}`);
+    await ada.getByTestId("save-ad").click();
+    await expect(ada.getByTestId("ad-plain")).toBeHidden();
+  });
+
   test("a disabled account and a wrong password get the same refusal", async ({ browser }) => {
     for (const [user, pw] of [
       ["former", PASSWORD],

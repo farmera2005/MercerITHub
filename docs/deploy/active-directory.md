@@ -65,6 +65,18 @@ Roles change at a person's next sign-in, and for everyone at the nightly sync. S
   - After that, they type the current code after their password. A code works once.
   - **Lost phone:** an Admin opens Admin → Users → the person → Authenticator → **Reset**. That signs them out everywhere, and they set up a new authenticator at their next sign-in.
 
+## Testing with plain LDAP
+
+To try IT Hub against AD before LDAPS works on the domain controllers, you can use plain LDAP (decision 35): enter `ldap://dc1.corp.mercerlandmark.com:389` and tick the confirmation that appears. No CA certificate is needed.
+
+- **It's unencrypted.** The service account's password, and the password of everyone who signs in with their network account, cross the network in the clear. Use test accounts, or keep it to a short test.
+- **Every domain controller uses the same scheme.** IT Hub won't mix `ldap://` and `ldaps://`, so it never falls back to unencrypted when LDAPS fails.
+- **It stays visible.** Admin → Active Directory shows a "Plain LDAP" badge, the connection check shows a warning, and `/api/health/deep` reports `ad` as `degraded` until you switch back. Switching either way is audited.
+- **Your DCs may refuse it.** If they enforce "Domain controller: LDAP server signing requirements" (Microsoft's recommended hardening), the check says "the domain controller refuses password sign-ins over plain LDAP". That's the DC doing its job; use LDAPS.
+- **Firewall:** TCP 389 from the VM to the DCs, while you test.
+
+To switch back, change the addresses to `ldaps://…:636`, paste the CA certificate, and save.
+
 ## Troubleshooting
 
 | The check says | Fix |
@@ -73,6 +85,7 @@ Roles change at a person's next sign-in, and for everyone at the nightly sync. S
 | "…altname…" or a name mismatch | Use the DC's name exactly as its certificate shows it (usually its full DNS name), not an IP address or alias. |
 | "The service account's DN or password was refused" | Check the DN (or use the `user@domain` form) and the password. A locked or expired account is refused too. |
 | Can't connect, or a timeout | Allow TCP 636 from the VM to the DC on the FortiGate, and check DNS on the VM. |
+| "refuses password sign-ins over plain LDAP" | The DC requires signing (LDAP server signing requirements). Use `ldaps://`. |
 | "0 people" | Check the base DN, and that people have an email address or UPN. |
 
 Turning network sign-in off brings back Entra app roles and the Entra directory sync. The break-glass account works either way.

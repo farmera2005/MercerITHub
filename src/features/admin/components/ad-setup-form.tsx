@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FormError, SectionHeading, useAction } from "@/features/tickets/components/admin/ui";
 import type { AdSetupView } from "@/features/integrations/ad/setup";
+import { isPlainLdap, oneScheme, ONE_SCHEME_MESSAGE } from "@/features/integrations/ad/schemas";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -59,6 +60,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
   const [bindDn, setBindDn] = useState(view.bindDn);
   const [password, setPassword] = useState("");
   const [ca, setCa] = useState(view.caCertificate);
+  const [plainOk, setPlainOk] = useState(view.plainLdap);
   const [checks, setChecks] = useState<CheckRow[]>();
   const [checking, setChecking] = useState(false);
   const [mapping, setMapping] = useState(view.roleGroups);
@@ -80,6 +82,11 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
       m[role].some((x) => x.dn === g.dn) ? m : { ...m, [role]: [...m[role], { dn: g.dn, name: g.name }] },
     );
   const remove = (role: Role, dn: string) => setMapping((m) => ({ ...m, [role]: m[role].filter((x) => x.dn !== dn) }));
+  const urlList = urls
+    .split(/[\s,]+/)
+    .map((u) => u.trim())
+    .filter(Boolean);
+  const plain = urlList.some(isPlainLdap);
 
   return (
     <div className="grid max-w-3xl gap-10">
@@ -93,6 +100,14 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
           >
             Network sign-in is {view.active ? "on" : "off"}
           </span>
+          {view.plainLdap && (
+            <span
+              className="border-warning/40 bg-warning-muted rounded border px-2 py-0.5 text-xs font-medium"
+              data-testid="ad-plain"
+            >
+              Plain LDAP: unencrypted, for testing only
+            </span>
+          )}
           {view.lastSync && (
             <span className="text-muted-foreground text-sm">
               Last directory sync {formatDateTime(view.lastSync.at ?? null)}
@@ -117,14 +132,12 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
           void save.run(
             saveAdConnectionAction,
             {
-              urls: urls
-                .split(/[\s,]+/)
-                .map((u) => u.trim())
-                .filter(Boolean),
+              urls: urlList,
               baseDn,
               bindDn,
               bindPassword: password,
               caCertificate: ca,
+              plainLdapAcknowledged: plain && plainOk,
             },
             () => setPassword(""),
           );
@@ -134,10 +147,34 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
         <Field
           id="ad-urls"
           label="Domain controllers"
-          hint="One per line, LDAPS only: ldaps://dc1.corp.mercerlandmark.com:636. Tried in order."
+          hint="One per line: ldaps://dc1.corp.mercerlandmark.com:636. Tried in order. For testing, ldap://…:389 also works, unencrypted."
         >
           <Textarea id="ad-urls" rows={2} value={urls} onChange={(e) => setUrls(e.target.value)} />
         </Field>
+        {!oneScheme(urlList) && <p className="text-danger text-sm">{ONE_SCHEME_MESSAGE}</p>}
+        {plain && (
+          <div className="border-warning/40 bg-warning-muted grid gap-2 rounded-md border p-3 text-sm" role="note">
+            <p className="flex items-start gap-2 font-medium">
+              <AlertTriangle className="text-warning mt-0.5 size-4 shrink-0" aria-hidden />
+              Plain LDAP is unencrypted
+            </p>
+            <p className="text-muted-foreground">
+              With ldap://, the service account&apos;s password, and the password of everyone who signs in with their
+              network account, cross the network in the clear. Use it to test, then switch to ldaps://. Many domain
+              controllers refuse it anyway (&ldquo;LDAP server signing requirements&rdquo;).
+            </p>
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4"
+                checked={plainOk}
+                onChange={(e) => setPlainOk(e.target.checked)}
+                data-testid="ad-plain-ok"
+              />
+              <span>I understand; use plain LDAP for testing.</span>
+            </label>
+          </div>
+        )}
         <Field
           id="ad-base"
           label="Base DN"
@@ -176,7 +213,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
         <Field
           id="ad-ca"
           label="Internal root CA certificate"
-          hint="The CA that issued the domain controllers' certificates, exported as Base-64 (PEM). Used only for this connection."
+          hint="The CA that issued the domain controllers' certificates, exported as Base-64 (PEM). Used only for this connection; not needed with ldap://."
         >
           <Textarea
             id="ad-ca"

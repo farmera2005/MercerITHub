@@ -77,7 +77,7 @@ Then set the mailbox in Admin → Email and turn email on. Send a test email int
 
 **Active Directory locally.** Start the AD stand-in with `pnpm ad:dev` (it needs the `openssl` command). In Admin → Active Directory, enter:
 
-- **Domain controllers:** `ldaps://localhost:4636`
+- **Domain controllers:** `ldaps://localhost:4636` (or `ldap://localhost:4638` to try plain LDAP)
 - **Base DN:** `DC=ithub,DC=test`
 - **Service account:** `CN=svc-ithub,OU=Service Accounts,DC=ithub,DC=test`, password `svc-password`
 - **Internal root CA certificate:** the output of `curl localhost:4637/ca.pem` (it changes each time the stand-in starts)

@@ -10,7 +10,7 @@ import { writeSetting } from "@/server/settings";
 import { setStoredSecret } from "@/server/stored-secrets";
 import { AdError, withAd, type AdGroup } from "./client";
 import { normalizeDn } from "./ldap-utils";
-import { AdConnectionInput, AdRoleGroupsInput, AdSwitchInput, nameOfDn } from "./schemas";
+import { AdConnectionInput, AdRoleGroupsInput, AdSwitchInput, nameOfDn, usesPlainLdap } from "./schemas";
 import { adActive, adConfigured, loadAdSettings, type AdSettings } from "./settings";
 import { AD_SYNC_STATE } from "./sync";
 
@@ -51,6 +51,8 @@ export async function getAdSetup() {
     active: adActive(s),
     configured: adConfigured(s),
     urls: s.urls,
+    /** ldap:// (unencrypted), for testing (decision 35). */
+    plainLdap: usesPlainLdap(s.urls),
     baseDn: s.baseDn,
     bindDn: s.bindDn,
     bindPasswordSet: !!s.bindPassword,
@@ -72,9 +74,20 @@ export async function saveAdConnection(actor: Actor, raw: AdConnectionInput) {
     const ca = describeCa(input.caCertificate);
     if (!ca.ok) throw new BadRequestError(ca.error);
   }
+  const wasPlain = usesPlainLdap((await loadAdSettings()).urls);
+  const plain = usesPlainLdap(input.urls);
   return mutate(actor, async (tx) => {
     let changed = false;
     changed = (await writeSetting(tx, actor, "ad.urls", input.urls)) || changed;
+    if (plain !== wasPlain)
+      await audit(tx, {
+        action: plain ? "ad.plain_ldap.on" : "ad.plain_ldap.off",
+        entityType: "setting",
+        entityId: "ad.urls",
+        summary: plain
+          ? "Active Directory set to plain LDAP (unencrypted), for testing"
+          : "Active Directory back to LDAPS",
+      });
     changed = (await writeSetting(tx, actor, "ad.baseDn", input.baseDn)) || changed;
     changed = (await writeSetting(tx, actor, "ad.bindDn", input.bindDn)) || changed;
     changed = (await writeSetting(tx, actor, "ad.caCertificate", input.caCertificate)) || changed;
@@ -119,9 +132,19 @@ export async function checkAd(settings?: AdSettings): Promise<AdCheck[]> {
         });
       }
   }
+  const plain = usesPlainLdap(s.urls);
+  if (plain)
+    out.push({
+      label: "Plain LDAP: passwords cross the network unencrypted",
+      status: "warn",
+      detail: "For testing only. Switch to ldaps:// before people rely on network sign-in.",
+    });
   try {
     await withAd(s, async (ad) => {
-      out.push({ label: `Connected to ${ad.url} over LDAPS as the service account`, status: "ok" });
+      out.push({
+        label: `Connected to ${ad.url} over ${plain ? "plain LDAP" : "LDAPS"} as the service account`,
+        status: "ok",
+      });
       const people = await ad.listPeople();
       out.push({
         label: `Can read the directory: ${people.length} people with an email or UPN`,
@@ -147,7 +170,7 @@ export async function checkAd(settings?: AdSettings): Promise<AdCheck[]> {
     });
   } catch (err) {
     out.push({
-      label: "Connected to a domain controller over LDAPS",
+      label: `Connected to a domain controller over ${plain ? "plain LDAP" : "LDAPS"}`,
       status: "fail",
       detail: err instanceof AdError ? err.message : (err as Error).message,
     });
@@ -200,12 +223,19 @@ export async function setAdEnabled(actor: Actor, raw: { enabled: boolean }) {
   });
 }
 
-/** `/api/health/deep`'s `ad`: the service account can bind, while AD sign-in is on. */
+/**
+ * `/api/health/deep`'s `ad`: the service account can bind, while AD sign-in is on. Degraded while
+ * it's plain LDAP (decision 35), so monitoring keeps it from being forgotten.
+ */
 export async function adHealth(): Promise<{ status: "ok" | "degraded" | "down"; detail?: string }> {
   const s = await loadAdSettings();
   if (!adActive(s)) return { status: "ok", detail: "off" };
   try {
-    return await withAd(s, async (ad) => ({ status: "ok" as const, detail: ad.url }));
+    return await withAd(s, async (ad) =>
+      usesPlainLdap(s.urls)
+        ? { status: "degraded" as const, detail: `${ad.url}: plain LDAP, unencrypted (testing only)` }
+        : { status: "ok" as const, detail: ad.url },
+    );
   } catch (err) {
     return { status: "down", detail: err instanceof Error ? err.message : String(err) };
   }

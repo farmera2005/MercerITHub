@@ -6,7 +6,7 @@ import { registerAdGroup } from "@/features/admin/groups";
 import { principalKeysFor, type Actor } from "@/server/actor";
 import { db } from "@/server/db";
 import { clearSettingsCache } from "@/server/settings";
-import { checkAd, getAdSetup, saveAdConnection, saveRoleGroups, searchAdGroups, setAdEnabled } from "./setup";
+import { adHealth, checkAd, getAdSetup, saveAdConnection, saveRoleGroups, searchAdGroups, setAdEnabled } from "./setup";
 import { syncAdDirectory } from "./sync";
 
 vi.mock("@/server/queue", async (orig) => ({
@@ -17,6 +17,7 @@ vi.mock("@/server/queue", async (orig) => ({
 /** Admin → Active Directory and the nightly AD sync (decision 34), against the AD stand-in. */
 const PORT = 4666;
 const HTTP = 4667;
+const PLAIN = 4668; // the stand-in's plain LDAP listener (AD_PORT + 2)
 let proc: ChildProcess;
 let ca = "";
 let admin: Actor;
@@ -113,6 +114,32 @@ describe("Admin → Active Directory", () => {
     });
     const [only] = (await checkAd()).filter((c) => c.status === "fail");
     expect(only?.detail).toMatch(/certificate isn't trusted/);
+  });
+
+  it("allows plain LDAP for testing once confirmed, audits it, and keeps warning about it", async () => {
+    const plain = {
+      urls: [`ldap://localhost:${PLAIN}`],
+      baseDn: "DC=ithub,DC=test",
+      bindDn: "CN=svc-ithub,OU=Service Accounts,DC=ithub,DC=test",
+      bindPassword: "svc-password",
+    };
+    await expect(saveAdConnection(admin, plain)).rejects.toThrow(/Tick the box/);
+    await saveAdConnection(admin, { ...plain, plainLdapAcknowledged: true });
+    expect(await getAdSetup()).toMatchObject({ plainLdap: true, configured: true });
+    expect(await db.auditEvent.count({ where: { action: "ad.plain_ldap.on" } })).toBe(1);
+
+    await saveRoleGroups(admin, { ADMIN: [G("IT Admins")], AGENT: [], KNOWLEDGE_MANAGER: [], APPROVER: [] });
+    const checks = await checkAd();
+    expect(checks.filter((c) => c.status === "fail")).toEqual([]);
+    expect(checks.find((c) => c.status === "warn")?.label).toMatch(/Plain LDAP: passwords cross the network/);
+    expect(checks.some((c) => c.label.includes("over plain LDAP as the service account"))).toBe(true);
+    await setAdEnabled(admin, { enabled: true });
+    expect(await adHealth()).toMatchObject({ status: "degraded", detail: expect.stringMatching(/plain LDAP/) });
+
+    // Back to LDAPS: audited, and health is ok again.
+    await connect();
+    expect(await db.auditEvent.count({ where: { action: "ad.plain_ldap.off" } })).toBe(1);
+    expect(await adHealth()).toMatchObject({ status: "ok" });
   });
 });
 

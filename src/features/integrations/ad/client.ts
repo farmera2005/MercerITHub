@@ -1,5 +1,11 @@
 import "server-only";
-import { Client, InvalidCredentialsError, type Entry } from "ldapts";
+import {
+  Client,
+  ConfidentialityRequiredError,
+  InvalidCredentialsError,
+  StrongAuthRequiredError,
+  type Entry,
+} from "ldapts";
 import type { AdSettings } from "./settings";
 import {
   allValues,
@@ -11,12 +17,14 @@ import {
   normalizeDn,
   normalizeLogin,
 } from "./ldap-utils";
+import { isPlainLdap } from "./schemas";
 
 /**
  * Active Directory over LDAPS (decision 34). A service account reads the directory; a person's
- * password is checked by binding as them on a separate connection. Only LDAPS, trusting the
- * internal CA pasted in Admin → Active Directory; never anonymous or empty-password binds (AD
- * would accept an empty password as an anonymous bind).
+ * password is checked by binding as them on a separate connection. LDAPS trusts the internal CA
+ * pasted in Admin → Active Directory; plain ldap:// (unencrypted) is allowed for testing only
+ * (decision 35). Never anonymous or empty-password binds (AD would accept an empty password as an
+ * anonymous bind).
  */
 
 export interface AdPerson {
@@ -46,7 +54,7 @@ export interface AdGroup {
 export class AdError extends Error {
   constructor(
     message: string,
-    readonly code: "unreachable" | "service_bind" | "tls" | "search",
+    readonly code: "unreachable" | "service_bind" | "tls" | "plain_refused" | "search",
   ) {
     super(message);
   }
@@ -117,18 +125,25 @@ function newClient(s: AdSettings, url: string) {
     url,
     timeout: 15_000,
     connectTimeout: 5_000,
-    tlsOptions: {
-      minVersion: "TLSv1.2",
-      ...(s.caCertificate ? { ca: [s.caCertificate] } : {}),
-    },
+    ...(isPlainLdap(url)
+      ? {}
+      : { tlsOptions: { minVersion: "TLSv1.2", ...(s.caCertificate ? { ca: [s.caCertificate] } : {}) } }),
   });
 }
 
-function describe(err: unknown, url: string): AdError {
+/** Why a domain controller couldn't be used, in words an Admin can act on. Exported for tests. */
+export function describe(err: unknown, url: string): AdError {
   const e = err as { code?: string; message?: string };
   const msg = e?.message ?? String(err);
   if (err instanceof InvalidCredentialsError)
     return new AdError("The service account's DN or password was refused.", "service_bind");
+  // AD's "LDAP server signing requirements" (and channel binding) refuse password binds over
+  // plain LDAP with strongerAuthRequired (8) or confidentialityRequired (13).
+  if (err instanceof StrongAuthRequiredError || err instanceof ConfidentialityRequiredError)
+    return new AdError(
+      `${url}: the domain controller refuses password sign-ins over plain LDAP (it requires signing or encryption). Use ldaps://.`,
+      "plain_refused",
+    );
   if (/certificate|self[- ]signed|unable to verify|CERT_|altname/i.test(`${e.code} ${msg}`))
     return new AdError(
       `${url}: the domain controller's certificate isn't trusted (${msg}). Paste your internal root CA.`,

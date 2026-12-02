@@ -2854,7 +2854,7 @@ Owner's request (2026-12-02), between Phase 2 and Phase 3: AD over LDAP becomes 
 
 **Signing in (`features/integrations/ad`, a Better Auth plugin in `server/auth-ldap.ts`).**
 1. The sign-in page shows a form for the network account (`jsmith`, `jsmith@corp…` or the email address), "Sign in with Microsoft" below it when that's set up, and the break-glass link as today.
-2. `POST /api/auth/sign-in/ldap` looks the person up with the service account: `sAMAccountName`, `userPrincipalName` or `mail`, enabled accounts only. It then binds as them with their password, over LDAPS only, with no anonymous or empty-password binds. Failures are one generic message, rate limited per address, audited and logged like break-glass events.
+2. `POST /api/auth/sign-in/ldap` looks the person up with the service account: `sAMAccountName`, `userPrincipalName` or `mail`, enabled accounts only. It then binds as them with their password, over LDAPS (plain LDAP only for testing, decision 35), with no anonymous or empty-password binds. Failures are one generic message, rate limited per address, audited and logged like break-glass events.
 3. It creates or updates the IT Hub person (below), with roles from the role mapping. Group membership is resolved through nested groups by following `memberOf`.
 4. **No second factor needed** (Requester, Approver): a session.
 5. **Agent, Knowledge Manager or Admin:**

@@ -1,7 +1,11 @@
 // Local stand-in for on-prem Active Directory over LDAPS, for development and automated tests ONLY
 // (decision 34). Never deployed.
 //
-//   node docker/dev/ad/server.mjs     (LDAPS on AD_PORT, default 4636; HTTP control on AD_HTTP_PORT, 4637)
+//   node docker/dev/ad/server.mjs     (LDAPS on AD_PORT, default 4636; HTTP control on AD_HTTP_PORT, 4637;
+//                                      plain LDAP on AD_PLAIN_PORT, default AD_PORT + 2, for decision 35)
+//
+// AD_PLAIN_SIGNING=1 makes the plain listener refuse password binds with strongerAuthRequired, as
+// domain controllers do under "LDAP server signing requirements".
 //
 // At start it makes a throwaway CA and a server certificate for localhost with openssl, so the
 // client must trust that CA, as IT Hub must trust the internal CA (Admin → Active Directory).
@@ -24,6 +28,8 @@ import { USERS } from "../oidc/users.mjs";
 
 const PORT = Number(process.env.AD_PORT ?? 4636);
 const HTTP_PORT = Number(process.env.AD_HTTP_PORT ?? 4637);
+const PLAIN_PORT = Number(process.env.AD_PLAIN_PORT ?? PORT + 2);
+const PLAIN_SIGNING = process.env.AD_PLAIN_SIGNING === "1";
 const LISTEN = process.env.AD_LISTEN ?? "127.0.0.1";
 const EXTRA_NAMES = (process.env.AD_CERT_NAMES ?? "")
   .split(",")
@@ -208,13 +214,14 @@ function matches(f, attrs) {
   }
 }
 
-// ── The LDAPS server
+// ── The LDAPS server, and the plain one (the same directory)
 const server = ldap.createServer({
   certificate: readFileSync(join(dir, "dc.pem"), "utf8"),
   key: readFileSync(join(dir, "dc.key"), "utf8"),
 });
+const plainServer = ldap.createServer();
 
-server.bind(BASE, (req, res, next) => {
+function bindHandler(req, res, next) {
   const name = req.dn.toString();
   const password = req.credentials ?? "";
   // AD also accepts user@domain as the bind name.
@@ -228,9 +235,9 @@ server.bind(BASE, (req, res, next) => {
     return next(new ldap.InvalidCredentialsError());
   res.end();
   return next();
-});
+}
 
-server.search(BASE, (req, res, next) => {
+function searchHandler(req, res, next) {
   const bound = req.connection.ldap.bindDN?.toString() ?? "";
   if (!bound || bound === "cn=anonymous") return next(new ldap.OperationsError("Search needs a bind"));
   const base = req.dn.toString().toLowerCase().replace(/,\s+/g, ",");
@@ -255,9 +262,21 @@ server.search(BASE, (req, res, next) => {
   }
   res.end();
   return next();
-});
+}
+
+server.bind(BASE, bindHandler);
+server.search(BASE, searchHandler);
+plainServer.bind(BASE, (req, res, next) =>
+  PLAIN_SIGNING ? next(new ldap.StrongAuthRequiredError("Signing required")) : bindHandler(req, res, next),
+);
+plainServer.search(BASE, searchHandler);
 
 server.listen(PORT, LISTEN, () => console.log(`AD stand-in on ldaps://localhost:${PORT} (base ${BASE})`));
+plainServer.listen(PLAIN_PORT, LISTEN, () =>
+  console.log(
+    `AD stand-in on ldap://localhost:${PLAIN_PORT} (plain, testing only${PLAIN_SIGNING ? "; signing required" : ""})`,
+  ),
+);
 
 // ── HTTP: health and the CA certificate
 createHttpServer((req, res) => {

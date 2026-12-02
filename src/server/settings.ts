@@ -58,22 +58,20 @@ export const settingDefinitions = {
   },
   /** Resolved (or fulfilled) tickets close after this many business days without a reply. */
   "tickets.autoCloseBusinessDays": { schema: z.number().int().min(1).max(30), default: 3 },
-  // Sign-in with Active Directory over LDAPS (decision 34). Admin → Active Directory.
+  // Sign-in with Active Directory over LDAPS (decision 34; plain LDAP for testing, decision 35).
   /** Off until a check passes; then AD is the main way to sign in, and the directory comes from AD. */
   "ad.enabled": { schema: z.boolean(), default: false },
-  /** Domain controllers, tried in order: ldaps://dc1.corp.example:636. */
+  /** Domain controllers, tried in order: ldaps://dc1.corp.example:636 (ldap://, unencrypted, for testing). */
   "ad.urls": {
     schema: z
       .array(
         z
           .string()
           .trim()
-          .regex(
-            /^ldaps:\/\/[a-z0-9.-]+(:\d{1,5})?$/i,
-            "Enter addresses like ldaps://dc1.corp.example:636 (LDAPS only).",
-          ),
+          .regex(/^ldaps?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i, "Enter addresses like ldaps://dc1.corp.example:636."),
       )
-      .max(5),
+      .max(5)
+      .refine((urls) => new Set(urls.map((u) => /^ldap:\/\//i.test(u))).size <= 1, "Use one scheme for every address."),
     default: [] as string[],
   },
   "ad.baseDn": { schema: z.string().trim().max(500), default: "" },
