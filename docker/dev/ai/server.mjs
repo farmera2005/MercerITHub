@@ -89,7 +89,10 @@ function answerBlocks(body) {
     if (!ranked.length) return [{ type: "text", text: "NOT COVERED: the sources don't answer this." }];
     const blocks = [{ type: "text", text: "Here's what the docs say:\n\n" }];
     ranked.forEach(({ r, i }, n) => {
-      const cited = r.content[0]?.text ?? "";
+      // Cite the block that best matches the question, as Claude would cite a paragraph.
+      const scores = r.content.map((c) => overlap(text, c.text));
+      const at = scores.indexOf(Math.max(...scores));
+      const cited = r.content[at]?.text ?? "";
       blocks.push({
         type: "text",
         text: `${n + 1}. ${cited.split(/(?<=[.!?])\s/)[0]}\n`,
@@ -100,8 +103,8 @@ function answerBlocks(body) {
             source: r.source,
             title: r.title,
             cited_text: cited,
-            start_block_index: 0,
-            end_block_index: 1,
+            start_block_index: at,
+            end_block_index: at + 1,
           },
         ],
       });

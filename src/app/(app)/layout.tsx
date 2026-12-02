@@ -7,15 +7,18 @@ import { openMajorIncidents } from "@/features/tickets/service/queries";
 import { config } from "@/server/config";
 import { requireActor } from "@/server/session";
 import { reviewQueue } from "@/features/docs/service/revisions";
+import { featureOn, loadAiSettings } from "@/features/ai/settings";
+import { can } from "@/server/authz";
 
 /** Every page in (app) requires a signed-in, active user. */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const actor = await requireActor();
-  const [reviews, majors, approvals, unread] = await Promise.all([
+  const [reviews, majors, approvals, unread, ai] = await Promise.all([
     reviewQueue(actor),
     openMajorIncidents(),
     myPendingApprovals(actor),
     unreadNotifications(actor),
+    loadAiSettings(),
   ]);
   return (
     <div className="min-h-dvh">
@@ -25,6 +28,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         reviewCount={reviews.length}
         approvalCount={approvals.length}
         unreadCount={unread}
+        canAsk={can(actor, "ai.ask") && featureOn(ai, "ask")}
+        showDocGaps={can(actor, "ai.docGaps") && featureOn(ai, "ask")}
       />
       {majors.length > 0 && (
         // Spec: a major incident shows a banner to everyone (Teams broadcast comes in Phase 4).

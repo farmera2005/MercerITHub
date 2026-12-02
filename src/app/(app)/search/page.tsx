@@ -6,6 +6,9 @@ import { Input } from "@/components/ui/input";
 import { SensitiveBadge } from "@/features/docs/components/status-badge";
 import { SearchInput } from "@/features/docs/search/parse";
 import { hybridSearchDocs } from "@/features/ai/hybrid-search";
+import { AskPanel } from "@/features/ai/components/ask-panel";
+import { featureOn, loadAiSettings } from "@/features/ai/settings";
+import { can } from "@/server/authz";
 import { Snippet } from "@/features/docs/search/snippet";
 import { tagIndex } from "@/features/docs/service/metadata";
 import { listBooks, listShelves } from "@/features/docs/service/tree";
@@ -26,12 +29,14 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
   );
   const parsedInput = SearchInput.safeParse(raw);
   const input = parsedInput.success ? parsedInput.data : SearchInput.parse({ q: raw.q?.slice(0, 500) ?? "" });
-  const [response, books, shelves, tags] = await Promise.all([
+  const [response, books, shelves, tags, ai] = await Promise.all([
     hybridSearchDocs(actor, input),
     listBooks(actor),
     listShelves(actor),
     tagIndex(actor),
+    loadAiSettings(),
   ]);
+  const canAsk = can(actor, "ai.ask") && featureOn(ai, "ask");
   const { results, total, page, pageSize, ms, semantic } = response;
   const pages = Math.ceil(total / pageSize);
   const link = (p: number) => {
@@ -107,6 +112,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
           </label>
         </div>
       </form>
+      {canAsk && input.q.trim() && <AskPanel key={input.q} question={input.q} autoStart={raw.ask === "1"} />}
 
       {searched && (
         <p className="text-muted-foreground text-sm" data-testid="search-summary">

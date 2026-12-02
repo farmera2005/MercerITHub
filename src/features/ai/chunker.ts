@@ -117,7 +117,9 @@ export function chunkPage(blocks: ChunkBlock[], meta: ChunkMeta): Chunk[] {
   return pieces.map((p, position) => {
     const headingPath = maskSecrets(pathOf(p.blocks[0]!)).text;
     const prefix = maskSecrets(contextPrefix(meta, headingPath)).text;
-    const text = maskSecrets(p.blocks.map((b) => b.text).join("\n\n")).text;
+    // Blocks are separated by a blank line, and have none inside, so the text splits back into
+    // its blocks (a citation's block index is then the block's anchor).
+    const text = maskSecrets(p.blocks.map((b) => b.text.replace(/\n{2,}/g, "\n")).join("\n\n")).text;
     return {
       position,
       anchor: p.blocks[0]!.anchor,
@@ -133,3 +135,6 @@ export function chunkPage(blocks: ChunkBlock[], meta: ChunkMeta): Chunk[] {
 
 /** What's embedded for a chunk: its place in the docs, then its text. */
 export const embeddingText = (c: Pick<Chunk, "contextPrefix" | "text">) => `${c.contextPrefix}\n\n${c.text}`;
+
+/** A chunk's text, one entry per block (the inverse of the join above), aligned with `anchors`. */
+export const chunkBlocks = (text: string) => text.split("\n\n");

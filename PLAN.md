@@ -2996,9 +2996,9 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 - [x] Keyword and vector over chunks with the permission filter, reciprocal rank fusion, the existing filters; the search page (quick search stays keyword-only; its Enter opens the highlighted result). Benchmark on the 2,000-page set, 2026-12-02: keyword search p95 50 ms (agent) and 20 ms (group-restricted requester), still under 300 ms; hybrid retrieval (`pnpm bench:hybrid`, 5,668 chunks, database time without the provider's round trip) p95 46 ms and 14 ms, with full result lists for the restricted user and no leaks.
 
 #### 12.3.5 Ask the docs
-- [ ] The streaming route, citations mapped to anchors, "not covered", feedback, follow-ups.
-- [ ] On the search page and quick search, for IT staff.
-- [ ] Doc gaps report.
+- [x] The streaming route, citations mapped to anchors, "not covered", feedback, follow-ups.
+- [x] On the search page and quick search, for IT staff.
+- [x] Doc gaps report.
 
 #### 12.3.6 Tickets
 - [ ] Ticket embeddings (new and resolved, with the AI summary on resolve).

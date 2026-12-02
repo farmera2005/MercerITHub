@@ -12,7 +12,7 @@ import { Snippet } from "./snippet";
 const ICON = { page: FileText, chapter: FolderOpen, book: BookOpen } as const;
 
 /** The header search box: Ctrl+K (or /) opens it, results show as you type. */
-export function QuickSearch() {
+export function QuickSearch({ canAsk = false }: { canAsk?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -66,6 +66,7 @@ export function QuickSearch() {
   }
 
   const fullUrl = `/search?q=${encodeURIComponent(q)}`;
+  const askUrl = `${fullUrl}&ask=1`;
   // One list for the arrow keys: tickets (agents) first, then docs.
   const urls = [...tickets.map((t) => `/tickets/${t.key}`), ...results.map((r) => r.url)];
 
@@ -101,6 +102,7 @@ export function QuickSearch() {
                   setActive((a) => Math.max(a - 1, 0));
                 } else if (e.key === "Enter" && q.trim()) {
                   e.preventDefault();
+                  if (canAsk && (e.ctrlKey || e.metaKey)) return go(askUrl);
                   const url = urls[active];
                   go(url && !e.shiftKey ? url : fullUrl);
                 }
@@ -172,9 +174,21 @@ export function QuickSearch() {
               <span>
                 {loading ? "Searching…" : total === 0 ? "No matches." : `${total} result${total === 1 ? "" : "s"}`}
               </span>
-              <button type="button" className="hover:text-foreground underline" onClick={() => go(fullUrl)}>
-                See all results (Shift+Enter)
-              </button>
+              <span className="flex items-center gap-3">
+                {canAsk && (
+                  <button
+                    type="button"
+                    className="hover:text-foreground underline"
+                    onClick={() => go(askUrl)}
+                    data-testid="quick-search-ask"
+                  >
+                    Ask the docs (Ctrl+Enter)
+                  </button>
+                )}
+                <button type="button" className="hover:text-foreground underline" onClick={() => go(fullUrl)}>
+                  See all results (Shift+Enter)
+                </button>
+              </span>
             </div>
           )}
         </DialogContent>

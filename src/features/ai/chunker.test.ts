@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHUNK_MAX_TOKENS, chunkPage, contextPrefix, type ChunkBlock } from "./chunker";
+import { CHUNK_MAX_TOKENS, chunkBlocks, chunkPage, contextPrefix, type ChunkBlock } from "./chunker";
 
 const meta = {
   pageTitle: "Scale house printers",
@@ -68,5 +68,14 @@ describe("chunkPage", () => {
     expect(contextPrefix({ pageTitle: "VPN", bookName: "Remote access", shelfNames: [], tags: [] }, "")).toBe(
       "Remote access > VPN",
     );
+  });
+});
+
+describe("chunkBlocks", () => {
+  it("splits a chunk's text back into its blocks, one per anchor, even with blank lines inside a block", () => {
+    const blocks = [h("Config"), { ...p("line one\n\n\nline two", "Config"), kind: "CODE" }, p("After.", "Config")];
+    const [c] = chunkPage(blocks, meta);
+    expect(chunkBlocks(c!.text)).toEqual(["Config", "line one\nline two", "After."]);
+    expect(chunkBlocks(c!.text)).toHaveLength(c!.anchors.length);
   });
 });

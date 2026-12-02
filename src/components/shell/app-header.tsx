@@ -17,6 +17,8 @@ export function AppHeader({
   reviewCount = 0,
   approvalCount = 0,
   unreadCount = 0,
+  canAsk = false,
+  showDocGaps = false,
 }: {
   actor: Actor;
   appName: string;
@@ -25,6 +27,10 @@ export function AppHeader({
   approvalCount?: number;
   /** Unread notifications (the bell). */
   unreadCount?: number;
+  /** Ask the docs is on and this person may use it (IT staff, decision 40). */
+  canAsk?: boolean;
+  /** The Doc gaps report (Knowledge Managers, Admins), while Ask is on. */
+  showDocGaps?: boolean;
 }) {
   return (
     <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 no-print sticky top-0 z-40 border-b backdrop-blur">
@@ -88,6 +94,11 @@ export function AppHeader({
               Feedback
             </Link>
           )}
+          {showDocGaps && (
+            <Link href="/reports/doc-gaps" className="hover:bg-accent rounded-md px-3 py-1.5">
+              Doc gaps
+            </Link>
+          )}
           {can(actor, "docs.manageTemplates") && (
             <Link href="/templates" className="hover:bg-accent rounded-md px-3 py-1.5">
               Templates
@@ -101,7 +112,7 @@ export function AppHeader({
           )}
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <QuickSearch />
+          <QuickSearch canAsk={canAsk} />
           <Link
             href="/notifications"
             className="hover:bg-accent relative rounded-md p-2"
