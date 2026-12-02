@@ -3,6 +3,7 @@ import { savePage } from "@/features/docs/service/revisions";
 import { createBook, createPage } from "@/features/docs/service/structure";
 import { systemActor } from "@/server/actor";
 import { audit } from "@/server/audit";
+import { can } from "@/server/authz";
 import { db } from "@/server/db";
 import { logger } from "@/server/logger";
 import { mutate } from "@/server/mutate";
@@ -117,12 +118,27 @@ export const GUIDE_PAGES = [
   },
 ];
 
-/** Creates the guides once, in the Employee Help shelf. */
+/**
+ * Creates the guides once, in the Employee Help shelf. While that shelf is deleted (or in the
+ * recycle bin), or Admins can't add books to it, they're left out and tried again at the next
+ * deploy, so restoring the shelf brings them.
+ */
 export async function seedGuidesOnce(): Promise<boolean> {
   if (await db.systemState.findUnique({ where: { key: MARKER } })) return false;
-  const shelf = await db.shelf.findUnique({ where: { slug: "employee-help" } });
-  if (!shelf) return false;
   const actor = systemActor();
+  const shelf = await db.shelf.findFirst({ where: { slug: "employee-help", deletedAt: null } });
+  if (!shelf || !(await can(actor, "create", { type: "SHELF", id: shelf.id }))) {
+    logger.info("IT Hub guides not added: the Employee Help shelf is deleted, or Admins can't add books to it");
+    return false;
+  }
+  // A run that stopped part-way left the book behind: keep it rather than add a second one.
+  const earlier = await db.book.findFirst({
+    where: { name: GUIDES_BOOK.name, createdById: actor.userId, deletedAt: null },
+  });
+  if (earlier) {
+    await markDone(actor, earlier.id);
+    return false;
+  }
   const book = await createBook(actor, { ...GUIDES_BOOK, shelfIds: [shelf.id] });
   for (const g of GUIDE_PAGES) {
     const page = await createPage(actor, { bookId: book.id, chapterId: null, title: g.title });
@@ -132,15 +148,19 @@ export async function seedGuidesOnce(): Promise<boolean> {
       tags: g.tags.map(([name, value]) => ({ name, value })),
     });
   }
-  await mutate(actor, async (tx) => {
-    await tx.systemState.create({ data: { key: MARKER, value: { at: new Date().toISOString(), bookId: book.id } } });
+  await markDone(actor, book.id);
+  logger.info({ book: book.id }, "added the IT Hub guides");
+  return true;
+}
+
+function markDone(actor: ReturnType<typeof systemActor>, bookId: string) {
+  return mutate(actor, async (tx) => {
+    await tx.systemState.create({ data: { key: MARKER, value: { at: new Date().toISOString(), bookId } } });
     await audit(tx, {
       action: "bootstrap.guides",
       entityType: "book",
-      entityId: book.id,
+      entityId: bookId,
       summary: "Added the IT Hub guides",
     });
   });
-  logger.info({ book: book.id }, "added the IT Hub guides");
-  return true;
 }

@@ -232,8 +232,13 @@ async function seedShelvesOnce(): Promise<void> {
 // Run when executed directly (not when imported by tests or the seed script).
 if (isMainScript("bootstrap")) {
   bootstrap()
-    // The guides to IT Hub itself (every install; the tests' bootstrap() leaves them out).
-    .then(() => import("./lib/guides").then((g) => g.seedGuidesOnce()))
+    // The guides to IT Hub itself (every install; the tests' bootstrap() leaves them out). Optional
+    // content: if adding them fails, IT Hub still starts, and the next deploy tries again.
+    .then(() =>
+      import("./lib/guides")
+        .then((g) => g.seedGuidesOnce())
+        .catch((err: unknown) => logger.warn({ err }, "couldn't add the IT Hub guides; starting without them")),
+    )
     .then(async () => {
       logger.info("bootstrap complete");
       await db.$disconnect();
