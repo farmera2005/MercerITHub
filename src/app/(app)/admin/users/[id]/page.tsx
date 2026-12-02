@@ -108,7 +108,7 @@ export default async function UserDetailPage({ params }: PageProps<"/admin/users
         <CardContent className="text-sm">
           <ul className="grid gap-1">
             {recentEvents.map((e) => (
-              <li key={e.id} className="flex gap-3">
+              <li key={e.id} className="flex min-w-0 gap-3">
                 <span className="text-muted-foreground w-44 shrink-0">{formatDateTime(e.occurredAt)}</span>
                 <span className="font-mono text-xs">{e.action}</span>
                 <span className="text-muted-foreground truncate">{e.summary}</span>

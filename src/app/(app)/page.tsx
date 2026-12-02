@@ -8,7 +8,7 @@ import { listFavorites, recentlyViewed } from "@/features/docs/service/personal"
 import { myPendingRevisions } from "@/features/docs/service/revisions";
 import { recentlyUpdated } from "@/features/docs/service/tree";
 import { pageUrl } from "@/features/docs/urls";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { requireActor } from "@/server/session";
 
 export default async function Home() {
@@ -69,11 +69,14 @@ export default async function Home() {
           <CardContent>
             <ul className="grid gap-1 text-sm" data-testid="recently-updated">
               {updated.map((p) => (
-                <li key={p.id} className="flex items-baseline justify-between gap-2">
-                  <Link href={pageUrl(p.book.slug, p.slug)} className="truncate hover:underline">
+                // min-w-0: a grid item is otherwise as wide as its untruncated title, pushing the date out.
+                <li key={p.id} className="flex min-w-0 items-baseline justify-between gap-2">
+                  <Link href={pageUrl(p.book.slug, p.slug)} className="truncate hover:underline" title={p.title}>
                     {p.title}
                   </Link>
-                  <span className="text-muted-foreground shrink-0 text-xs">{formatDateTime(p.publishedAt)}</span>
+                  <span className="text-muted-foreground shrink-0 text-xs" title={formatDateTime(p.publishedAt)}>
+                    {formatDate(p.publishedAt)}
+                  </span>
                 </li>
               ))}
               {updated.length === 0 && <li className="text-muted-foreground">Nothing yet.</li>}

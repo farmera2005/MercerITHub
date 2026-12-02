@@ -84,6 +84,35 @@ test.describe("docs structure and navigation", () => {
     await expect(page.getByTestId("recently-viewed")).toContainText("Overview");
   });
 
+  test("a long title is cut short on the home page; its date stays inside the card", async ({ page }) => {
+    const title =
+      "The trust relationship between this workstation and the primary domain failed after the scale house PC was re-imaged";
+    await page.setViewportSize({ width: 1320, height: 900 });
+    await signInAs(page, "km@ithub.test");
+    await page.goto("/shelves/infrastructure");
+    await page.getByRole("link", { name: "New book" }).click();
+    await page.getByLabel("Name").fill("Workstation fixes");
+    await page.getByRole("button", { name: "Create book" }).click();
+    await expect(page.getByRole("heading", { name: "Workstation fixes" })).toBeVisible();
+    await page.getByRole("link", { name: "New page" }).click();
+    await page.getByLabel("Title").fill(title);
+    await page.getByRole("button", { name: "Create page" }).click();
+    await expect(page).toHaveURL(/\/edit$/);
+    await page.getByTestId("editor").click();
+    await page.keyboard.type("Rejoin the domain, then restart.");
+    await page.getByRole("button", { name: "Publish" }).click();
+    await expect(page).not.toHaveURL(/\/edit$/);
+
+    await page.goto("/");
+    const list = page.getByTestId("recently-updated");
+    const row = list.locator("li").filter({ has: page.getByRole("link", { name: title }) });
+    const card = (await list.boundingBox())!;
+    const date = (await row.locator("span").boundingBox())!;
+    expect(date.x + date.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+    await expect(row.getByRole("link")).toHaveAttribute("title", title); // the whole title on hover
+    await page.screenshot({ path: "test-results/home-long-title.png" });
+  });
+
   test("restricting a page hides it from agents; admins keep access", async ({ page, browser }) => {
     await signInAs(page, "admin@ithub.test");
     await page.goto("/books/branch-firewalls/page/wan-failover/permissions");
