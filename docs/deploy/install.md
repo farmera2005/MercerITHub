@@ -209,6 +209,17 @@ sudo ./install.sh
 
 It asks nothing and keeps every setting and stored secret. It rebuilds the images for the new code (5 to 15 minutes; the current version keeps serving meanwhile), applies database changes, restarts, and checks health. Each build is tagged with its commit (for example `ithub-web:476c07b`), and `.env` records it in `APP_VERSION`.
 
+The installer updates the database first, and replaces the web app and worker only once that worked. If the database update fails, the installer shows its log and the previous version keeps running. Fix the cause (or send the log to whoever supports IT Hub), then run the installer again.
+
+To go back to the previous version, for example after an update that broke something:
+
+```bash
+sudo docker images ithub-web --format '{{.Tag}}  {{.CreatedSince}}'   # the versions built here, newest first
+sudo env APP_VERSION=<previous tag> docker compose up -d
+```
+
+Database changes only add tables and columns, so an earlier version runs on the updated database. The next `sudo ./install.sh` goes back to the version the clone is on.
+
 If `git pull` says "You are not currently on a branch", the clone is pinned to a release tag: update with `scripts/upgrade.sh <tag>` instead ([upgrade.md](../ops/upgrade.md)), or go back to following the branch with `sudo git checkout <branch>` first.
 
 ## 9. Monitoring (SolarWinds)

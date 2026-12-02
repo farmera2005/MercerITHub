@@ -198,14 +198,43 @@ service_status() { # service_status web → "running healthy 0"
   dc ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2>/dev/null |
     awk -F'|' -v s="$1" '$1 == s { print $2, ($3 == "" ? "-" : $3), $4 }'
 }
+# The database update (the migrate container: migrations, then the bootstrap) failed: show why.
+migrate_failed() {
+  printf '\n%sThe database update (migrate) failed. Its log:%s\n' "$B" "$N"
+  dc logs --no-log-prefix --tail 60 migrate 2>&1 | sed 's/^/  | /' || true
+  local still=""
+  [[ $(service_status web) == running* ]] && still="
+  IT Hub keeps running the version from before this update meanwhile."
+  die "the database update failed (its log is above), so the new version wasn't started.$still
+  Your data is safe: each database change is applied whole or not at all.
+  Send the log above to whoever supports IT Hub. Once it's fixed, run the installer again."
+}
+# Updates the database first, and replaces the web app and worker only once that worked: if it fails,
+# the running version is left alone (Compose would otherwise swap in containers it then can't start).
+start_app() {
+  step "Updating the database"
+  dc up -d migrate || die "Docker couldn't start the database update (see above)."
+  local st deadline=$(( $(date +%s) + 1800 ))
+  while st=$(service_status migrate); [[ $st != exited* ]]; do
+    (( $(date +%s) > deadline )) && die "the database update is still running after 30 minutes; see: sudo docker compose logs migrate"
+    sleep 2
+  done
+  [[ ${st##* } == 0 ]] || migrate_failed
+  ok "database up to date"
+  step "Starting"
+  if ! dc up -d --remove-orphans; then
+    st=$(service_status migrate)
+    [[ $st == exited* && ${st##* } != 0 ]] && migrate_failed
+    die "Docker couldn't start IT Hub (see above)."
+  fi
+}
 wait_for_app() {
   step "Waiting for IT Hub to start"
   local deadline=$(( $(date +%s) + ${1:-600} )) st dots=false
   while true; do
     st=$(service_status migrate)
     if [[ $st == exited* && ${st##* } != 0 ]]; then
-      dc logs --tail 40 migrate || true
-      die "the database migration failed (log above)."
+      migrate_failed
     fi
     if [[ $(service_status web) == "running healthy"* && $(service_status worker) == "running healthy"* ]]; then
       [[ $dots == true ]] && echo
@@ -265,8 +294,7 @@ run_trial() {
     step "Building the images (5 to 15 minutes the first time)"
     build_images
   fi
-  step "Starting"
-  dc up -d --remove-orphans
+  start_app
   wait_for_app 600
   if [[ -z $(dc exec -T postgres psql -U ithub -d ithub -Atc "SELECT 1 FROM system_state WHERE key = 'seed.demo'" 2>/dev/null) ]]; then
     step "Loading demo content (13 books, about 60 pages)"
@@ -365,8 +393,7 @@ run_install() {
     build_images
   fi
 
-  step "Starting"
-  dc up -d --remove-orphans
+  start_app
   wait_for_app 900
 
   step "Checking IT Hub through Caddy"
