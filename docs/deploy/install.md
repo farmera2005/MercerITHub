@@ -91,7 +91,7 @@ cd /srv/ithub/app
 sudo ./install.sh
 ```
 
-It asks nothing (decision 25) and handles no certificates (decision 26). It checks the machine (Docker and Compose versions, memory, free disk, ports 80 and 443), then:
+It asks nothing (decision 25) and handles no certificates (decision 26). It checks the machine (Docker and Compose versions, memory, free disk, ports 80 and 443) and that image builds can download packages from `registry.npmjs.org` ([If the build can't download packages](#if-the-build-cant-download-packages)), then:
 
 1. Writes a short `.env` (where the data lives and the version) and generates the internal secrets in `/srv/ithub/secrets`.
 2. Builds the images: 5 to 15 minutes the first time.
@@ -102,6 +102,17 @@ It asks nothing (decision 25) and handles no certificates (decision 26). It chec
 **Open the address straight away.** On a new install, the first person to open it creates the admin account.
 
 **Run it again** after `git pull` to update, or to repair: nothing is lost. Settings older versions kept in `.env` (address, certificates, Entra IDs, break-glass) are taken out of it, since they're set in the browser now, and so is `EXTRA_CA_FILE`, which isn't used any more; the old file is kept as `.env.bak-<date>`. Options: `--root DIR` puts data somewhere other than `/srv/ithub`; `--no-build` reuses images already built; `--check` only checks the machine.
+
+### If the build can't download packages
+
+The image build downloads pnpm and the npm packages from `registry.npmjs.org`, from inside Docker's own network. Before building, the installer tries that from a container:
+
+- **A container can't connect, but the server can:** the installer builds on the server's network instead, and says so. This is usually a firewall rule on the server for Docker's traffic, or one of Docker's `172.x` networks overlapping one of yours. Nothing to do, though you can fix the cause.
+- **The server can't connect either** (a timeout, `UND_ERR_CONNECT_TIMEOUT`, or "refused"): allow outbound HTTPS from the VM to `registry.npmjs.org` on the FortiGate, with the other hosts in [section 4](#4-firewall-fortigate-rules). If the FortiGate allows it by an FQDN address object, check that the object resolves: `registry.npmjs.org` sits behind Cloudflare, and its addresses change. If the VM must use a web proxy, add `BUILD_HTTPS_PROXY=http://<proxy>:<port>` to `.env`.
+- **A certificate error** (`SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`): the FortiGate is inspecting the connection. Exempt the hosts in section 4 from SSL inspection for the VM.
+- **A DNS error** (`ENOTFOUND`): check the DNS servers in `/etc/resolv.conf`.
+
+Then run `sudo ./install.sh` again; it picks up where it stopped. pnpm itself is downloaded once and kept with the images, and a build that fails is retried once, so a single dropped connection doesn't stop an update. To build on the server's network every time, add `BUILD_NETWORK=host` to `.env`.
 
 ### What the installer does, by hand
 

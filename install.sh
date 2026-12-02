@@ -116,6 +116,81 @@ check_machine() { # check_machine <ports…>
   ok "ports $* are free"
 }
 
+# Image builds download pnpm and npm packages from registry.npmjs.org, inside Docker's own network.
+# check_build_network <BUILD_NETWORK> <BUILD_HTTPS_PROXY> <DOCKERHUB_PREFIX> tests that before the
+# build, from a container as the build will. If the container can't connect (DNS, refused, timed
+# out) but this server can, images are built on the server's network (it exports BUILD_NETWORK=host).
+# Otherwise it stops and says what to fix on the server or the firewall.
+NPM_PING=https://registry.npmjs.org/-/ping
+# Exit codes: 0 reached it; 10 DNS; 11 couldn't connect or timed out; 12 TLS (certificate); 13 other.
+# The failure's code is printed for the message.
+NPM_PROBE='
+fetch(process.argv[1], { signal: AbortSignal.timeout(25000) }).then(
+  (r) => { console.log("HTTP " + r.status); process.exit(r.ok ? 0 : 13); },
+  (e) => {
+    const code = String(e.cause?.code ?? e.name);
+    console.log(code);
+    if (/^(ENOTFOUND|EAI_AGAIN)$/.test(code)) process.exit(10);
+    if (/TimeoutError|AbortError|TIMEOUT|ETIMEDOUT|ECONN|EHOSTUNREACH|ENETUNREACH|UND_ERR_SOCKET/.test(code)) process.exit(11);
+    if (/CERT|SELF_SIGNED|UNABLE_TO|ERR_TLS|ERR_SSL/.test(code)) process.exit(12);
+    process.exit(13);
+  },
+);'
+SSL_INSPECTION_FIX="Exempt registry.npmjs.org, and the other hosts in docs/deploy/install.md section 4, from SSL
+  inspection on the firewall (FortiGate) for this server. IT Hub doesn't trust a firewall's certificate (decision 26)."
+check_build_network() {
+  local network=$1 proxy=$2 prefix=${3:-docker.io/}
+  step "Checking that image builds can download packages (registry.npmjs.org)"
+  if [[ -n $network || -n $proxy ]]; then
+    ok "using BUILD_NETWORK / BUILD_HTTPS_PROXY as set"
+    return
+  fi
+  local image="${prefix}library/node:24-bookworm-slim" seen="" from_docker=0 from_server=0
+  if ! docker image inspect "$image" >/dev/null 2>&1 && ! docker pull -q "$image" >/dev/null 2>&1; then
+    warn "couldn't get $image to test with; the build will try"
+    return
+  fi
+  seen=$(timeout 60 docker run --rm "$image" node -e "$NPM_PROBE" "$NPM_PING" 2>/dev/null) || from_docker=$?
+  ((from_docker == 124)) && { from_docker=11; seen="no answer in 60 s"; }
+  case $from_docker in
+    0)
+      ok "containers can reach registry.npmjs.org"
+      return
+      ;;
+    12) die "image builds need registry.npmjs.org, and the firewall is decrypting the connection to it (SSL
+  inspection: ${seen:-certificate not trusted}). $SSL_INSPECTION_FIX" ;;
+  esac
+
+  # The container couldn't connect. Does this server get through?
+  curl -sS -o /dev/null --noproxy '*' --connect-timeout 15 --max-time 30 "$NPM_PING" 2>/dev/null || from_server=$?
+  if ((from_server == 0)); then
+    export BUILD_NETWORK=host
+    warn "Docker's own network can't reach registry.npmjs.org (${seen:-no answer}), but this server can:
+    building on the server's network instead. (Usually a firewall rule on this server for Docker's
+    traffic, or one of Docker's 172.x networks overlapping one of yours.)"
+    return
+  fi
+  local why
+  case $from_server in
+    6) why="this server can't look up its address: check the DNS servers in /etc/resolv.conf." ;;
+    7 | 28) why="this server can't connect to it on port 443 (${seen:-it timed out or was refused}).
+  Allow outbound HTTPS from this server to registry.npmjs.org on the firewall (FortiGate), with the
+  other hosts in docs/deploy/install.md section 4. If this server must use a web proxy, add
+  BUILD_HTTPS_PROXY=http://<proxy>:<port> to .env." ;;
+    35 | 51 | 58 | 60 | 77) why="the firewall is decrypting the connection to it (SSL inspection). $SSL_INSPECTION_FIX" ;;
+    *) why="this server can't reach it (curl error $from_server${seen:+; from a container: $seen}). Check outbound HTTPS to it." ;;
+  esac
+  die "image builds need registry.npmjs.org, and $why"
+}
+
+# The images are built, and a failed build is tried once more: BuildKit keeps the finished steps, so a
+# download that timed out picks up where it stopped.
+build_images() {
+  dc build && return
+  warn "The build failed; trying once more in case a download timed out."
+  dc build
+}
+
 # Docker Compose for this install.
 COMPOSE=(docker compose)
 dc() { "${COMPOSE[@]}" "$@"; }
@@ -167,6 +242,9 @@ trial_compose() { COMPOSE=(docker compose -p ithub-trial -f compose.yaml -f comp
 run_trial() {
   trial_compose
   check_machine "$REPO" 3000 4400 8443 5433
+  if [[ $NO_BUILD == false ]]; then
+    check_build_network "$(printenv BUILD_NETWORK || true)" "$(printenv BUILD_HTTPS_PROXY || true)" "$(printenv DOCKERHUB_PREFIX || true)"
+  fi
   step "Preparing the trial in $TRIAL_ROOT"
   mkdir -p "$TRIAL_ROOT"
   {
@@ -185,7 +263,7 @@ run_trial() {
   trial_compose
   if [[ $NO_BUILD == false ]]; then
     step "Building the images (5 to 15 minutes the first time)"
-    dc build
+    build_images
   fi
   step "Starting"
   dc up -d --remove-orphans
@@ -282,8 +360,9 @@ run_install() {
   rm -f .data/build-ca.pem "$ROOT/firewall-ca.pem"
 
   if [[ $NO_BUILD == false ]]; then
+    check_build_network "$(env_get BUILD_NETWORK)" "$(env_get BUILD_HTTPS_PROXY)" "$(env_get DOCKERHUB_PREFIX)"
     step "Building the images (5 to 15 minutes the first time; later builds reuse most of it)"
-    dc build
+    build_images
   fi
 
   step "Starting"
@@ -361,6 +440,7 @@ case $MODE in
   check)
     ROOT=${ROOT_ARG:-$(env_get ITHUB_ROOT)}
     check_machine "${ROOT:-/srv/ithub}" 80 443
+    check_build_network "$(env_get BUILD_NETWORK)" "$(env_get BUILD_HTTPS_PROXY)" "$(env_get DOCKERHUB_PREFIX)"
     ok "ready to install: sudo ./install.sh"
     ;;
   trial) run_trial ;;

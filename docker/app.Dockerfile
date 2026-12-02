@@ -4,10 +4,22 @@
 ARG DOCKERHUB_PREFIX=docker.io/
 ARG NODE_IMAGE=${DOCKERHUB_PREFIX}library/node:24-bookworm-slim
 
-# ── base: Node 24 + pnpm (pinned by package.json "packageManager")
+# ── base: Node 24 + pnpm
 FROM ${NODE_IMAGE} AS base
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1
-RUN corepack enable
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1 \
+    COREPACK_HOME=/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    npm_config_fetch_retries=5
+# pnpm is downloaded here, once, so updates that change dependencies reuse it instead of fetching it
+# again. A slow or dropped connection is retried rather than failing the install. Keep the version
+# equal to package.json "packageManager" (scripts/dockerfile.test.ts checks).
+ARG PNPM_VERSION=10.28.0
+RUN corepack enable && \
+    for i in 1 2 3 4 5; do \
+      corepack prepare "pnpm@${PNPM_VERSION}" --activate && exit 0; \
+      echo "Downloading pnpm from registry.npmjs.org failed (try $i of 5); trying again" >&2; \
+      sleep $((i * 5)); \
+    done; \
+    exit 1
 WORKDIR /app
 
 # ── deps: all dependencies (dev included, needed to build)
