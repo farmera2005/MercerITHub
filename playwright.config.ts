@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import {
+  AD_HTTP_PORT,
+  AD_PORT,
   CLAMD_PORT,
   E2E_BASE_URL,
   E2E_ENV,
@@ -48,6 +50,12 @@ export default defineConfig({
       url: `http://localhost:${OIDC_PORT}/healthz`,
       reuseExistingServer: !process.env.CI,
       env: { OIDC_PORT: String(OIDC_PORT), OIDC_REDIRECT_URIS: `${baseURL}/api/auth/callback/entra` },
+    },
+    {
+      command: "node docker/dev/ad/server.mjs",
+      url: `http://localhost:${AD_HTTP_PORT}/healthz`,
+      reuseExistingServer: !process.env.CI,
+      env: { AD_PORT: String(AD_PORT), AD_HTTP_PORT: String(AD_HTTP_PORT) },
     },
     {
       command: "node docker/dev/graph/server.mjs",

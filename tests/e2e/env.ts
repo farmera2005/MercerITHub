@@ -2,6 +2,9 @@
 export const E2E_PORT = 3000;
 export const OIDC_PORT = 4400;
 export const GRAPH_PORT = 4500;
+/** The AD stand-in (docker/dev/ad): LDAPS, and HTTP for its CA certificate. */
+export const AD_PORT = 4636;
+export const AD_HTTP_PORT = 4637;
 export const E2E_MAILBOX = "helpdesk@ithub.test";
 /** The fake clamd (tests/fake-clamd.mjs); not 3310, so a real local ClamAV doesn't clash. */
 export const CLAMD_PORT = 3311;

@@ -38,6 +38,11 @@ test.describe("setup wizard", () => {
     await expect(page.getByText("The address is set on the server")).toBeVisible();
     await page.getByTestId("setup-continue").click();
 
+    // Active Directory: skipped here (active-directory.spec.ts sets it up).
+    await expect(page).toHaveURL(/\/setup\/active-directory$/);
+    await expect(page.getByLabel("Domain controllers")).toBeVisible();
+    await page.getByRole("button", { name: "Skip for now" }).click();
+
     // Microsoft sign-in: set on the server, so read-only; the check reaches the stand-in.
     await expect(page).toHaveURL(/\/setup\/microsoft$/);
     await expect(page.getByLabel("Directory (tenant) ID")).toBeDisabled();
@@ -95,6 +100,7 @@ test.describe("setup wizard", () => {
     const summary = page.getByTestId("setup-summary");
     await expect(summary.getByRole("listitem")).toHaveText([
       "DoneAddress and HTTPS",
+      "SkippedActive Directory",
       "DoneMicrosoft sign-in",
       "DoneEmail",
       "DoneSites",

@@ -63,6 +63,9 @@ Don't add `Mail.Read`, `Mail.ReadWrite` or `Mail.Send` here. They would let IT H
 
 ## 6. Assign roles to security groups
 
+> With Active Directory sign-in on (decision 34, [active-directory.md](active-directory.md)), roles come from the AD groups mapped in Admin → Active Directory, for Microsoft sign-ins too, and the app roles below are no longer used. Microsoft sign-in still works as an option.
+
+
 Entra admin center → **Enterprise applications → Mercer Landmark IT Hub → Users and groups → Add user/group.** Assign each security group its app role, for example:
 
 | Security group | App role |

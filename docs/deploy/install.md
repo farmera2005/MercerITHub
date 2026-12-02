@@ -149,6 +149,7 @@ Any step can be skipped. Everything stays editable afterwards under Admin (Addre
 ## 8. After installing
 
 - **DNS:** create the A record for the address on the internal DNS servers, pointing at the VM.
+- **Active Directory sign-in (decision 34):** network-account sign-in over LDAPS, roles from AD groups, and the directory from AD. Set it up in the wizard's Active Directory step or Admin → Active Directory ([active-directory.md](active-directory.md)). "Sign in with Microsoft" stays available as an option.
 - **Microsoft sign-in:** if you skipped it in the wizard, finish it under Admin → Microsoft sign-in ([entra-app-registration.md](entra-app-registration.md) has the full registration guide). Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
 - **Break-glass (decision 8):** sign-in is only offered to the addresses in Admin → Settings. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
 - **Break-glass alert emails:** list who hears about every break-glass sign-in in Admin → Settings. The emails go out once email is on (below).
@@ -201,7 +202,7 @@ If `git pull` says "You are not currently on a branch", the clone is pinned to a
 
 ## 9. Monitoring (SolarWinds)
 
-Add an HTTP(S) monitor on `https://<address>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check (when it's down, nobody can sign in with Microsoft) and, once email is on, the `email` check (the mailbox wasn't read in the last 5 minutes). Container logs are JSON on stdout (`docker compose logs -f web worker`).
+Add an HTTP(S) monitor on `https://<address>/api/health/deep`: alert when the status code is 503 or the body's `status` is `down`. That includes the `entra` check (when it's down, nobody can sign in with Microsoft), the `ad` check once Active Directory sign-in is on (the service account can't reach a domain controller) and, once email is on, the `email` check (the mailbox wasn't read in the last 5 minutes). Container logs are JSON on stdout (`docker compose logs -f web worker`).
 
 ## Trying it first
 

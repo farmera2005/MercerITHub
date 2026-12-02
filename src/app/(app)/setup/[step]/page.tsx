@@ -130,12 +130,13 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
     }
 
     case "microsoft": {
-      const view = await getEntraSetup(await headers());
+      const [view, ad] = await Promise.all([getEntraSetup(await headers()), getAdSetup()]);
       return (
         <>
           <Heading title="Microsoft sign-in">
-            Everyone signs in with their Microsoft 365 account; their roles come from the app roles you assign in Entra.
-            Until this works, only the break-glass account can sign in.
+            {ad.active
+              ? '"Sign in with Microsoft" stays on the sign-in page as an option to the network account. It leads to the same account, with roles from the AD groups you mapped. You can skip this.'
+              : "Everyone signs in with their Microsoft 365 account; their roles come from the app roles you assign in Entra. Until this works, only the break-glass account can sign in."}
           </Heading>
           <MicrosoftSignInForm view={view} />
           <SetupNav
