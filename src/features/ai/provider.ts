@@ -6,7 +6,8 @@ import type { AiFeature } from "@/generated/prisma/enums";
 import { config } from "@/server/config";
 import { db } from "@/server/db";
 import { logger } from "@/server/logger";
-import { budgetStatus } from "./budget";
+import { budgetStatus, type BudgetStatus } from "./budget";
+import { ALERT_AT, maybeAlertBudget } from "./budget-alert";
 import { costOf, type Usage } from "./cost";
 import { maskSecrets } from "./mask";
 import { aiActive, loadAiSettings, type AiSettings } from "./settings";
@@ -211,7 +212,8 @@ async function prepare(req: ClaudeRequest) {
   const s = req.forCheck ? await readyForCheck() : await ready();
   const model = s.models[req.role];
   const masked = maskMessages(req.messages);
-  if (!req.forCheck && (await budgetStatus(s)).blocked) {
+  const budget = req.forCheck ? null : await budgetStatus(s);
+  if (budget?.blocked) {
     await logCall({
       ctx: req.ctx,
       provider: "ANTHROPIC",
@@ -223,6 +225,7 @@ async function prepare(req: ClaudeRequest) {
       latencyMs: 0,
       status: "BUDGET_BLOCKED",
     });
+    await alertBudget(s);
     throw new AiUnavailableError("budget");
   }
   const fallback = FALLBACK_MODELS.test(model);
@@ -235,7 +238,16 @@ async function prepare(req: ClaudeRequest) {
     output_config: { effort: req.effort ?? "low" },
     ...(fallback ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
   };
-  return { s, model, params, maskedCount: masked.count };
+  return { s, model, params, maskedCount: masked.count, budget };
+}
+
+/** The 80% / 100% alert to Admins; never fails the call it follows. */
+async function alertBudget(s: AiSettings) {
+  try {
+    await maybeAlertBudget(s);
+  } catch (err) {
+    logger.error({ err }, "AI budget alert failed");
+  }
 }
 
 async function finish(
@@ -246,10 +258,12 @@ async function finish(
   started: number,
   message: Anthropic.Beta.BetaMessage,
   requestId: string | null | undefined,
+  budget: BudgetStatus | null,
 ): Promise<ClaudeResult> {
   const usage = usageOf(message);
   const served = message.model || requested;
   const refused = message.stop_reason === "refusal";
+  const costUsd = costOf(s.prices, served, usage);
   const logId = await logCall({
     ctx: req.ctx,
     provider: "ANTHROPIC",
@@ -257,12 +271,14 @@ async function finish(
     promptVersion: req.prompt.version,
     maskedCount,
     usage,
-    costUsd: costOf(s.prices, served, usage),
+    costUsd,
     latencyMs: Date.now() - started,
     status: refused ? "REFUSAL" : "OK",
     stopReason: message.stop_reason,
     requestId,
   });
+  // Only when this call may have crossed 80%: no extra queries otherwise.
+  if (budget && (budget.spentUsd + costUsd) / budget.capUsd >= ALERT_AT) await alertBudget(s);
   if (refused) throw new AiCallError("Claude declined this request.", "refusal");
   return { message, text: textOf(message), model: served, logId };
 }
@@ -307,11 +323,11 @@ async function failed(
 
 /** One Claude call, whole answer. */
 export async function claudeText(req: ClaudeRequest): Promise<ClaudeResult> {
-  const { s, model, params, maskedCount } = await prepare(req);
+  const { s, model, params, maskedCount, budget } = await prepare(req);
   const started = Date.now();
   try {
     const res = await anthropic(s).beta.messages.create(params).withResponse();
-    return await finish(req, s, model, maskedCount, started, res.data, res.request_id);
+    return await finish(req, s, model, maskedCount, started, res.data, res.request_id, budget);
   } catch (err) {
     if (err instanceof AiCallError) throw err;
     return failed(req, model, maskedCount, started, err);
@@ -322,7 +338,7 @@ export async function claudeText(req: ClaudeRequest): Promise<ClaudeResult> {
 export async function claudeStructured<T extends z.ZodType>(
   req: ClaudeRequest & { schema: T },
 ): Promise<ClaudeResult & { output: z.infer<T> }> {
-  const { s, model, params, maskedCount } = await prepare(req);
+  const { s, model, params, maskedCount, budget } = await prepare(req);
   const started = Date.now();
   try {
     // parse() returns a plain promise (no withResponse()); the request id is on the message.
@@ -331,7 +347,7 @@ export async function claudeStructured<T extends z.ZodType>(
       output_config: { ...params.output_config, format: betaZodOutputFormat(req.schema) },
     });
     const requestId = (parsed as { _request_id?: string | null })._request_id;
-    const result = await finish(req, s, model, maskedCount, started, parsed, requestId);
+    const result = await finish(req, s, model, maskedCount, started, parsed, requestId, budget);
     const output = parsed.parsed_output;
     if (output == null) throw new AiCallError("Claude's answer didn't match the expected form.", "unparseable");
     return { ...result, output: output as z.infer<T> };
@@ -350,7 +366,7 @@ export type StreamEvent =
 export async function claudeStream(
   req: ClaudeRequest & { onEvent: (e: StreamEvent) => void; signal?: AbortSignal },
 ): Promise<ClaudeResult> {
-  const { s, model, params, maskedCount } = await prepare(req);
+  const { s, model, params, maskedCount, budget } = await prepare(req);
   const started = Date.now();
   try {
     const stream = anthropic(s).beta.messages.stream(params, { signal: req.signal });
@@ -361,7 +377,7 @@ export async function claudeStream(
         req.onEvent({ type: "citation", index: ev.index, citation: ev.delta.citation });
     }
     const message = await stream.finalMessage();
-    return await finish(req, s, model, maskedCount, started, message, stream.request_id);
+    return await finish(req, s, model, maskedCount, started, message, stream.request_id, budget);
   } catch (err) {
     if (err instanceof AiCallError) throw err;
     return failed(req, model, maskedCount, started, err);

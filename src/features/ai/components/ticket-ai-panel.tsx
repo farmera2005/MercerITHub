@@ -197,6 +197,13 @@ export function TicketAiPanel({
         </p>
       )}
 
+      {panel.budgetBlocked && (
+        <p className="text-muted-foreground text-xs" data-testid="ai-budget-paused">
+          This month&apos;s AI budget is spent, so new suggestions and drafts are paused until the 1st. Related pages
+          and possible duplicates still work.
+        </p>
+      )}
+
       {panel.pending && !panel.triage && (
         <p className="text-muted-foreground flex items-center gap-2 text-xs" data-testid="ai-pending">
           <Loader2 className="size-3.5 animate-spin" aria-hidden /> Looking at this ticket…
@@ -343,7 +350,7 @@ export function TicketAiPanel({
             <Button
               type="button"
               size="sm"
-              disabled={drafting}
+              disabled={drafting || panel.budgetBlocked}
               onClick={() => void draft("fix")}
               data-testid="ai-draft-fix"
             >
@@ -353,7 +360,7 @@ export function TicketAiPanel({
               type="button"
               size="sm"
               variant="outline"
-              disabled={drafting}
+              disabled={drafting || panel.budgetBlocked}
               onClick={() => void draft("reply")}
               data-testid="ai-draft-reply"
             >

@@ -3013,7 +3013,7 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 - [x] The weekly digest (Mondays 07:35, in the app and by email, event `ai.digest`; also on /reports/digest).
 
 #### 12.3.9 Usage and the budget cap
-- [ ] The usage page; the 80% alert and the 100% stop, with every feature falling back as described.
+- [x] The usage page (Admin → AI usage: spend against the cap by day, feature and model; tokens; p50/p95 latency; errors; the docs index); the 80% alert and the 100% stop (Admins, in the app and by email, once a month each, event `ai.budget`), with every feature falling back as described: Ask, triage, drafts, summaries and KB drafts pause and say so; search, related pages and duplicate checks keep working.
 
 #### 12.3.10 Evaluation, seed, docs and acceptance
 - [ ] Admin → AI → Evaluation: drafting questions, review, CSV upload of tickets, runs and results; `pnpm ai:eval`.

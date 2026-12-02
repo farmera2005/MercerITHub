@@ -10,6 +10,7 @@ const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
   { href: "/admin/microsoft", label: "Microsoft sign-in", permission: "admin.settings" },
   { href: "/admin/email", label: "Email", permission: "admin.settings" },
   { href: "/admin/ai", label: "AI", permission: "ai.configure" },
+  { href: "/admin/ai/usage", label: "AI usage", permission: "ai.configure" },
   { href: "/admin/sites", label: "Sites", permission: "admin.settings" },
   { href: "/admin/settings", label: "Settings", permission: "admin.settings" },
   { href: "/admin/services", label: "Services and categories", permission: "servicedesk.configure" },

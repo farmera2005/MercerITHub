@@ -44,7 +44,9 @@ export async function markRead(actor: Actor, raw: MarkReadInput, now = new Date(
 
 /** The audiences this person sees settings for (agents' events only for people who work tickets). */
 export function audiencesFor(actor: Actor) {
-  return AUDIENCES.filter((a) => a.id !== "agent" || can(actor, "tickets.work"));
+  return AUDIENCES.filter(
+    (a) => (a.id !== "agent" || can(actor, "tickets.work")) && (a.id !== "admin" || can(actor, "ai.configure")),
+  );
 }
 
 export async function getPreferences(actor: Actor) {

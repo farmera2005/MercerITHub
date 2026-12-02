@@ -12,6 +12,7 @@ import { FIX_PROMPT, REPLY_PROMPT } from "./prompts/drafts";
 import { AiCallError, AiUnavailableError, claudeStream, embed } from "./provider";
 import { retrieveChunksWith } from "./retrieval";
 import { featureOn, loadAiSettings } from "./settings";
+import { budgetStatus } from "./budget";
 import { AcceptTriageInput, DraftInput } from "./schemas";
 import { citationMapper, pageSources, searchResults, sseStream, type Citation, type Source } from "./sources";
 import { conversation, similarResolved, ticketData, type TriageField, type TriageOutput } from "./tickets";
@@ -68,6 +69,7 @@ export async function getTicketAiPanel(actor: Actor, ticketId: string) {
     db.aiSuggestion.findMany({ where: { ticketId }, orderBy: { createdAt: "desc" } }),
   ]);
   if (!ticket) return null;
+  const blocked = (await budgetStatus(s)).blocked;
   const of = (feature: string, type?: string) =>
     suggestions.find((x) => x.feature === feature && (!type || (x.output as { type?: string }).type === type));
 
@@ -173,7 +175,9 @@ export async function getTicketAiPanel(actor: Actor, ticketId: string) {
       duplicates: featureOn(s, "duplicates"),
       summaries: featureOn(s, "summaries"),
     },
-    pending: !triageRow && featureOn(s, "triage") && Date.now() - ticket.createdAt.getTime() < 60_000,
+    /** This month's budget is spent: Claude features pause; search-based ones keep working. */
+    budgetBlocked: blocked,
+    pending: !blocked && !triageRow && featureOn(s, "triage") && Date.now() - ticket.createdAt.getTime() < 60_000,
     triage,
     duplicates,
     relatedId: relRow?.id ?? null,

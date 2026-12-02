@@ -52,6 +52,10 @@ export function KbDraftBox({ ticketId, options }: { ticketId: string; options: K
             {made.title}
           </a>
         </p>
+      ) : options.budgetBlocked ? (
+        <p className="text-muted-foreground text-xs">
+          This month&apos;s AI budget is spent: drafting KB articles is paused until the 1st.
+        </p>
       ) : options.books.length === 0 ? (
         <p className="text-muted-foreground text-xs">There&apos;s no book you can add pages to.</p>
       ) : (

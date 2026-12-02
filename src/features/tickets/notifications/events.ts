@@ -9,7 +9,7 @@ export type NotifyChannel = "IN_APP" | "EMAIL";
 export interface EventDef {
   label: string;
   /** Who it's for: shown as the settings page's sections. */
-  audience: "requester" | "approver" | "agent" | "docs";
+  audience: "requester" | "approver" | "agent" | "docs" | "admin";
   defaults: Record<NotifyChannel, boolean>;
 }
 
@@ -103,6 +103,12 @@ export const NOTIFICATION_EVENTS = {
     audience: "docs",
     defaults: { IN_APP: true, EMAIL: true },
   },
+  // Admins
+  "ai.budget": {
+    label: "AI spend reached 80% of the monthly budget, or the budget ran out",
+    audience: "admin",
+    defaults: { IN_APP: true, EMAIL: true },
+  },
 } as const satisfies Record<string, EventDef>;
 
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS;
@@ -112,6 +118,7 @@ export const AUDIENCES: Array<{ id: EventDef["audience"]; title: string }> = [
   { id: "approver", title: "Approvals" },
   { id: "agent", title: "Working tickets" },
   { id: "docs", title: "Docs" },
+  { id: "admin", title: "Administration" },
 ];
 
 export const isNotificationEvent = (e: string): e is NotificationEvent => e in NOTIFICATION_EVENTS;

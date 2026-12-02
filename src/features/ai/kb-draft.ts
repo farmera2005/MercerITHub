@@ -11,6 +11,7 @@ import type { Actor } from "@/server/actor";
 import { assertCanOn, can, visibleIds } from "@/server/authz";
 import { db } from "@/server/db";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/server/errors";
+import { budgetStatus } from "./budget";
 import { KB_PROMPT } from "./prompts/kb";
 import { AiUnavailableError, claudeStructured } from "./provider";
 import { KbDraftInput } from "./schemas";
@@ -107,6 +108,8 @@ export async function kbDraftOptions(actor: Actor, ticketId: string) {
       })
     : [];
   return {
+    /** This month's AI budget is spent: drafting waits for the 1st (or a higher cap). */
+    budgetBlocked: (await budgetStatus(s)).blocked,
     books,
     suggestedBookId,
     drafts: existing.map((p) => ({ pageId: p.id, title: p.title, url: pageUrl(p.book.slug, p.slug) })),

@@ -32,8 +32,23 @@ test.describe.serial("Admin → AI", () => {
     await expect(page.getByTestId("ai-status")).toContainText("AI is off");
   });
 
+  test("the usage page shows this month's spend against the budget, by feature", async ({ page }) => {
+    await signInAs(page, "admin@ithub.test");
+    await expectSignedIn(page, "Ada Admin");
+    await page.goto("/admin/ai");
+    await page.getByRole("link", { name: "AI usage" }).click();
+    await expect(page.getByRole("heading", { name: "AI usage" })).toBeVisible();
+    await expect(page.getByTestId("ai-budget")).toContainText("of $650.00");
+    // The key check above made calls: they show by feature, with the chart and the index status.
+    await expect(page.getByTestId("ai-usage-features")).toContainText("Key check");
+    await expect(page.getByTestId("spend-chart")).toBeVisible();
+    await expect(page.getByTestId("ai-index")).toContainText("chunks");
+    await page.screenshot({ path: "test-results/ai-usage.png", fullPage: true });
+  });
+
   test("agents and Knowledge Managers can't open Admin → AI", async ({ page }) => {
     await signInAs(page, "km@ithub.test");
     expect((await page.goto("/admin/ai"))?.status()).toBe(404);
+    expect((await page.goto("/admin/ai/usage"))?.status()).toBe(404);
   });
 });

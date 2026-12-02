@@ -7,6 +7,8 @@ import type { AiSettings } from "./settings";
 /** The business time zone (decision 30): months start at midnight on the 1st there. */
 const TZ = process.env.NEXT_PUBLIC_BUSINESS_TIMEZONE ?? TIME_ZONE;
 
+export const businessTimeZone = () => TZ;
+
 /** Midnight on the 1st of `now`'s month, in the business time zone. */
 export function monthStart(now: Date, tz = TZ): Date {
   const { date } = localParts(now, tz);

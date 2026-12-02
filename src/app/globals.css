@@ -21,6 +21,7 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-chart-spend: var(--chart-spend);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -77,6 +78,8 @@
   --warning-muted: oklch(0.97 0.04 85);
   --danger: oklch(0.55 0.2 27);
   --danger-muted: oklch(0.96 0.03 25);
+  /* One-series bars (AI usage); checked with the dataviz palette validator against each surface. */
+  --chart-spend: oklch(0.55 0.12 150);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -100,6 +103,7 @@
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.72 0.12 150);
+  --chart-spend: oklch(0.66 0.12 150);
   --primary-foreground: oklch(0.18 0.03 150);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
