@@ -1,12 +1,13 @@
 "use client";
 
-import { AlertTriangle, Check as CheckIcon, Plus, X } from "lucide-react";
+import { AlertTriangle, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FormError, SectionHeading, useAction } from "@/features/tickets/components/admin/ui";
 import type { AdSetupView } from "@/features/integrations/ad/setup";
+import { CheckList, type CheckRow } from "./check-list";
 import { isPlainLdap, oneScheme, ONE_SCHEME_MESSAGE } from "@/features/integrations/ad/schemas";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,6 @@ import {
   syncAdNowAction,
 } from "../ad-actions";
 
-type CheckRow = { label: string; status: "ok" | "warn" | "fail"; detail?: string };
 type Role = "ADMIN" | "AGENT" | "KNOWLEDGE_MANAGER" | "APPROVER";
 const ROLE_LABELS: Record<Role, { name: string; hint: string }> = {
   ADMIN: { name: "Admin", hint: "Everything, including Admin. Needs an authenticator code on network sign-ins." },
@@ -27,28 +27,6 @@ const ROLE_LABELS: Record<Role, { name: string; hint: string }> = {
   KNOWLEDGE_MANAGER: { name: "Knowledge Manager", hint: "Edits and reviews docs. Needs an authenticator code." },
   APPROVER: { name: "Approver", hint: "Approves requests and changes. Password only." },
 };
-
-function Checks({ rows }: { rows: CheckRow[] }) {
-  return (
-    <ul className="grid gap-1.5 text-sm" data-testid="ad-checks">
-      {rows.map((c, i) => (
-        <li key={`${c.label}-${i}`} className="flex items-start gap-2" data-status={c.status}>
-          {c.status === "ok" ? (
-            <CheckIcon className="text-primary mt-0.5 size-4 shrink-0" aria-hidden />
-          ) : c.status === "warn" ? (
-            <AlertTriangle className="text-warning mt-0.5 size-4 shrink-0" aria-hidden />
-          ) : (
-            <X className="text-danger mt-0.5 size-4 shrink-0" aria-hidden />
-          )}
-          <span>
-            {c.label}
-            {c.detail && <span className="text-muted-foreground block text-xs">{c.detail}</span>}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /** Admin → Active Directory and the wizard step: one form, saved piece by piece. */
 export function AdSetupForm({ view }: { view: AdSetupView }) {
@@ -249,7 +227,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
             {checking ? "Checking…" : "Check the connection"}
           </Button>
         </div>
-        {checks && <Checks rows={checks} />}
+        {checks && <CheckList rows={checks} testId="ad-checks" />}
       </form>
 
       <section className="grid gap-4" aria-label="Roles">

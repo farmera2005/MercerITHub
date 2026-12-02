@@ -46,6 +46,7 @@ export const SETUP_STEPS = [
   "active-directory",
   "microsoft",
   "email",
+  "ai",
   "sites",
   "settings",
   "bookstack",

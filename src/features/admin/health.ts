@@ -6,6 +6,7 @@ import { db } from "@/server/db";
 import { checkEntraDiscovery } from "@/server/entra";
 import { emailHealth } from "@/features/tickets/email/setup";
 import { adHealth } from "@/features/integrations/ad/setup";
+import { aiHealth } from "@/features/ai/setup";
 import { gotenbergHealthy } from "@/server/gotenberg";
 import { getQueue, queues, redis, WORKER_HEARTBEAT_KEY, type QueueName } from "@/server/queue";
 
@@ -80,6 +81,7 @@ export async function deepHealth(): Promise<HealthReport> {
     }),
     timed("ad", () => adHealth()),
     timed("email", () => emailHealth()),
+    timed("ai", () => aiHealth()), // never critical: IT Hub works without AI
     timed("jobs", async () => {
       const failed = await Promise.all(
         (Object.keys(queues) as QueueName[]).map(async (q) => (await getQueue(q).getJobCounts("failed")).failed ?? 0),

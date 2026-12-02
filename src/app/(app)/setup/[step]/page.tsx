@@ -13,6 +13,8 @@ import { SitesEditor } from "@/features/admin/components/sites-editor";
 import { BreakGlassAddresses } from "@/features/admin/components/breakglass-addresses";
 import { getEntraSetup } from "@/features/admin/entra-setup";
 import { AdSetupForm } from "@/features/admin/components/ad-setup-form";
+import { AiSetupForm } from "@/features/admin/components/ai-setup-form";
+import { getAiSetup } from "@/features/ai/setup";
 import { getAdSetup } from "@/features/integrations/ad/setup";
 import { EmailSetupForm } from "@/features/tickets/components/admin/email-setup-form";
 import { getEmailSetup } from "@/features/tickets/email/setup";
@@ -160,6 +162,20 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
           </Heading>
           <EmailSetupForm key={`${view.mailbox}|${view.companyDomains.join(",")}`} view={view} />
           <SetupNav step="email" prevHref={prevHref} nextHref={nextHref} />
+        </>
+      );
+    }
+
+    case "ai": {
+      const view = await getAiSetup();
+      return (
+        <>
+          <Heading title="AI">
+            Claude answers IT staff&apos;s questions from the docs and suggests how to handle tickets; Voyage AI powers
+            the search behind it. Enter both keys and check them; you can turn AI on now or later in Admin → AI.
+          </Heading>
+          <AiSetupForm key={`${view.anthropicKeySet}|${view.voyageKeySet}|${view.enabled}`} view={view} compact />
+          <SetupNav step="ai" prevHref={prevHref} nextHref={nextHref} />
         </>
       );
     }

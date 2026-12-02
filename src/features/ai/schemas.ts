@@ -1,0 +1,53 @@
+import { z } from "zod";
+
+/** Inputs for Admin → AI and the wizard's AI step (PLAN.md §12.2); shared with the forms. */
+
+export const AiKeysInput = z.object({
+  /** Empty keeps the saved key. */
+  anthropicKey: z.string().trim().max(500).default(""),
+  voyageKey: z.string().trim().max(500).default(""),
+});
+export type AiKeysInput = z.input<typeof AiKeysInput>;
+
+const modelId = z
+  .string()
+  .trim()
+  .min(1, "Enter a model ID.")
+  .max(100)
+  .regex(/^[a-z0-9][a-z0-9.-]*$/, "Model IDs look like claude-sonnet-5-5 or voyage-3.5.");
+
+const price = z.object({
+  input: z.number().min(0).max(1000),
+  output: z.number().min(0).max(1000),
+  cacheRead: z.number().min(0).max(1000).default(0),
+  cacheWrite: z.number().min(0).max(1000).default(0),
+});
+
+export const AiSettingsInput = z.object({
+  features: z.object({
+    ask: z.boolean(),
+    triage: z.boolean(),
+    duplicates: z.boolean(),
+    summaries: z.boolean(),
+    ticketPanel: z.boolean(),
+    kbDrafts: z.boolean(),
+    digest: z.boolean(),
+  }),
+  models: z.object({ answer: modelId, fast: modelId, embedding: modelId }),
+  prices: z.record(modelId, price),
+  budgetUsd: z.number().min(1, "The budget must be at least $1.").max(100_000),
+  autoApplyCategory: z.boolean(),
+  autoApplyThreshold: z.number().min(0.5).max(1),
+});
+export type AiSettingsInput = z.input<typeof AiSettingsInput>;
+
+export const AiSwitchInput = z.object({ enabled: z.boolean() });
+
+/** Names people know the default models by. */
+export const MODEL_NAMES: Record<string, string> = {
+  "claude-sonnet-5-5": "Claude Sonnet 5.5",
+  "claude-haiku-5-5": "Claude Haiku 5.5",
+  "claude-opus-5-5": "Claude Opus 5.5",
+  "voyage-3.5": "Voyage 3.5",
+};
+export const modelName = (id: string) => MODEL_NAMES[id] ?? id;

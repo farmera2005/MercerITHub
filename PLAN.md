@@ -2985,7 +2985,7 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 - [x] Provider wrapper: call log, cost from the price table, budget check, prompt versions, refusal fallback. The Anthropic and Voyage stand-ins.
 
 #### 12.3.2 Admin → AI and the wizard step
-- [ ] Keys, check, switches, models, prices, budget; the wizard's AI step; the `ai` health check.
+- [x] Keys, check, switches, models, prices, budget; the wizard's AI step; the `ai` health check.
 
 #### 12.3.3 Indexing
 - [ ] Chunker (headings, sizes, anchors, prefixes; no included text), unit tested.

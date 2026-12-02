@@ -5,6 +5,8 @@ export const GRAPH_PORT = 4500;
 /** The AD stand-in (docker/dev/ad): LDAPS, and HTTP for its CA certificate. */
 export const AD_PORT = 4636;
 export const AD_HTTP_PORT = 4637;
+/** The AI stand-in (docker/dev/ai): Anthropic and Voyage AI on one port. */
+export const AI_PORT = 4740;
 export const E2E_MAILBOX = "helpdesk@ithub.test";
 /** The fake clamd (tests/fake-clamd.mjs); not 3310, so a real local ClamAV doesn't clash. */
 export const CLAMD_PORT = 3311;
@@ -22,6 +24,9 @@ export const E2E_ENV: Record<string, string> = {
   GRAPH_URL: `http://localhost:${GRAPH_PORT}`,
   ENTRA_LOGIN_URL: `http://localhost:${GRAPH_PORT}`,
   EMAIL_POLL_SECONDS: "5",
+  // The AI providers: the stand-in (docker/dev/ai).
+  AI_ANTHROPIC_URL: `http://localhost:${AI_PORT}`,
+  AI_VOYAGE_URL: `http://localhost:${AI_PORT}`,
   AUTH_SECRET: "e2e-auth-secret-not-for-production-0123456789",
   APP_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
   BREAKGLASS_ENABLED: "true",

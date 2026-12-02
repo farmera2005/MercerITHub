@@ -1868,6 +1868,7 @@ enum AiFeature {
   TEAMS_INTAKE
   EMBEDDING
   EVAL
+  CHECK // Admin → AI's connection check
 }
 
 enum AiProvider {

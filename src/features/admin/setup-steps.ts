@@ -5,6 +5,7 @@ export const WIZARD_STEPS = [
   { id: "active-directory", title: "Active Directory" },
   { id: "microsoft", title: "Microsoft sign-in" },
   { id: "email", title: "Email" },
+  { id: "ai", title: "AI" },
   { id: "sites", title: "Sites" },
   { id: "settings", title: "Settings and alerts" },
   { id: "bookstack", title: "BookStack import" },

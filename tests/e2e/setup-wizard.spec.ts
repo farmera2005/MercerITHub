@@ -76,6 +76,18 @@ test.describe("setup wizard", () => {
     await expect(page.getByTestId("email-status")).toContainText("Email is off");
     await page.getByTestId("setup-continue").click();
 
+    // AI: the two keys, checked against the AI stand-in. AI stays off.
+    await expect(page).toHaveURL(/\/setup\/ai$/);
+    await page.getByLabel("Anthropic API key").fill("sk-e2e-anthropic");
+    await page.getByLabel("Voyage AI API key").fill("voyage-e2e");
+    await page.getByTestId("save-ai-keys").click();
+    await expect(page.getByLabel("Anthropic API key")).toHaveValue("");
+    await page.getByTestId("check-ai").click();
+    const aiChecks = page.getByTestId("ai-checks");
+    await expect(aiChecks.locator('li[data-status="ok"]')).toHaveCount(4);
+    await expect(page.getByTestId("ai-status")).toContainText("AI is off");
+    await page.getByTestId("setup-continue").click();
+
     // Sites: add one, with an Entra office location.
     await expect(page).toHaveURL(/\/setup\/sites$/);
     const site = `Wizard Site ${Date.now()}`;
@@ -103,6 +115,7 @@ test.describe("setup wizard", () => {
       "SkippedActive Directory",
       "DoneMicrosoft sign-in",
       "DoneEmail",
+      "DoneAI",
       "DoneSites",
       "DoneSettings and alerts",
       "SkippedBookStack import",
