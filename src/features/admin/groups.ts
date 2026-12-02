@@ -6,6 +6,8 @@ import { db } from "@/server/db";
 import { ConflictError, NotFoundError } from "@/server/errors";
 import { afterCommit, mutate } from "@/server/mutate";
 import { enqueue } from "@/server/queue";
+import { withAd } from "@/features/integrations/ad/client";
+import { adConfigured, loadAdSettings } from "@/features/integrations/ad/settings";
 import { createGraphClient, graphConfigured, type GraphGroup } from "@/features/integrations/entra/graph";
 
 export const RegisterGroupInput = z.object({
@@ -15,6 +17,11 @@ export const RegisterGroupInput = z.object({
 });
 
 export const SetGroupActiveInput = z.object({ groupId: z.uuid(), isActive: z.boolean() });
+
+export const RegisterAdGroupInput = z.object({
+  adObjectGuid: z.uuid(),
+  isAssignmentGroup: z.boolean().default(false),
+});
 
 export async function listGroups() {
   return db.group.findMany({
@@ -64,6 +71,35 @@ export async function registerGroup(actor: Actor, input: z.output<typeof Registe
       throw new ConflictError("That group is already registered.");
     const group = await tx.group.create({
       data: { name, description, source: "ENTRA", entraObjectId: oid, isAssignmentGroup: input.isAssignmentGroup },
+    });
+    await audit(tx, { action: "group.register", entityType: "group", entityId: group.id, after: group });
+    afterCommit(() => enqueue("sync", "entraUsers", {}));
+    return group;
+  });
+}
+
+/**
+ * Registers an AD group (decision 34): for docs permission overrides and as a ticket team. Its
+ * members (nested groups included) come from the AD sync, queued right after.
+ */
+export async function registerAdGroup(actor: Actor, input: z.output<typeof RegisterAdGroupInput>) {
+  const s = await loadAdSettings();
+  if (!adConfigured(s)) throw new ConflictError("Set up Active Directory first (Admin → Active Directory).");
+  const guid = input.adObjectGuid.toLowerCase();
+  const g = await withAd(s, (ad) => ad.getGroup(guid));
+  if (!g) throw new NotFoundError("That group isn't in Active Directory any more.");
+  return mutate(actor, async (tx) => {
+    if (await tx.group.findUnique({ where: { adObjectGuid: guid } }))
+      throw new ConflictError("That group is already registered.");
+    const group = await tx.group.create({
+      data: {
+        name: g.name,
+        description: g.description,
+        email: g.email,
+        source: "AD",
+        adObjectGuid: guid,
+        isAssignmentGroup: input.isAssignmentGroup,
+      },
     });
     await audit(tx, { action: "group.register", entityType: "group", entityId: group.id, after: group });
     afterCommit(() => enqueue("sync", "entraUsers", {}));

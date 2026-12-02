@@ -5,6 +5,7 @@ import { config } from "@/server/config";
 import { db } from "@/server/db";
 import { checkEntraDiscovery } from "@/server/entra";
 import { emailHealth } from "@/features/tickets/email/setup";
+import { adHealth } from "@/features/integrations/ad/setup";
 import { gotenbergHealthy } from "@/server/gotenberg";
 import { getQueue, queues, redis, WORKER_HEARTBEAT_KEY, type QueueName } from "@/server/queue";
 
@@ -77,6 +78,7 @@ export async function deepHealth(): Promise<HealthReport> {
         ? { status: "ok", detail: `last success ${ageH.toFixed(1)} h ago` }
         : { status: "down", detail: `last success ${Number.isFinite(ageH) ? ageH.toFixed(1) + " h" : "unknown"} ago` };
     }),
+    timed("ad", () => adHealth()),
     timed("email", () => emailHealth()),
     timed("jobs", async () => {
       const failed = await Promise.all(
@@ -87,7 +89,8 @@ export async function deepHealth(): Promise<HealthReport> {
     }),
   ]);
 
-  const critical = new Set(["database", "redis", "worker", "disk", "backup", "entra"]);
+  // `ad` reports "ok" while AD sign-in is off; when it's on, most people sign in through it.
+  const critical = new Set(["database", "redis", "worker", "disk", "backup", "entra", "ad"]);
   const status: CheckStatus = checks.some((c) => c.status === "down" && critical.has(c.name))
     ? "down"
     : checks.some((c) => c.status !== "ok")

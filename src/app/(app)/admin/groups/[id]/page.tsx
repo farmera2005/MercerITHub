@@ -24,8 +24,13 @@ export default async function GroupDetailPage({ params }: PageProps<"/admin/grou
         </Link>
         <h1 className="mt-1 text-xl font-semibold">{group.name}</h1>
         <p className="text-muted-foreground text-sm">
-          {group.entraObjectId ? `Entra object ID ${group.entraObjectId}` : "Manual group"} · last sync{" "}
-          {formatDateTime(group.lastSyncedAt)} · used in {group._count.permissionOverrides} permission override(s)
+          {group.entraObjectId
+            ? `Entra object ID ${group.entraObjectId}`
+            : group.adObjectGuid
+              ? `AD objectGUID ${group.adObjectGuid}`
+              : "Manual group"}{" "}
+          · last sync {formatDateTime(group.lastSyncedAt)} · used in {group._count.permissionOverrides} permission
+          override(s)
         </p>
       </div>
       <h2 className="font-medium">Members ({group.members.length})</h2>

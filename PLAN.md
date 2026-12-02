@@ -2890,7 +2890,7 @@ Owner's request (2026-12-02), between Phase 2 and Phase 3: AD over LDAP becomes 
 ### 11.2 Checklist
 - [x] Schema: `users.ad_object_guid`, `groups.ad_object_guid`, `GroupSource.AD`; settings and the `ad_bind_password` stored secret.
 - [x] AD client (`ldapts`): LDAPS with the pasted CA, failover, user lookup and bind, nested groups, paged search, group search; unit tests. The AD stand-in.
-- [ ] Sign-in: the Better Auth plugin (password, authenticator, enrollment), the sign-in page, roles from AD for Microsoft sign-ins, audit and rate limits; Admin → Users "Reset authenticator".
-- [ ] Admin → Active Directory and the wizard step (connection, CA, check, role mapping, on/off); the `ad` health check.
-- [ ] Directory sync from AD and AD groups in Admin → Groups.
+- [x] Sign-in: the Better Auth plugin (password, authenticator, enrollment), the sign-in page, roles from AD for Microsoft sign-ins, audit and rate limits; Admin → Users "Reset authenticator".
+- [x] Admin → Active Directory and the wizard step (connection, CA, check, role mapping, on/off); the `ad` health check.
+- [x] Directory sync from AD and AD groups in Admin → Groups.
 - [ ] Docs (`docs/deploy/active-directory.md`: service account, the CA certificate, LDAPS, firewall), the seed's demo stand-in, Playwright, `docker compose up`.

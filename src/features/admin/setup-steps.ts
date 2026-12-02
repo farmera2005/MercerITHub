@@ -2,6 +2,7 @@
 export const WIZARD_STEPS = [
   { id: "welcome", title: "Welcome" },
   { id: "address", title: "Address and HTTPS" },
+  { id: "active-directory", title: "Active Directory" },
   { id: "microsoft", title: "Microsoft sign-in" },
   { id: "email", title: "Email" },
   { id: "sites", title: "Sites" },

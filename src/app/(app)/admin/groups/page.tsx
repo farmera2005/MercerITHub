@@ -8,6 +8,8 @@ import { graphConfigured } from "@/features/integrations/entra/graph";
 import { formatDateTime } from "@/lib/format";
 import { can } from "@/server/authz";
 import { requireActor } from "@/server/session";
+import { adActive, loadAdSettings } from "@/features/integrations/ad/settings";
+import { RegisterAdGroupForm } from "./register-ad-form";
 import { RegisterGroupForm } from "./register-form";
 
 export const metadata: Metadata = { title: "Groups" };
@@ -15,14 +17,14 @@ export const metadata: Metadata = { title: "Groups" };
 export default async function GroupsPage() {
   const actor = await requireActor();
   if (!can(actor, "admin.groups")) notFound();
-  const groups = await listGroups();
+  const [groups, ad] = await Promise.all([listGroups(), loadAdSettings().then(adActive)]);
   return (
     <section className="grid gap-6">
       <div>
         <h1 className="text-xl font-semibold">Groups</h1>
         <p className="text-muted-foreground text-sm">
-          Entra security groups the hub knows about. Use them in docs permission overrides (e.g. only IT-Security sees
-          the Security shelf). Membership syncs nightly from Entra ID.
+          Directory groups the hub knows about. Use them in docs permission overrides (e.g. only IT-Security sees the
+          Security shelf). Membership syncs nightly from {ad ? "Active Directory" : "Entra ID"}.
         </p>
       </div>
       <Table>
@@ -60,13 +62,15 @@ export default async function GroupsPage() {
                 )}
               </TableCell>
               <TableCell>{g._count.members}</TableCell>
-              <TableCell>{g.source === "ENTRA" ? "Entra ID" : "Manual"}</TableCell>
+              <TableCell>
+                {g.source === "ENTRA" ? "Entra ID" : g.source === "AD" ? "Active Directory" : "Manual"}
+              </TableCell>
               <TableCell>{formatDateTime(g.lastSyncedAt)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
-      <RegisterGroupForm graphConfigured={await graphConfigured()} />
+      {ad ? <RegisterAdGroupForm /> : <RegisterGroupForm graphConfigured={await graphConfigured()} />}
     </section>
   );
 }

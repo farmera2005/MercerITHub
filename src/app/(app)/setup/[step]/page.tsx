@@ -12,6 +12,8 @@ import { SiteForm } from "@/features/admin/components/site-form";
 import { SitesEditor } from "@/features/admin/components/sites-editor";
 import { BreakGlassAddresses } from "@/features/admin/components/breakglass-addresses";
 import { getEntraSetup } from "@/features/admin/entra-setup";
+import { AdSetupForm } from "@/features/admin/components/ad-setup-form";
+import { getAdSetup } from "@/features/integrations/ad/setup";
 import { EmailSetupForm } from "@/features/tickets/components/admin/email-setup-form";
 import { getEmailSetup } from "@/features/tickets/email/setup";
 import { SETUP_STEPS } from "@/features/admin/schemas";
@@ -69,6 +71,10 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
               HTTP is fine to start with.
             </li>
             <li>
+              <strong>Active Directory.</strong> Network-account sign-in over LDAPS: the domain controllers, a read-only
+              service account, your internal root CA certificate, and which AD groups give which role.
+            </li>
+            <li>
               <strong>Microsoft sign-in.</strong> Register IT Hub in Entra ID and enter its IDs and secret. You need an
               Entra administrator for the admin consent (about 10 minutes).
             </li>
@@ -105,6 +111,20 @@ async function renderStep(id: WizardStepId, actor: Actor, prevHref: string | und
           </Heading>
           <SiteForm view={view} />
           <SetupNav step="address" prevHref={prevHref} nextHref={nextHref} />
+        </>
+      );
+    }
+
+    case "active-directory": {
+      const view = await getAdSetup();
+      return (
+        <>
+          <Heading title="Active Directory">
+            People sign in with their network account (over LDAPS); roles come from AD groups, and people, managers and
+            offices from AD. You can skip this and use Microsoft sign-in only.
+          </Heading>
+          <AdSetupForm key={`${view.urls.join()}|${view.baseDn}|${view.bindDn}|${view.enabled}`} view={view} />
+          <SetupNav step="active-directory" prevHref={prevHref} nextHref={nextHref} />
         </>
       );
     }
