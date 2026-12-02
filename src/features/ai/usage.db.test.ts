@@ -122,4 +122,30 @@ describe("the usage page", () => {
     expect(u.errors).toHaveLength(1);
     expect(u.totals.calls).toBe(3);
   });
+
+  it("times triage from the ticket being raised to its suggestions", async () => {
+    const requester = personActor((await db.user.create({ data: { email: "r@ithub.test", name: "R" } })).id, []);
+    const { createTicket } = await import("@/features/tickets/service/tickets");
+    for (const secs of [2, 4, 20]) {
+      const t = await createTicket(requester, {
+        type: "INCIDENT",
+        title: `Printer jams ${secs}`,
+        descriptionHtml: "<p>Jams.</p>",
+        urgency: "LOW",
+      });
+      const created = (await db.ticket.findUniqueOrThrow({ where: { id: t.id } })).createdAt;
+      await db.aiSuggestion.create({
+        data: {
+          ticketId: t.id,
+          feature: "TRIAGE",
+          model: "claude-haiku-5-5",
+          output: { fields: {} },
+          createdAt: new Date(created.getTime() + secs * 1000),
+        },
+      });
+    }
+    const u = await aiUsage(admin);
+    expect(u.triage).toMatchObject({ tickets: 3, p50Ms: 4000 });
+    expect(u.triage.p95Ms).toBeGreaterThan(15_000);
+  });
 });

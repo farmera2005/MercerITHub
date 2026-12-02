@@ -31,6 +31,7 @@
     "seed:perf": "tsx --conditions=react-server scripts/seed-perf.ts",
     "bench:search": "tsx --conditions=react-server scripts/bench-search.ts",
     "bench:hybrid": "tsx --conditions=react-server scripts/bench-hybrid.ts",
+    "ai:eval": "tsx --conditions=react-server scripts/ai-eval.ts",
     "import:bookstack": "tsx --conditions=react-server scripts/import-bookstack.ts",
     "db:seed": "tsx --conditions=react-server scripts/seed.ts"
   },

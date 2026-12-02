@@ -28,6 +28,7 @@ import { closeQueues } from "@/server/queue";
 import { bootstrap } from "./bootstrap";
 import { seedDemoTickets } from "./lib/demo-tickets";
 import { seedGuidesOnce } from "./lib/guides";
+import { seedDemoAi } from "./lib/demo-ai";
 import { DEMO_BOOKS, DEMO_INCLUDE, DEMO_SITES, type DemoPage } from "./lib/demo-content";
 import { isMainScript } from "./lib/is-main";
 
@@ -290,6 +291,7 @@ export async function seedDemo() {
   logger.info({ books: DEMO_BOOKS.length, pages: pageIds.size }, "demo data loaded");
   await seedGuidesOnce();
   await seedDemoTickets();
+  await seedDemoAi(pageIds, owners);
 }
 
 async function main() {

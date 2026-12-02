@@ -22,6 +22,10 @@ export default async function DocGapsPage() {
           not helpful. Similar questions are grouped, most asked first. See also the{" "}
           <Link href="/reports/digest" className="text-primary hover:underline">
             weekly digest
+          </Link>{" "}
+          and the{" "}
+          <Link href="/reports/evaluation" className="text-primary hover:underline">
+            AI evaluation
           </Link>
           .
         </p>

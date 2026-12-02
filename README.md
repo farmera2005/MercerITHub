@@ -107,12 +107,15 @@ The dev overlay serves the app on http://localhost:3000 and https://localhost:84
 | `pnpm build` | Production build (standalone output) |
 | `pnpm test:e2e` | Playwright against the build, the Entra and AD stand-ins, the worker and a fake ClamAV (`PW_CHROMIUM_PATH` to use a local Chromium; PDF tests need Gotenberg on port 3100) |
 | `pnpm seed:perf && pnpm bench:search` | 2,000-page database (`<db>_perf`) and the search benchmark (fails if p95 ≥ 300 ms) |
+| `pnpm bench:hybrid` | Hybrid (keyword + vector) retrieval over the same database, as an agent and a group-restricted requester |
 
 ## Other commands
 
 | Command | What it does |
 |---------|--------------|
-| `pnpm db:seed` | Demo data: sites, dev users, 13 books / ~60 pages with owners, tags, files and a pending review (once per database) |
+| `pnpm db:seed` | Demo data: sites, dev users, 13 books / ~60 pages with owners, tags, files and a pending review, demo tickets, and an AI evaluation set (once per database) |
+| `pnpm ai:dev` | The AI stand-in (Anthropic and Voyage AI on port 4700): set `AI_ANTHROPIC_URL` and `AI_VOYAGE_URL` to `http://localhost:4700` and enter any keys in Admin → AI |
+| `pnpm ai:eval [--no-ask] [--min-top5 0.85]` | The AI evaluation from the command line, the same as Reports → AI evaluation → Run ([docs/deploy/ai.md](docs/deploy/ai.md)) |
 | `pnpm import:bookstack --url … [--dry-run]` | BookStack import from the command line (token in `BOOKSTACK_TOKEN_ID` / `BOOKSTACK_TOKEN_SECRET`); the same as Admin → Imports |
 | `scripts/restore-rehearsal.sh` | Restores the newest backups into scratch containers and compares them with the live database ([docs/ops/restore.md](docs/ops/restore.md)) |
 

@@ -11,6 +11,8 @@ const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
   { href: "/admin/email", label: "Email", permission: "admin.settings" },
   { href: "/admin/ai", label: "AI", permission: "ai.configure" },
   { href: "/admin/ai/usage", label: "AI usage", permission: "ai.configure" },
+  // With the docs reports, so Knowledge Managers (no Admin area) can reach it too.
+  { href: "/reports/evaluation", label: "AI evaluation", permission: "ai.evaluation" },
   { href: "/admin/sites", label: "Sites", permission: "admin.settings" },
   { href: "/admin/settings", label: "Settings", permission: "admin.settings" },
   { href: "/admin/services", label: "Services and categories", permission: "servicedesk.configure" },

@@ -7,7 +7,23 @@ import { rateAnswer } from "./ask";
 import { acceptTriage, getTicketAiPanel, rateSuggestion, linkRelatedPage } from "./ticket-panel";
 import { draftKbArticle } from "./kb-draft";
 import { AiCallError, AiUnavailableError } from "./provider";
-import { AcceptTriageInput, KbDraftInput } from "./schemas";
+import {
+  deleteEvalQuestion,
+  deleteEvalTicket,
+  draftEvalQuestions,
+  importEvalTickets,
+  saveEvalQuestion,
+  setEvalQuestionStatus,
+  startEvalRun,
+} from "./evaluation";
+import {
+  AcceptTriageInput,
+  DraftQuestionsInput,
+  EvalQuestionInput,
+  EvalStatusInput,
+  ImportTicketsInput,
+  KbDraftInput,
+} from "./schemas";
 
 /** Helpful / not helpful on an answer from Ask the docs. */
 export const rateAnswerAction = serverAction(
@@ -54,3 +70,49 @@ export const draftKbArticleAction = serverAction(
   },
   { permission: "ai.kbDraft" },
 );
+
+// ── the evaluation (Knowledge Managers and Admins)
+
+/** Claude's failures (budget, AI off, unreachable) shown as the reason. */
+const aiReason = async <T>(fn: () => Promise<T>) => {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof AiUnavailableError || err instanceof AiCallError) throw new BadRequestError(err.message);
+    throw err;
+  }
+};
+
+export const saveEvalQuestionAction = serverAction(EvalQuestionInput, saveEvalQuestion, {
+  permission: "ai.evaluation",
+});
+
+export const setEvalQuestionStatusAction = serverAction(EvalStatusInput, setEvalQuestionStatus, {
+  permission: "ai.evaluation",
+});
+
+export const deleteEvalQuestionAction = serverAction(
+  z.object({ id: z.uuid() }),
+  (actor, { id }) => deleteEvalQuestion(actor, id),
+  { permission: "ai.evaluation" },
+);
+
+export const draftEvalQuestionsAction = serverAction(
+  DraftQuestionsInput,
+  (actor, input) => aiReason(() => draftEvalQuestions(actor, input)),
+  { permission: "ai.evaluation" },
+);
+
+export const importEvalTicketsAction = serverAction(ImportTicketsInput, importEvalTickets, {
+  permission: "ai.evaluation",
+});
+
+export const deleteEvalTicketAction = serverAction(
+  z.object({ id: z.uuid() }),
+  (actor, { id }) => deleteEvalTicket(actor, id),
+  { permission: "ai.evaluation" },
+);
+
+export const startEvalRunAction = serverAction(z.object({}), (actor) => startEvalRun(actor), {
+  permission: "ai.evaluation",
+});

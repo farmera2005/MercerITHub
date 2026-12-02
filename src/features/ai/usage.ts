@@ -21,7 +21,7 @@ export async function aiUsage(actor: Actor, now = new Date()) {
   const since = budget.since;
   const tz = businessTimeZone();
 
-  const [days, features, models, totals, errors, index] = await Promise.all([
+  const [days, features, models, totals, errors, index, triage] = await Promise.all([
     db.$queryRaw<Array<{ day: string; cost: unknown; calls: number }>>`
       SELECT to_char((created_at AT TIME ZONE ${tz})::date, 'YYYY-MM-DD') AS day,
              sum(cost_usd) AS cost, count(*)::int AS calls
@@ -69,6 +69,13 @@ export async function aiUsage(actor: Actor, now = new Date()) {
       select: { id: true, createdAt: true, feature: true, model: true, status: true, errorCode: true },
     }),
     indexStatus(),
+    // Acceptance criterion 3: from the ticket being raised to its suggestions being ready.
+    db.$queryRaw<Array<{ n: number; p50: unknown; p95: unknown }>>`
+      SELECT count(*)::int AS n,
+             percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM s.created_at - t.created_at) * 1000) AS p50,
+             percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM s.created_at - t.created_at) * 1000) AS p95
+      FROM ai_suggestions s JOIN tickets t ON t.id = s.ticket_id
+      WHERE s.feature = 'TRIAGE' AND s.created_at >= ${since}`,
   ]);
 
   // Every day of the month (days still to come are empty), so the chart shows the month's progress.
@@ -118,6 +125,11 @@ export async function aiUsage(actor: Actor, now = new Date()) {
     },
     errors,
     index,
+    triage: {
+      tickets: triage[0]?.n ?? 0,
+      p50Ms: triage[0]?.p50 == null ? null : Math.round(num(triage[0].p50)),
+      p95Ms: triage[0]?.p95 == null ? null : Math.round(num(triage[0].p95)),
+    },
   };
 }
 export type AiUsage = Awaited<ReturnType<typeof aiUsage>>;

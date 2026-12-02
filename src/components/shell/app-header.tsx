@@ -4,6 +4,7 @@ import { QuickSearch } from "@/features/docs/search/quick-search";
 import { labelRoles } from "@/lib/roles";
 import type { Actor } from "@/server/actor";
 import { can } from "@/server/authz";
+import { ReportsMenu } from "./reports-menu";
 import { UserMenu } from "./user-menu";
 
 export function roleLabels(actor: Actor): string[] {
@@ -29,7 +30,7 @@ export function AppHeader({
   unreadCount?: number;
   /** Ask the docs is on and this person may use it (IT staff, decision 40). */
   canAsk?: boolean;
-  /** The Doc gaps report (Knowledge Managers, Admins), while Ask is on. */
+  /** The AI reports (Doc gaps, the digest, the evaluation) for Knowledge Managers and Admins, while AI is on. */
   showDocGaps?: boolean;
 }) {
   return (
@@ -84,21 +85,21 @@ export function AppHeader({
           <Link href="/tags" className="hover:bg-accent rounded-md px-3 py-1.5">
             Tags
           </Link>
-          {can(actor, "docs.staleReport") && (
-            <Link href="/reports/stale-docs" className="hover:bg-accent rounded-md px-3 py-1.5">
-              Stale docs
-            </Link>
-          )}
-          {can(actor, "docs.review") && (
-            <Link href="/reports/feedback" className="hover:bg-accent rounded-md px-3 py-1.5">
-              Feedback
-            </Link>
-          )}
-          {showDocGaps && (
-            <Link href="/reports/doc-gaps" className="hover:bg-accent rounded-md px-3 py-1.5">
-              Doc gaps
-            </Link>
-          )}
+          <ReportsMenu
+            items={[
+              ...(can(actor, "docs.staleReport") ? [{ href: "/reports/stale-docs", label: "Stale docs" }] : []),
+              ...(can(actor, "docs.review") ? [{ href: "/reports/feedback", label: "Feedback" }] : []),
+              ...(showDocGaps
+                ? [
+                    { href: "/reports/doc-gaps", label: "Doc gaps" },
+                    { href: "/reports/digest", label: "Weekly digest" },
+                  ]
+                : []),
+              ...(showDocGaps && can(actor, "ai.evaluation")
+                ? [{ href: "/reports/evaluation", label: "AI evaluation" }]
+                : []),
+            ]}
+          />
           {can(actor, "docs.manageTemplates") && (
             <Link href="/templates" className="hover:bg-accent rounded-md px-3 py-1.5">
               Templates

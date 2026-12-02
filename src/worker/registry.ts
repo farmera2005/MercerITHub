@@ -16,6 +16,7 @@ import { sendQueuedEmail } from "@/features/tickets/email/outgoing";
 import { embedPendingChunks, indexPage, reindexAll } from "@/features/ai/indexing";
 import { onTicketCreated, onTicketResolved, onTicketSummary } from "@/features/ai/tickets";
 import { sendDigest } from "@/features/ai/digest";
+import { runEvaluation } from "@/features/ai/evaluation";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -64,6 +65,7 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     ticketResolved: (job) => onTicketResolved((job.data as { ticketId: string }).ticketId),
     ticketSummary: (job) => onTicketSummary((job.data as { ticketId: string }).ticketId),
     digest: () => sendDigest(),
+    evalRun: (job) => runEvaluation((job.data as { runId: string }).runId),
   },
   email: {
     poll: () => pollMailbox(),

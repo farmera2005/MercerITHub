@@ -3016,9 +3016,9 @@ Claude answers only from IT Hub's docs and resolved tickets, cites the exact par
 - [x] The usage page (Admin → AI usage: spend against the cap by day, feature and model; tokens; p50/p95 latency; errors; the docs index); the 80% alert and the 100% stop (Admins, in the app and by email, once a month each, event `ai.budget`), with every feature falling back as described: Ask, triage, drafts, summaries and KB drafts pause and say so; search, related pages and duplicate checks keep working.
 
 #### 12.3.10 Evaluation, seed, docs and acceptance
-- [ ] Admin → AI → Evaluation: drafting questions, review, CSV upload of tickets, runs and results; `pnpm ai:eval`.
-- [ ] A demo evaluation set and demo AI data in the seed; the evaluation runs in CI against the stand-ins.
-- [ ] Docs: `docs/deploy/ai.md` (keys, hosts, what is and isn't sent, masking, cost and the cap, the evaluation), install.md and the wizard.
+- [x] Admin → AI → Evaluation: drafting questions, review, CSV upload of tickets, runs and results; `pnpm ai:eval` (in the container: `node dist/scripts/ai-eval.mjs`). The page is at Reports → AI evaluation (`/reports/evaluation`), with a link in the Admin menu, because Knowledge Managers don't have the Admin area. The docs reports (Stale docs, Feedback, Doc gaps, the digest, the evaluation) moved into one Reports menu in the top bar, which was getting too long.
+- [x] A demo evaluation set and demo AI data in the seed (32 questions, 3 drafts to review, 9 past tickets, Doc gaps questions, two weeks of usage); the evaluation runs in CI against the stand-ins (`evaluation.db.test.ts`). On the demo set with the stand-ins, 2026-12-02: top 1 68.8%, top 5 90.6%, Ask cites the right page 81.3%, tickets 100%. A regression check only: the stand-ins don't understand language.
+- [x] Docs: `docs/deploy/ai.md` (keys, hosts, what is and isn't sent, masking, cost and the cap, the evaluation), install.md and the wizard.
 - [ ] Playwright for each flow; full test run; `docker compose up`; acceptance (§12.4).
 
 ### 12.4 How Phase 3 acceptance will be checked

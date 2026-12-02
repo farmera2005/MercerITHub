@@ -67,3 +67,27 @@ export const AcceptTriageInput = z.object({
 
 /** "Draft KB article" on a resolved ticket: into the book the person picks. */
 export const KbDraftInput = z.object({ ticketId: z.uuid(), bookId: z.uuid({ message: "Pick a book." }) });
+
+// ── the evaluation (PLAN.md §12.1 J)
+
+export const EvalQuestionInput = z.object({
+  id: z.uuid().optional(),
+  question: z.string().trim().min(5, "Write the question.").max(300),
+  page: z.string().trim().min(1, "Name the page that answers it.").max(500),
+});
+
+export const EvalStatusInput = z.object({
+  ids: z.array(z.uuid()).min(1).max(200),
+  status: z.enum(["KEPT", "REJECTED", "DRAFT"]),
+});
+
+export const DraftQuestionsInput = z.object({
+  bookId: z.uuid({ message: "Pick a book." }),
+  perPage: z.coerce.number().int().min(1).max(3).default(2),
+  /** Skip pages that already have a question. */
+  onlyNew: z.boolean().default(true),
+});
+
+export const ImportTicketsInput = z.object({
+  csv: z.string().min(1, "Paste the tickets or choose a file.").max(2_000_000),
+});

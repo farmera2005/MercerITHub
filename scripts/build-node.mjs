@@ -9,6 +9,7 @@ await build({
     "scripts/breakglass": "scripts/breakglass.ts",
     "scripts/import-bookstack": "scripts/import-bookstack.ts",
     "scripts/seed": "scripts/seed.ts",
+    "scripts/ai-eval": "scripts/ai-eval.ts",
   },
   outdir: "dist",
   outExtension: { ".js": ".mjs" },

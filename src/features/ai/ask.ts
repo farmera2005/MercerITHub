@@ -41,6 +41,58 @@ export type AskEvent =
 const urlOf = (c: RetrievedChunk, anchor: string) => pageUrl(c.bookSlug, c.pageSlug, anchor);
 
 /**
+ * Claude's answer from retrieved chunks, with citations mapped to page paragraphs. Shared by Ask
+ * and the evaluation (which measures whether Ask cites the right page).
+ */
+export async function answerFromChunks(opts: {
+  question: string;
+  chunks: RetrievedChunk[];
+  history?: Array<{ question: string; answer: string | null }>;
+  ctx: { feature: "ASK" | "EVAL"; userId?: string; sourceRefs?: Record<string, unknown> };
+  signal?: AbortSignal;
+  onText?: (index: number, text: string) => void;
+  onCitation?: (index: number, c: AskCitation) => void;
+}) {
+  const { chunks } = opts;
+  const sources = pageSources(chunks);
+  const toCitation = citationMapper(sources);
+  const citations: AskCitation[] = [];
+  const result = await claudeStream({
+    ctx: {
+      ...opts.ctx,
+      sourceRefs: {
+        ...opts.ctx.sourceRefs,
+        pages: [...new Set(chunks.map((c) => c.pageId))],
+        chunks: chunks.map((c) => c.chunkId),
+      },
+    },
+    role: "answer",
+    prompt: ASK_PROMPT,
+    effort: "low",
+    maxTokens: 4000,
+    signal: opts.signal,
+    messages: [
+      ...(opts.history ?? []).flatMap((h) => [
+        { role: "user" as const, content: h.question },
+        { role: "assistant" as const, content: h.answer || "(no answer)" },
+      ]),
+      { role: "user", content: [...searchResults(sources), { type: "text", text: opts.question }] },
+    ],
+    onEvent: (e) => {
+      if (e.type === "text") opts.onText?.(e.index, e.text);
+      else {
+        const c = toCitation(e.citation);
+        if (!c) return;
+        if (!citations.some((x) => x.n === c.n)) citations.push(c);
+        opts.onCitation?.(e.index, c);
+      }
+    },
+  });
+  const covered = !result.text.trimStart().startsWith(NOT_COVERED) && citations.length > 0;
+  return { text: result.text, citations, covered, logId: result.logId };
+}
+
+/**
  * Runs one question and reports progress through `emit`. Throws only before anything was emitted
  * (permission); every later failure becomes an `error` event.
  */
@@ -106,40 +158,17 @@ export async function ask(
     return;
   }
 
-  const sources = pageSources(chunks);
-  const toCitation = citationMapper(sources);
-  const citations: AskCitation[] = [];
   try {
-    const result = await claudeStream({
-      ctx: {
-        feature: "ASK",
-        userId: actor.userId,
-        sourceRefs: { pages: [...new Set(chunks.map((c) => c.pageId))], chunks: chunks.map((c) => c.chunkId) },
-      },
-      role: "answer",
-      prompt: ASK_PROMPT,
-      effort: "low",
-      maxTokens: 4000,
+    const result = await answerFromChunks({
+      question: input.question,
+      chunks,
+      history,
+      ctx: { feature: "ASK", userId: actor.userId },
       signal,
-      messages: [
-        ...history.flatMap((h) => [
-          { role: "user" as const, content: h.question },
-          { role: "assistant" as const, content: h.answer || "(no answer)" },
-        ]),
-        { role: "user", content: [...searchResults(sources), { type: "text", text: input.question }] },
-      ],
-      onEvent: (e) => {
-        if (e.type === "text") emit({ event: "text", data: { index: e.index, text: e.text } });
-        else {
-          const c = toCitation(e.citation);
-          if (!c) return;
-          if (!citations.some((x) => x.n === c.n)) citations.push(c);
-          emit({ event: "citation", data: { index: e.index, ...c } });
-        }
-      },
+      onText: (index, text) => emit({ event: "text", data: { index, text } }),
+      onCitation: (index, c) => emit({ event: "citation", data: { index, ...c } }),
     });
-    const covered = !result.text.trimStart().startsWith(NOT_COVERED) && citations.length > 0;
-    await save(result.text, citations, covered, result.logId);
+    await save(result.text, result.citations, result.covered, result.logId);
   } catch (err) {
     if (err instanceof AiUnavailableError || err instanceof AiCallError) {
       emit({

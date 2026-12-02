@@ -129,7 +129,8 @@ export function AiSetupForm({ view, compact = false }: { view: AiSetupView; comp
       >
         <SectionHeading title="API keys">
           Claude (Anthropic) writes answers and suggestions; Voyage AI turns text into embeddings for search. Create a
-          key in each provider&apos;s console. Text is masked before it&apos;s sent, and Sensitive pages never are.
+          key in each provider&apos;s console. Text is masked before it&apos;s sent, and Sensitive pages never are. The
+          deployment guide (docs/deploy/ai.md) lists exactly what is and isn&apos;t sent.
         </SectionHeading>
         <div className="grid gap-4 sm:grid-cols-2">
           <KeyField

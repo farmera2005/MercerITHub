@@ -150,8 +150,16 @@ export default async function AiUsagePage() {
             ))}
           </tbody>
         </table>
-        <p className="text-muted-foreground text-xs">
-          Triage should show on a ticket within 15 seconds of it being raised; its p95 is how long Claude took.
+        <p className="text-sm" data-testid="ai-triage-time">
+          Triage, from a ticket being raised to its suggestions being ready:{" "}
+          {u.triage.tickets ? (
+            <span className={cn("tabular-nums", (u.triage.p95Ms ?? 0) > 15_000 && "text-warning font-medium")}>
+              {ms(u.triage.p50Ms)} typical, {ms(u.triage.p95Ms)} for 95% of {n(u.triage.tickets)} tickets
+            </span>
+          ) : (
+            <span className="text-muted-foreground">no tickets yet this month</span>
+          )}
+          <span className="text-muted-foreground"> (target: within 15 s).</span>
         </p>
       </section>
 

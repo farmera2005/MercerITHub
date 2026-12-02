@@ -141,7 +141,10 @@ After signing in, the setup wizard opens, and keeps opening for admins until som
 | Step | What you do |
 |---|---|
 | Address and HTTPS | The name people will use (create its record on the internal DNS servers), and where the HTTPS certificate comes from: see [Certificates](#certificates). IT Hub works over plain HTTP until then, and keeps answering by IP address until the wizard is finished, so nobody is locked out while DNS or the certificate isn't ready. **Check HTTPS** connects as a browser would and says which certificate it got. |
+| Active Directory | Optional: network-account sign-in over LDAPS, roles from AD groups, and the directory from AD ([active-directory.md](active-directory.md)). |
 | Microsoft sign-in | Register the app in Entra ID (the page lists each step, with the redirect URI and role names to copy), then enter the tenant ID, client ID and secret. Entra only accepts an `https://` redirect URI, so do the address step first. **Save and check** tests each part with Microsoft and says exactly what's wrong, such as a wrong secret or missing admin consent. **Test a Microsoft sign-in** waits while you sign in as an Admin in a private window. |
+| Email | Optional: the help desk mailbox ([entra-app-registration.md](entra-app-registration.md), section 9). It stays off until you switch over from NinjaOne. |
+| AI | Optional: the Anthropic and Voyage AI keys, a check, and the switch. See [ai.md](ai.md) for what is and isn't sent, the masking and the budget. |
 | Sites | Your sites, their division, and the Entra office locations that mean each one. People are matched straight away; office locations the directory sync found without a site are listed to pick from. |
 | Settings and alerts | Upload size, page review interval, the "due soon" window, where the break-glass account may sign in from, who to email about its use. |
 | BookStack import | Optional: the old BookStack's address and an API token. Start with a dry run. |
@@ -164,6 +167,7 @@ Any step can be skipped. Everything stays editable afterwards under Admin (Addre
 - **Microsoft sign-in:** if you skipped it in the wizard, finish it under Admin → Microsoft sign-in ([entra-app-registration.md](entra-app-registration.md) has the full registration guide). Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
 - **Break-glass (decision 8):** sign-in is only offered to the addresses in Admin → Settings. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
 - **Break-glass alert emails:** list who hears about every break-glass sign-in in Admin → Settings. The emails go out once email is on (below).
+- **AI (Phase 3):** Ask the docs, ticket triage and suggestions, KB drafts and the evaluation. Set up in the wizard's AI step or Admin → AI ([ai.md](ai.md)); it stays off until the keys pass the check and an Admin turns it on. Run the evaluation once your questions are reviewed (Reports → AI evaluation).
 - **Email:** the help desk mailbox is set up in the wizard's Email step or Admin → Email ([entra-app-registration.md](entra-app-registration.md), section 9). It stays off until you switch over from NinjaOne (next section).
 - **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
 - **Updates:** see [Updating](#updating) below.
