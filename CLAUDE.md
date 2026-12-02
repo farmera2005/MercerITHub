@@ -10,7 +10,7 @@ Mercer Landmark IT Hub: a self-hosted IT documentation wiki (BookStack-style) pl
 
 ## How we work
 
-- Build one phase at a time, in checklist order (`PLAN.md` §7 for Phase 1, §10 for Phase 2). Before calling a phase done: run all tests, run `docker compose up`, and check every acceptance criterion. Don't start the next phase until the owner confirms.
+- Build one phase at a time, in checklist order (`PLAN.md` §7 for Phase 1, §10 for Phase 2, §12 for Phase 3). Before calling a phase done: run all tests, run `docker compose up`, and check every acceptance criterion. Don't start the next phase until the owner confirms.
 - Ask the owner about open items (listed at the bottom of `DECISIONS.md`) before the phase that needs them. Ask one question at a time.
 - Commit on the session's development branch and push. Don't open pull requests unless asked.
 

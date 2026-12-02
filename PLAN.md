@@ -2894,3 +2894,144 @@ Owner's request (2026-12-02), between Phase 2 and Phase 3: AD over LDAP becomes 
 - [x] Admin → Active Directory and the wizard step (connection, CA, check, role mapping, on/off); the `ad` health check.
 - [x] Directory sync from AD and AD groups in Admin → Groups.
 - [x] Docs (`docs/deploy/active-directory.md`: service account, the CA certificate, LDAPS, firewall), the seed's demo stand-in, Playwright, `docker compose up`.
+
+## 12. Phase 3: the AI layer
+
+Scope (spec): chunking and embeddings, hybrid search, Ask the docs with citations, ticket triage, the recommendations panel, draft replies, KB drafts, AI logging and the budget cap, and the evaluation script. Also from the spec's AI section: duplicate detection, thread summaries, the Doc gaps report, the weekly digest, masking and the other guardrails. Answers to the open items are decisions 37 to 39.
+
+Not in Phase 3: Teams intake (Phase 4); problem records (Phase 4), so "Draft KB article" works on resolved tickets only, and the digest lists recurring incidents rather than "incidents without a problem record"; the NinjaOne history import (Phase 5).
+
+Claude answers only from IT Hub's docs and resolved tickets, cites the exact paragraph, and never changes anything itself: every suggestion is applied by a person's click.
+
+### 12.1 Proposals to approve
+
+| # | Item | Proposal | Why |
+|---|------|----------|-----|
+| A | Providers and keys | Claude through the Anthropic API, and Voyage AI for embeddings. The two API keys are entered in a new **AI** step of the setup wizard (after Email) and in **Admin → AI**, stored encrypted like the other secrets (decision 24). AI stays off until a check passes: each key works, with one small test call each. Outbound hosts `api.anthropic.com` and `api.voyageai.com` (already in install.md §4). | Settings in the browser (decision 25); nothing reaches the providers until an Admin turns AI on. |
+| B | Models | Admin settings, with the spec's defaults: **Claude Sonnet 5.5** (`claude-sonnet-5-5`) for answers, draft fixes, replies and KB drafts; **Claude Haiku 5.5** (`claude-haiku-5-5`) for triage, summaries and drafting evaluation questions; **Voyage `voyage-3.5`** at 1024 dimensions for embeddings. Sonnet requests use the API's server-side fallback, so a rare safety decline is retried once on another model (logged). Prices per model are a setting too, used for the cost log: Sonnet 5.5 $2 / $10 per million input / output tokens, Haiku 5.5 $0.10 / $0.50. | Models change; the spec makes them settings. Changing the embedding model re-embeds everything in the background. |
+| C | When the ticket panel runs Claude | Triage (Haiku) runs on every new ticket. Related pages and similar resolved tickets are search, not Claude, so they're always there. The **drafted fix** (Sonnet) is written the first time an agent opens the panel on a ticket, streamed, and kept; **Draft a reply** is a button. "Re-run with my notes" redoes the fix. | No Claude spend on tickets nobody works (duplicates, spam, auto-closed); the agent still sees a fix within seconds. |
+| D | Where Ask the docs appears | On the search page and in quick search (Ctrl+K: "Ask"), for everyone, limited to what each person can see. In the portal's "Describe your problem" for requesters, with "This solved it" (a deflection) and "Still need help?", which opens a ticket filled in with the question and the answer. Follow-up questions keep the conversation; each one searches again. For agents, answers can also draw on resolved tickets; requesters only ever get docs. | As the spec; the portal already has the place for it (Phase 2). |
+| E | Citations | Each retrieved chunk goes to Claude as a document whose content is one block per paragraph, with the API's Citations feature on. Claude's citations come back as exact quoted text plus the block they came from, which IT Hub maps to the page and the paragraph's anchor, shown as numbered links. A sentence can't cite something it wasn't given. | "Cites the exact paragraph" without parsing [n] markers out of free text. |
+| F | "The docs don't cover this" | An answer counts as not covered when retrieval finds nothing close enough (a threshold tuned on the evaluation set), when Claude says so (instructed to), or when the answer has no citations. Then IT Hub says the docs don't cover it, shows the closest pages anyway, and logs the question to the **Doc gaps** report. | As the spec; a guess presented as an answer is worse than no answer. |
+| G | Masking and guardrails | Before any text leaves (page chunks at indexing time, ticket text, questions): passwords in "password: …" and similar patterns, private-key blocks, common API-key and token shapes, card numbers (Luhn-checked) and SSN-like numbers become `[masked password]`, etc. Ticket and email text goes in as clearly marked data, never as instructions; no feature gives Claude a tool, so it can't act; triage output must match a schema of IDs IT Hub offered. Every AI output carries an "AI-generated" label and its sources. | Decision 37 and the spec's guardrails. IT docs often hold credentials that belong on Sensitive pages; masking is the second line. |
+| H | Indexing scope | Only published, non-Sensitive pages are chunked and embedded. A chunk holds the page's own content only: an included section is indexed once, in the page it comes from. Marking a page Sensitive, unpublishing or deleting it removes its chunks and embeddings in the same transaction. | Included text can't carry a Sensitive or restricted page's content to Claude under another page's permissions. |
+| I | Budget cap and logging | Every call is logged (feature, user, ticket or page, model, tokens including cache, cost, latency, status, the IDs of what was sent, never the text). Month-to-date spend is checked before each call. At 80% of the cap ($500, decision 38) Admins get an email and an in-app alert, once a month; at 100% Claude calls stop until the 1st or until the cap is raised (embeddings continue, costing cents). | As the spec. |
+| J | Evaluation | **Admin → AI → Evaluation** (Knowledge Managers and Admins): "Draft questions" has Claude propose questions from a chosen set of pages, worded as an employee would ask, without copying the page title; a Knowledge Manager keeps, edits or rejects each one until there are 50. The 30 past tickets are pasted or uploaded as CSV (title, description, how it was fixed, the page that covers it if any). "Run evaluation" measures: right page in the top 5 and top 1 (questions), whether Ask cites the right page, and for tickets whether the right page or fix shows in the panel. Results are kept per run, with the models and prompt versions used; `pnpm ai:eval` runs the same thing from the command line (and in the container). | Decision 39. The acceptance criterion is measured on your docs, with the real providers. |
+| K | Stand-ins for development and CI | Like the Entra, Graph and AD stand-ins: a local server that answers like the Anthropic Messages API (streaming, citations, structured output, usage numbers) and one that answers like Voyage (deterministic embeddings built from the words in the text, so related text lands close). Never deployed. The test suite also records what the stand-ins received, to prove what was and wasn't sent. | Every AI path is tested end to end in CI, without keys or spend. Quality is measured on the real providers by the evaluation (J). |
+
+### 12.2 Key designs
+
+**Provider wrapper (`src/features/ai/provider.ts`, server-only).** The only code that calls Anthropic or Voyage. One function per call type (embed, answer stream, structured suggestion, text). Each call: checks AI is on and the feature is on; checks the budget; masks the input; builds the request from a versioned prompt (`src/features/ai/prompts/*.ts`, each with a version string); calls the SDK (`@anthropic-ai/sdk`, the `voyageai` client); logs `ai_call_logs`. Stable system prompts are cached (prompt caching), so repeated calls pay less for them. Effort is set per feature: low for triage and Ask (speed), medium for draft fixes and KB drafts.
+
+**Indexing.**
+- On publish (debounced 60 s per page), a job splits the live revision at headings into chunks of about 300 to 800 tokens, merging small sections and splitting long ones at block boundaries. Each chunk keeps its blocks' anchors, its heading path and a prefix: "Shelf > Book > Chapter > Page > Heading [tags]".
+- A chunk is re-embedded only when its text hash changes. Embeddings go to Voyage in batches (input type `document`) and into `vec.doc_chunk_embeddings` (1024 dimensions, HNSW, cosine).
+- When AI is first turned on, a backfill job indexes every published page, with progress shown in Admin → AI.
+- Resolved and closed tickets: Haiku writes a short problem summary; the summary, the resolution, the category and the service are embedded into `vec.ticket_embeddings` (kind "resolved"). Every new ticket's title and description are embedded too (kind "new"), for duplicate detection. Replies marked "do not send to AI" are left out.
+
+**Hybrid search.**
+- Two searches run in parallel, both through the same permission filter as the rest of IT Hub (`resolved_permissions` joined on `principal_key = ANY(actor.principalKeys)`, published and not deleted): full text over chunks (`websearch_to_tsquery`, title over headings over body), and vector similarity (pgvector's iterative index scan, so a restricted user still gets a full list). They're merged with reciprocal rank fusion.
+- The search page's existing filters (shelf, book, tag, type, date) apply to both. Results still show a snippet and link to the paragraph.
+- Quick search stays keyword-only while typing (the Phase 1 300 ms target); Enter or the full search page uses hybrid search. With AI off, everything is keyword search as today.
+
+**Ask the docs.**
+- A streaming route (`POST /api/ai/ask`, server-sent events), behind the same session, CSRF origin and validation checks as `handle()`. It retrieves the 8 to 12 best permitted chunks (for agents, also the best resolved tickets) and streams Claude's answer: short and step by step, with citations (proposal E).
+- Each question is stored (`ask_questions`) with its citations, feedback (helpful or not) and, for "Still need help?", the ticket it became.
+- **Doc gaps** report (Knowledge Managers): not-covered and unhelpful questions, grouped by similarity, newest first, each with "Create a page".
+
+**Triage** (worker, on ticket create, queued in the create transaction).
+- Haiku with structured output: category, subcategory, service, site, urgency, impact and assignment group, each chosen from the IDs IT Hub offers, with a confidence score and a short reason.
+- Possible duplicates: new tickets from the last 24 hours with similar embeddings, ranked higher for the same site or service, shown with their similarity.
+- The panel shows each suggestion with Accept (or Accept all). Admin may turn on auto-apply for the category only, above a confidence threshold (spec).
+- Target: suggestions on screen within 15 seconds of creation. Each call's latency is logged, and the usage page shows the 95th percentile.
+
+**Thread summaries.** On tickets with long conversations (6 or more messages, or about 1,500 words), Haiku writes a one-paragraph summary at the top for agents, refreshed after new messages (debounced).
+
+**Recommendations panel** (agents, on every ticket, where Phase 2 left room):
+- Related pages and similar resolved tickets (with how they were fixed), from hybrid search over the ticket's text.
+- The drafted fix (proposal C): numbered steps citing pages and tickets, and a line on what it's unsure of.
+- "Draft a reply": a reply for the agent to edit in the reply box. Never sent automatically.
+- Helpful / Not helpful, and "Used this". Using a page links it to the ticket ("cites KB").
+- "Re-run with my notes": the agent adds context and the fix is redone.
+
+**KB drafts.** "Draft KB article" on a resolved ticket (agents and Knowledge Managers): Sonnet fills the Known Error template (Symptoms, Cause, Workaround, Resolution, Applies to) from the ticket. It becomes a draft page, in a book the person picks, labelled AI-generated and linked to the ticket, for Knowledge Manager review (decision 5's review flow).
+
+**Weekly digest** (Monday morning email and in-app, to Knowledge Managers):
+- Unanswered and unhelpful questions.
+- Recurring incidents: 3 or more similar incidents in 30 days, found by embedding similarity.
+- Often-cited pages past their review date.
+
+**Admin → AI.**
+- Keys and the check, the master switch, a switch per feature, models, prices, the budget cap, and category auto-apply.
+- Usage: spend this month against the cap, by day, feature and model; tokens; latency; errors.
+- Evaluation (proposal J).
+
+**Permissions (`can()`).** New actions: `ai.ask` (everyone), `ai.ticketPanel` (agents and Admins), `ai.kbDraft` (agents, Knowledge Managers, Admins), `ai.docGaps` and `ai.evaluation` (Knowledge Managers and Admins), `ai.configure` (Admins). Each is covered by the authz tests.
+
+**Health.** `/api/health/deep` gains `ai`: degraded (not down) while the last calls failed or the cap is reached. It's not critical, since IT Hub works without AI.
+
+**Schema.**
+- The Phase 3 models from §6: `doc_chunks`, `ticket_knowledge`, `ask_questions`, `ai_suggestions`, `ai_call_logs`.
+- The `vector` extension, and the `vec` schema with `doc_chunk_embeddings` and `ticket_embeddings` (hand-written SQL in `prisma/sql/`, appended to the migration).
+- New for the evaluation: `eval_questions`, `eval_tickets`, `eval_runs` and `eval_results`.
+- `ai_call_logs` gains `prompt_version` and `masked_count`.
+
+### 12.3 Checklist
+
+#### 12.3.1 Foundations
+- [ ] Migration: the Phase 3 models, the `vec` schema and HNSW indexes, the evaluation tables; `pnpm db:check-drift` clean.
+- [ ] Settings and stored secrets (`anthropic_api_key`, `voyage_api_key`); `can()` actions with authz tests.
+- [ ] Masking module, unit tested on realistic IT text (passwords, keys, card and SSN-like numbers, and look-alikes that must stay).
+- [ ] Provider wrapper: call log, cost from the price table, budget check, prompt versions, refusal fallback. The Anthropic and Voyage stand-ins.
+
+#### 12.3.2 Admin → AI and the wizard step
+- [ ] Keys, check, switches, models, prices, budget; the wizard's AI step; the `ai` health check.
+
+#### 12.3.3 Indexing
+- [ ] Chunker (headings, sizes, anchors, prefixes; no included text), unit tested.
+- [ ] Publish-time job (debounced), backfill with progress, re-embedding by hash, removal on Sensitive, unpublish, delete and move.
+- [ ] Tests that a Sensitive page's text never reaches a chunk, an embedding, a call log or a stand-in request, including through an include.
+
+#### 12.3.4 Hybrid search
+- [ ] Keyword and vector over chunks with the permission filter, reciprocal rank fusion, the existing filters; the search page and Enter in quick search. Benchmark on the 2,000-page set (keyword path still under 300 ms; hybrid timings reported).
+
+#### 12.3.5 Ask the docs
+- [ ] The streaming route, citations mapped to anchors, "not covered", feedback, follow-ups.
+- [ ] On the search page and quick search; in the portal with "This solved it" and "Still need help?".
+- [ ] Doc gaps report.
+
+#### 12.3.6 Tickets
+- [ ] Ticket embeddings (new and resolved, with the AI summary on resolve).
+- [ ] Triage with structured output, Accept and Accept all, category auto-apply; possible duplicates.
+- [ ] Thread summaries.
+
+#### 12.3.7 Recommendations panel
+- [ ] Related pages and similar tickets, the drafted fix (streamed, kept), Draft a reply, feedback and "Used this", re-run with notes.
+
+#### 12.3.8 KB drafts and the weekly digest
+- [ ] "Draft KB article" into the Known Error template as a draft for review.
+- [ ] The weekly digest.
+
+#### 12.3.9 Usage and the budget cap
+- [ ] The usage page; the 80% alert and the 100% stop, with every feature falling back as described.
+
+#### 12.3.10 Evaluation, seed, docs and acceptance
+- [ ] Admin → AI → Evaluation: drafting questions, review, CSV upload of tickets, runs and results; `pnpm ai:eval`.
+- [ ] A demo evaluation set and demo AI data in the seed; the evaluation runs in CI against the stand-ins.
+- [ ] Docs: `docs/deploy/ai.md` (keys, hosts, what is and isn't sent, masking, cost and the cap, the evaluation), install.md and the wizard.
+- [ ] Playwright for each flow; full test run; `docker compose up`; acceptance (§12.4).
+
+### 12.4 How Phase 3 acceptance will be checked
+
+1. **Answers cite only pages the user can see; Sensitive pages never appear in AI request logs.**
+   - Database tests: retrieval for a group-restricted user never returns a restricted chunk; a Sensitive page (and a page including it) leaves no trace in chunks, embeddings, `ai_call_logs.source_refs` or the stand-ins' recorded requests.
+   - Playwright: a requester asks about a restricted page's subject and gets no citation of it, while an agent does.
+2. **The right page is in the top 5 for at least 85% of the evaluation set.** On your server, with the real providers, once your 50 questions are reviewed (decision 39): Admin → AI → Evaluation → Run. CI runs the same evaluation on the demo set with the stand-ins, as a regression check (not the acceptance number).
+3. **Triage suggestions appear within 15 seconds of ticket creation.** Playwright measures it end to end with the stand-in; on your server, the usage page shows triage's 95th-percentile time from creation to suggestion.
+
+### 12.5 Risks and notes
+
+- Provider details I couldn't check from this build environment (its network blocks both sites): Voyage's current models and prices, and both providers' current retention terms. The embedding model and all prices are settings; check them in Admin → AI once the keys are in, and the retention settings in both accounts (decision 37).
+- The 85% target depends on the questions: easy ones copied from page titles would flatter retrieval, hard ones about undocumented things can't pass. The drafting avoids title words, and the review is where that's judged.
+- Costs are estimates (about $80 a month at 600 tickets and 1,000 questions); the cap is $500 (decision 38), and the usage page shows the real figures from the first day.
+- Prompt injection through ticket or email text: Claude has no tools, its output is validated or shown to a person, and nothing is applied without a click. The worst case is a misleading suggestion, which the label and the sources make visible.
