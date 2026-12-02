@@ -109,6 +109,56 @@ export const settingDefinitions = {
   },
   /** Off until an Admin switches over from NinjaOne (proposal B): read the mailbox and send from it. */
   "email.enabled": { schema: z.boolean(), default: false },
+  /**
+   * How IT Hub reaches the mailbox (decision 42): "signin", an Admin signs in to Microsoft as the
+   * mailbox (or someone with Full Access to it); "app", the app registration with Exchange's RBAC
+   * for Applications (Phase 2's way; installs that set it up keep it); "imap", a mail server
+   * outside Microsoft 365 with a username and password.
+   */
+  "email.connection": { schema: z.enum(["signin", "app", "imap"]), default: "signin" as "signin" | "app" | "imap" },
+  /**
+   * The Microsoft account signed in for the mailbox ("signin"; empty when none). Its refresh token
+   * is the email_refresh_token stored secret.
+   */
+  "email.signin": {
+    schema: z.object({ account: z.string(), connectedAt: z.string(), byUserId: z.string().nullable() }),
+    default: { account: "", connectedAt: "", byUserId: null } as {
+      account: string;
+      connectedAt: string;
+      byUserId: string | null;
+    },
+  },
+  /** The mail server for "imap" (the password is the email_password stored secret). */
+  "email.imap": {
+    schema: z.object({
+      host: z.string().trim().max(255),
+      port: z.number().int().min(1).max(65535),
+      /** "tls" from the start (993), "starttls" (143), "none" for a test server only. */
+      security: z.enum(["tls", "starttls", "none"]),
+      username: z.string().trim().max(320),
+    }),
+    default: { host: "", port: 993, security: "tls", username: "" } as {
+      host: string;
+      port: number;
+      security: "tls" | "starttls" | "none";
+      username: string;
+    },
+  },
+  /** Sending for "imap". An empty username means the IMAP login (and password) is used. */
+  "email.smtp": {
+    schema: z.object({
+      host: z.string().trim().max(255),
+      port: z.number().int().min(1).max(65535),
+      security: z.enum(["tls", "starttls", "none"]),
+      username: z.string().trim().max(320),
+    }),
+    default: { host: "", port: 587, security: "starttls", username: "" } as {
+      host: string;
+      port: number;
+      security: "tls" | "starttls" | "none";
+      username: string;
+    },
+  },
   // The AI layer (PLAN.md §12). Admin → AI.
   /** Off until the check passes (proposal A); nothing reaches Anthropic or Voyage before. */
   "ai.enabled": { schema: z.boolean(), default: false },
@@ -174,6 +224,15 @@ export type SettingValue<K extends SettingKey> = z.output<(typeof settingDefinit
 
 const TTL_MS = 30_000;
 const cache = new Map<string, { value: unknown; at: number }>();
+
+/**
+ * Like getSetting, but from the database every time: for a page showing a value that a route
+ * handler may have just changed (route handlers and pages can hold separate copies of the cache).
+ */
+export async function getSettingFresh<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
+  cache.delete(key);
+  return getSetting(key);
+}
 
 export async function getSetting<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
   const hit = cache.get(key);

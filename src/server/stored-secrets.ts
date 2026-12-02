@@ -18,6 +18,11 @@ export const STORED_SECRET_NAMES = [
   "ad_bind_password",
   "anthropic_api_key",
   "voyage_api_key",
+  // The help desk mailbox (decision 42): the IMAP (and SMTP) password, a separate SMTP password if
+  // the server needs one, and the Microsoft refresh token from "Sign in to the mailbox".
+  "email_password",
+  "email_smtp_password",
+  "email_refresh_token",
 ] as const;
 export type StoredSecretName = (typeof STORED_SECRET_NAMES)[number];
 
@@ -59,4 +64,12 @@ export async function setStoredSecret(tx: Tx, actor: Actor, name: StoredSecretNa
     update: { valueEncrypted: encrypt(value), updatedById: actor.userId },
   });
   await audit(tx, { action: "secret.set", entityType: "secret", entityId: name, summary: `Secret ${name} set` });
+}
+
+/**
+ * Replaces a stored secret that rotates by itself (the mailbox's Microsoft refresh token, renewed
+ * on every token refresh). Not a configuration change, so not audited; the value is never logged.
+ */
+export async function rotateStoredSecret(name: StoredSecretName, value: string): Promise<void> {
+  await db.storedSecret.update({ where: { name }, data: { valueEncrypted: encrypt(value) } });
 }

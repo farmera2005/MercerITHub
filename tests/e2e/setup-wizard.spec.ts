@@ -64,11 +64,15 @@ test.describe("setup wizard", () => {
     await other.close();
     await page.getByTestId("setup-continue").click();
 
-    // Email: the mailbox, the Exchange commands, and the check against the Graph stand-in. Email stays off.
+    // Email: the mailbox, the advanced way in (the app scoped by Exchange, with its PowerShell),
+    // and the check against the Graph stand-in. Email stays off.
     await expect(page).toHaveURL(/\/setup\/email$/);
     await page.getByLabel("Mailbox address").fill(E2E_MAILBOX);
     await page.getByTestId("save-email").click();
+    await page.getByTestId("connection-app").check();
     await expect(page.getByTestId("exchange-commands")).toContainText(`PrimarySmtpAddress -eq '${E2E_MAILBOX}'`);
+    await page.getByRole("button", { name: "Use this" }).click();
+    await expect(page.getByText("App access scoped by Exchange (advanced) · in use")).toBeVisible();
     await page.getByTestId("check-mailbox").click();
     const mailChecks = page.getByTestId("mailbox-checks");
     await expect(mailChecks.locator("li")).toHaveCount(3);

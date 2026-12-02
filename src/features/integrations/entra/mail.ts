@@ -68,7 +68,12 @@ export interface GraphMailClient {
   inboxAccess(mailbox: string): Promise<InboxAccess>;
   /** A few other mailboxes in the directory, to check the app can't read them. */
   otherMailboxes(except: string, max?: number): Promise<string[]>;
+  /** Ends the connection, for clients that keep one open (IMAP). */
+  close?(): Promise<void>;
 }
+
+/** Any way of reaching the help desk mailbox (decision 42): Graph or IMAP/SMTP. */
+export type MailClient = GraphMailClient;
 
 const box = (mailbox: string) => `/users/${encodeURIComponent(mailbox)}`;
 

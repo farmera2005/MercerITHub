@@ -483,6 +483,25 @@ export const EmailSettingsInput = z.object({
 });
 export type EmailSettingsInput = z.input<typeof EmailSettingsInput>;
 
+const mailServer = z.object({
+  host: z.string().trim().max(255),
+  port: z.coerce.number().int().min(1, "Enter the port.").max(65535),
+  security: z.enum(["tls", "starttls", "none"]),
+  username: z.string().trim().max(320),
+});
+
+/** How IT Hub reaches the mailbox (decision 42), and the mail server for "imap". */
+export const EmailConnectionInput = z.object({
+  connection: z.enum(["signin", "app", "imap"]),
+  imap: mailServer.optional(),
+  smtp: mailServer.optional(),
+  /** The IMAP (and SMTP) password; empty keeps the saved one. */
+  password: z.string().max(1000).optional(),
+  /** Only when SMTP has its own username; empty keeps the saved one. */
+  smtpPassword: z.string().max(1000).optional(),
+});
+export type EmailConnectionInput = z.input<typeof EmailConnectionInput>;
+
 export const EmailSwitchInput = z.object({
   enabled: z.boolean(),
   /** Turning on: the Admin confirms NinjaOne no longer reads the mailbox (proposal B). */

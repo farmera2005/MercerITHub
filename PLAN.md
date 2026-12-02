@@ -2837,6 +2837,20 @@ Not in Phase 2: problems and changes, Teams (Phase 4); the AI panel, triage and 
 - **NinjaOne and IT Hub must not read the mailbox at the same time** (proposal B).
 - **Phase 2 is large.** I'll report section by section (10.3.1 → 10.3.10), so you can try parts as they land.
 
+### 10.6 Reaching the mailbox without Exchange PowerShell (decision 42)
+
+Owner's request (2026-12-02, during Phase 3's review): IT Hub should be able to log in to the mailbox directly. Admin → Email (and the wizard's Email step) offer three ways in, behind one mail client interface, so intake, sending and the checks don't change:
+
+- **Sign in to the mailbox** (default for new installs): `/api/email/connect` sends an Admin to Microsoft's sign-in (authorization code with PKCE, a short-lived encrypted cookie for the state); the callback checks the account can open the mailbox and keeps the refresh token as the `email_refresh_token` stored secret. Graph then runs on that account's tokens: delegated `Mail.ReadWrite(.Shared)`, `Mail.Send(.Shared)`, `User.Read.All`, `offline_access`. Tokens are cached per process and the refresh token rotated (not audited). A revoked sign-in tells Admins once a day (`email.signin_expired`) and shows in Admin → Email and the health check.
+- **Another mail server**: IMAP (imapflow) to read and file, SMTP (nodemailer) to send, mailparser for messages, in Graph's shapes. Message ids `imap:<UIDVALIDITY>:<UID>`; the place in the Inbox is the last UID. A copy of sent mail goes to Sent. TLS trusts the public roots plus the internal CA pasted for AD. The password is the `email_password` stored secret.
+- **App access scoped by Exchange**: Phase 2's way. A data migration keeps it for installs that already had a mailbox entered.
+
+Checklist:
+- [x] Settings, stored secrets, the data migration; `createMailClient()` for intake, sending and the checks.
+- [x] The sign-in: routes, token refresh and rotation, the expiry alert; the Graph stand-in signs in (code, refresh, revoke).
+- [x] IMAP/SMTP client; tests against GreenMail (a CI service; locally `IMAP_TEST_HOST`).
+- [x] Admin → Email: the choice, the sign-in with its Entra steps, the mail server form, per-way checks; docs (`entra-app-registration.md` §9, install.md); Playwright.
+
 ## 11. Sign-in with Active Directory (decision 34)
 
 Owner's request (2026-12-02), between Phase 2 and Phase 3: AD over LDAP becomes the main way to sign in; "Sign in with Microsoft" stays as an option.

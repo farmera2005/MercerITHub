@@ -2,9 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { sanitizeHtml } from "@/features/docs/content/sanitize";
 import {
-  createGraphMailClient,
   type GraphAttachment,
-  type GraphMailClient,
+  type MailClient as GraphMailClient,
   type GraphMessage,
 } from "@/features/integrations/entra/mail";
 import { systemActor, type Actor } from "@/server/actor";
@@ -17,6 +16,7 @@ import { mutate } from "@/server/mutate";
 import { getSetting } from "@/server/settings";
 import type { EmailStatus } from "@/generated/prisma/enums";
 import { uploadTicketFile } from "../service/files";
+import { createMailClient } from "./connection";
 import { accessOf, addComment, createTicket } from "../service/tickets";
 import { parseTicketKey } from "../state-machines";
 import { htmlToText } from "../text";
@@ -87,8 +87,9 @@ export async function pollMailbox(opts: { client?: GraphMailClient; now?: Date }
   const now = opts.now ?? new Date();
   let state = (await loadIntakeState()) ?? { since: now.toISOString() };
   const result: PollResult = { processed: 0, outcomes: {} };
+  let owned: GraphMailClient | undefined;
   try {
-    const client = opts.client ?? (await createGraphMailClient());
+    const client = opts.client ?? (owned = await createMailClient());
     const folderId = state.folderId ?? (await client.ensureFolder(mailbox, IT_HUB_FOLDER));
     state = { ...state, folderId };
     let link = state.deltaLink ?? null;
@@ -117,6 +118,8 @@ export async function pollMailbox(opts: { client?: GraphMailClient; now?: Date }
       lastErrorAt: now.toISOString(),
     });
     throw err;
+  } finally {
+    await owned?.close?.();
   }
 }
 

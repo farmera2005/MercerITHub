@@ -70,8 +70,18 @@ export interface GraphHttp {
   get(url: string, headers?: Record<string, string>): Promise<unknown>;
 }
 
-/** Client-credentials access to Graph. `fetchFn` and `settings` are injectable for tests and checks. */
-export async function graphHttp(fetchFn: FetchFn = fetch, settings?: EntraSettings): Promise<GraphHttp> {
+/** Gives an access token for Graph (the app's own, or a signed-in account's). */
+export type GraphTokenSource = () => Promise<string>;
+
+/**
+ * Access to Graph: client credentials by default, or `tokenSource` (the help desk mailbox's
+ * signed-in account, decision 42). `fetchFn` and `settings` are injectable for tests and checks.
+ */
+export async function graphHttp(
+  fetchFn: FetchFn = fetch,
+  settings?: EntraSettings,
+  tokenSource?: GraphTokenSource,
+): Promise<GraphHttp> {
   const s = settings ?? (await loadEntraSettings());
   if (!entraReady(s)) throw new Error("Graph is not configured (tenant, client id, client secret).");
   const { tenantId: tenant, clientId, clientSecret: secret } = s;
@@ -81,6 +91,7 @@ export async function graphHttp(fetchFn: FetchFn = fetch, settings?: EntraSettin
   let token: { value: string; expiresAt: number } | undefined;
 
   async function accessToken(): Promise<string> {
+    if (tokenSource) return tokenSource();
     if (token && token.expiresAt - 60_000 > Date.now()) return token.value;
     const res = await fetchFn(`${ENTRA_LOGIN_URL.replace(/\/$/, "")}/${tenant}/oauth2/v2.0/token`, {
       method: "POST",

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { createGraphMailClient, type GraphMailClient } from "@/features/integrations/entra/mail";
+import type { MailClient } from "@/features/integrations/entra/mail";
 import { config } from "@/server/config";
 import type { Tx } from "@/server/db";
 import { db } from "@/server/db";
@@ -10,6 +10,7 @@ import { enqueue } from "@/server/queue";
 import { getSetting } from "@/server/settings";
 import { plannedUrl } from "@/server/site";
 import { htmlToText } from "../text";
+import { createMailClient } from "./connection";
 import { buildMime, domainOf, subjectFor } from "./parse";
 
 /**
@@ -159,7 +160,7 @@ export async function queueTicketEmail(tx: Tx, e: TicketEmail): Promise<string |
  */
 export async function sendQueuedEmail(
   emailId: string,
-  opts: { client?: GraphMailClient; finalAttempt?: boolean } = {},
+  opts: { client?: MailClient; finalAttempt?: boolean } = {},
 ): Promise<"sent" | "skipped" | "failed"> {
   const m = await db.emailMessage.findUnique({ where: { id: emailId } });
   if (!m || m.direction !== "OUTBOUND" || m.status !== "QUEUED") return "skipped";
@@ -168,8 +169,9 @@ export async function sendQueuedEmail(
     await db.emailMessage.update({ where: { id: m.id }, data: { status: "FAILED", reason: "Email was turned off." } });
     return "failed";
   }
+  let owned: MailClient | undefined;
   try {
-    const client = opts.client ?? (await createGraphMailClient());
+    const client = opts.client ?? (owned = await createMailClient());
     await client.sendMime(
       mailbox,
       buildMime({
@@ -195,5 +197,7 @@ export async function sendQueuedEmail(
     });
     if (opts.finalAttempt) return "failed";
     throw err;
+  } finally {
+    await owned?.close?.();
   }
 }

@@ -73,7 +73,13 @@ ENTRA_LOGIN_URL=http://localhost:4500
 EMAIL_POLL_SECONDS=10
 ```
 
-Then set the mailbox in Admin → Email and turn email on. Send a test email into the mailbox with `curl -X POST localhost:4500/_test/deliver -d '{"from":{"address":"requester@ithub.test"},"subject":"Printer jammed","text":"Floor 2"}'`; what IT Hub sends is at `localhost:4500/_test/sent`.
+Then set the mailbox in Admin → Email, click **Sign in to the mailbox** (the stand-in signs in as the mailbox straight away; `POST localhost:4500/_test/revoke` makes the sign-in expire), and turn email on. Send a test email into the mailbox with `curl -X POST localhost:4500/_test/deliver -d '{"from":{"address":"requester@ithub.test"},"subject":"Printer jammed","text":"Floor 2"}'`; what IT Hub sends is at `localhost:4500/_test/sent`.
+
+To try a plain mail server (IMAP and SMTP) instead, run GreenMail and choose **Another mail server** in Admin → Email: IMAP `localhost` port 3143, SMTP `localhost` port 3025, security None, username `helpdesk@ithub.test`, password `mail-secret`. `IMAP_TEST_HOST=localhost` runs its tests (`src/features/tickets/email/imap.db.test.ts`).
+
+```bash
+docker run -d --name ithub-devmail -p 3025:3025 -p 3143:3143 -p 3993:3993 -p 3080:8080 -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=helpdesk:mail-secret@ithub.test,riley:riley-secret@ithub.test -Dgreenmail.users.login=email" greenmail/standalone:2.1.5
+```
 
 **Active Directory locally.** Start the AD stand-in with `pnpm ad:dev` (it needs the `openssl` command). In Admin → Active Directory, enter:
 

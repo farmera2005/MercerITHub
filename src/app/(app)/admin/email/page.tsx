@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { EmailSetupForm } from "@/features/tickets/components/admin/email-setup-form";
 import { getEmailSetup } from "@/features/tickets/email/setup";
@@ -11,7 +12,7 @@ export const metadata: Metadata = { title: "Email" };
 export default async function EmailAdminPage() {
   const actor = await requireActor();
   if (!can(actor, "admin.settings")) notFound();
-  const view = await getEmailSetup();
+  const view = await getEmailSetup(await headers());
   return (
     <div className="grid gap-6">
       <div>
@@ -21,7 +22,7 @@ export default async function EmailAdminPage() {
           notifications go out from the same mailbox.
         </p>
       </div>
-      <EmailSetupForm key={`${view.mailbox}|${view.companyDomains.join(",")}`} view={view} />
+      <EmailSetupForm key={`${view.mailbox}|${view.companyDomains.join(",")}|${view.connection}`} view={view} />
     </div>
   );
 }

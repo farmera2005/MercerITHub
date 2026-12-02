@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check as CheckIcon, Copy, X } from "lucide-react";
+import { AlertTriangle, Check as CheckIcon, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,56 +15,10 @@ import {
   setEmailEnabledAction,
 } from "../../email-actions";
 import type { EmailSetupView } from "../../email/setup";
+import { EmailConnection } from "./email-connection";
 import { Check, Field, FormError, SectionHeading, useAction } from "./ui";
 
 type CheckRow = { label: string; status: "ok" | "warn" | "fail"; detail?: string };
-
-/** The PowerShell an Exchange admin runs: IT Hub may read and send as this one mailbox only. */
-function exchangeCommands(clientId: string, mailbox: string) {
-  return [
-    "Connect-ExchangeOnline",
-    "",
-    "# 1. Tell Exchange about IT Hub's app (Object ID: Entra admin center → Enterprise applications → IT Hub)",
-    `New-ServicePrincipal -AppId ${clientId} -ObjectId <enterprise-application-object-id> -DisplayName "IT Hub"`,
-    "",
-    "# 2. A scope that holds only the help desk mailbox",
-    `New-ManagementScope -Name "IT Hub mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '${mailbox}'"`,
-    "",
-    "# 3. Read, file and send mail, in that scope only",
-    `New-ManagementRoleAssignment -App ${clientId} -Role "Application Mail.ReadWrite" -CustomResourceScope "IT Hub mailbox"`,
-    `New-ManagementRoleAssignment -App ${clientId} -Role "Application Mail.Send" -CustomResourceScope "IT Hub mailbox"`,
-    "",
-    "# 4. Should show InScope: True for both roles",
-    `Test-ServicePrincipalAuthorization -Identity ${clientId} -Resource ${mailbox}`,
-  ].join("\n");
-}
-
-function CopyBlock({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="relative">
-      <pre className="bg-muted overflow-x-auto rounded-md border p-3 text-xs" data-testid="exchange-commands">
-        {text}
-      </pre>
-      <button
-        type="button"
-        className="bg-background text-muted-foreground hover:text-foreground absolute top-2 right-2 rounded border p-1"
-        aria-label="Copy the commands"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(text);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          } catch {
-            // Clipboard blocked: the text stays selectable.
-          }
-        }}
-      >
-        {copied ? <CheckIcon className="size-3.5" /> : <Copy className="size-3.5" />}
-      </button>
-    </div>
-  );
-}
 
 /** Admin → Email and the wizard's Email step: one form, saved piece by piece. */
 export function EmailSetupForm({ view }: { view: EmailSetupView }) {
@@ -133,7 +87,7 @@ export function EmailSetupForm({ view }: { view: EmailSetupView }) {
         <Field
           id="email-mailbox"
           label="Mailbox address"
-          hint="The shared mailbox people email for help (decision 28: the one NinjaOne uses today, or a test mailbox for a pilot)."
+          hint="The mailbox people email for help (decision 28: the one NinjaOne uses today, or a test mailbox for a pilot). Replies and notifications are sent from this address."
         >
           <Input
             id="email-mailbox"
@@ -158,27 +112,7 @@ export function EmailSetupForm({ view }: { view: EmailSetupView }) {
         </div>
       </form>
 
-      <section className="grid gap-3" aria-label="Exchange">
-        <SectionHeading title="Let IT Hub use the mailbox" />
-        {!view.microsoftReady || !view.clientId ? (
-          <p className="text-warning text-sm">Set up Microsoft sign-in first: email uses the same app registration.</p>
-        ) : !view.mailbox ? (
-          <p className="text-muted-foreground text-sm">Save the mailbox address first.</p>
-        ) : (
-          <>
-            <p className="text-sm">
-              An Exchange administrator runs these in PowerShell (the ExchangeOnlineManagement module). They let IT Hub
-              read, file and send mail as <strong>{view.mailbox}</strong> and no other mailbox.
-            </p>
-            <CopyBlock text={exchangeCommands(view.clientId, view.mailbox)} />
-            <p className="text-muted-foreground text-xs">
-              Don&apos;t add Mail.Read, Mail.ReadWrite or Mail.Send as API permissions on the app in Entra: that would
-              let IT Hub read every mailbox. The roles above are all it needs. A new assignment can take up to 2 hours
-              to apply.
-            </p>
-          </>
-        )}
-      </section>
+      <EmailConnection view={view} />
 
       <section className="grid gap-3" aria-label="Check">
         <SectionHeading title="Check it" />
@@ -272,7 +206,13 @@ export function EmailSetupForm({ view }: { view: EmailSetupView }) {
             <div>
               <Button
                 type="button"
-                disabled={toggle.pending || !stopped || !view.mailbox || !view.microsoftReady}
+                disabled={
+                  toggle.pending ||
+                  !stopped ||
+                  !view.mailbox ||
+                  (view.connection !== "imap" && !view.microsoftReady) ||
+                  (view.connection === "signin" && !view.signin)
+                }
                 data-testid="email-on"
                 onClick={() => toggle.run(setEmailEnabledAction, { enabled: true, ninjaOneStopped: stopped })}
               >

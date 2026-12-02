@@ -47,13 +47,21 @@ test.describe.serial("email to and from the help desk mailbox", () => {
     await alex.context().close();
   });
 
-  test("an Admin sets up the mailbox, checks it and turns email on", async () => {
+  test("an Admin enters the mailbox, signs in to it, checks it and turns email on", async () => {
     await ada.goto("/admin/email");
     await ada.getByLabel("Mailbox address").fill(E2E_MAILBOX);
     await ada.getByTestId("save-email").click();
-    await expect(ada.getByTestId("exchange-commands")).toContainText("Application Mail.ReadWrite");
+    // The recommended way in (decision 42): sign in on Microsoft's page (the stand-in signs in at once).
+    await expect(ada.getByTestId("connection-signin")).toBeChecked();
+    await expect(ada.getByText("/api/email/connect/callback")).toBeVisible(); // the redirect URI to add in Entra
+    await ada.getByTestId("mailbox-signin").click();
+    await expect(ada).toHaveURL(/\/admin\/email\?signedIn=/);
+    await expect(ada.getByTestId("mailbox-signed-in")).toContainText(`Signed in as ${E2E_MAILBOX}`);
     await ada.getByTestId("check-mailbox").click();
-    await expect(ada.getByTestId("mailbox-checks").locator('li[data-status="ok"]')).toHaveCount(3);
+    const checks = ada.getByTestId("mailbox-checks");
+    await expect(checks.locator('li[data-status="ok"]')).toHaveCount(3);
+    await expect(checks).toContainText(`Signed in to Microsoft as ${E2E_MAILBOX}`);
+    await ada.screenshot({ path: "test-results/email-signin.png", fullPage: true });
     // Not until NinjaOne has let go of the mailbox.
     await expect(ada.getByTestId("email-on")).toBeDisabled();
     await ada.getByLabel(/NinjaOne no longer reads this mailbox/).check();
@@ -148,5 +156,24 @@ test.describe.serial("email to and from the help desk mailbox", () => {
     await expect(item.getByTestId("review-reason")).toContainText("isn't in IT Hub");
     await item.getByRole("button", { name: "Discard" }).click();
     await expect(alex.getByTestId("review-item").filter({ hasText: "Great prices on toner" })).toHaveCount(0);
+  });
+
+  test("another mail server: IMAP and SMTP details are saved, the password never shown", async () => {
+    await ada.goto("/admin/email");
+    await ada.getByTestId("connection-imap").check();
+    const form = ada.getByRole("form", { name: "Mail server" });
+    await form.getByLabel("Server").first().fill("imap.example.net");
+    await form.getByLabel("Username").first().fill(E2E_MAILBOX);
+    await form.getByLabel("Password", { exact: true }).fill("not-shown-again");
+    await form.getByLabel("Server").nth(1).fill("smtp.example.net");
+    await form.getByTestId("save-mail-server").click();
+    await expect(ada.getByText("Another mail server (IMAP and SMTP) · in use")).toBeVisible();
+    await expect(form.getByLabel("Password", { exact: true })).toHaveValue("");
+    await expect(form.getByText("Saved. Leave empty to keep it.")).toBeVisible();
+    expect(await ada.content()).not.toContain("not-shown-again");
+    // Back to signing in (still signed in from the first test).
+    await ada.getByTestId("connection-signin").check();
+    await ada.getByRole("button", { name: "Use this" }).click();
+    await expect(ada.getByText("Sign in to the mailbox (Microsoft 365) (recommended) · in use")).toBeVisible();
   });
 });

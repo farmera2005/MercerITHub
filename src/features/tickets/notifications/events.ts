@@ -104,6 +104,11 @@ export const NOTIFICATION_EVENTS = {
     defaults: { IN_APP: true, EMAIL: true },
   },
   // Admins
+  "email.signin_expired": {
+    label: "The help desk mailbox needs signing in to again",
+    audience: "admin",
+    defaults: { IN_APP: true, EMAIL: true },
+  },
   "ai.budget": {
     label: "AI spend reached 80% of the monthly budget, or the budget ran out",
     audience: "admin",

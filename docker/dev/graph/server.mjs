@@ -14,13 +14,25 @@
 //   GET  /_test/sent     mail sent through sendMail, parsed
 //   GET  /_test/folders  folders and how many messages each holds
 //   POST /_test/reset
-import { randomUUID } from "node:crypto";
+//   POST /_test/signin-as {account}  who the next "Sign in to the mailbox" signs in as (default: login_hint)
+//   POST /_test/revoke               refresh tokens stop working (as after a password change)
+//
+// Signing in to the mailbox (decision 42): /authorize signs in at once and sends the code back;
+// the token endpoint takes the code (with PKCE) and refresh tokens. A signed-in account may use its
+// own mailbox, and any of GRAPH_MAILBOXES if it's in GRAPH_FULL_ACCESS (Full Access in Exchange).
+import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { USERS } from "../oidc/users.mjs";
 
 const PORT = Number(process.env.GRAPH_PORT ?? 4500);
 const CLIENT_ID = process.env.OIDC_CLIENT_ID ?? "ithub-dev";
 const CLIENT_SECRET = process.env.OIDC_CLIENT_SECRET ?? "ithub-dev-secret";
+const FULL_ACCESS = (process.env.GRAPH_FULL_ACCESS ?? "admin@ithub.test")
+  .split(",")
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean);
+/** Signing in: codes waiting to be swapped, live refresh tokens, and who signs in next. */
+const signins = { codes: new Map(), refresh: new Map(), next: null };
 const MAILBOXES = (process.env.GRAPH_MAILBOXES ?? "helpdesk@ithub.test")
   .split(",")
   .map((s) => s.trim().toLowerCase())
@@ -62,6 +74,9 @@ let seq = 0;
 let state;
 function reset() {
   state = { mailboxes: new Map(), sent: [] };
+  signins.codes.clear();
+  signins.refresh.clear();
+  signins.next = null;
 }
 reset();
 
@@ -154,6 +169,14 @@ const server = createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
     if (path === "/_test/sent") return json(res, 200, state.sent);
+    if (path === "/_test/signin-as" && req.method === "POST") {
+      signins.next = JSON.parse(await readBody(req)).account?.toLowerCase() ?? null;
+      return json(res, 200, { ok: true });
+    }
+    if (path === "/_test/revoke" && req.method === "POST") {
+      signins.refresh.clear();
+      return json(res, 200, { ok: true });
+    }
     if (path === "/_test/folders") {
       const out = {};
       for (const [address, mb] of state.mailboxes) {
@@ -212,20 +235,93 @@ const server = createServer(async (req, res) => {
       return json(res, 201, { id: m.id, internetMessageId, conversationId: m.conversationId });
     }
 
-    // ── Token (client credentials)
+    // ── Signing in to the mailbox: Microsoft's sign-in page, here signing in at once
+    if (/^\/[^/]+\/oauth2\/v2\.0\/authorize$/.test(path)) {
+      const q = url.searchParams;
+      if (q.get("client_id") !== CLIENT_ID) return json(res, 400, { error: "unauthorized_client" });
+      const account = (signins.next ?? q.get("login_hint") ?? MAILBOXES[0]).toLowerCase();
+      signins.next = null;
+      const code = `code-${randomUUID()}`;
+      signins.codes.set(code, {
+        account,
+        challenge: q.get("code_challenge"),
+        redirectUri: q.get("redirect_uri"),
+      });
+      const back = new URL(q.get("redirect_uri"));
+      back.searchParams.set("code", code);
+      back.searchParams.set("state", q.get("state") ?? "");
+      res.writeHead(302, { location: back.href });
+      return res.end();
+    }
+
+    // ── Token: client credentials (the app), or a signed-in account (code, refresh token)
     if (/^\/[^/]+\/oauth2\/v2\.0\/token$/.test(path) && req.method === "POST") {
       const form = new URLSearchParams(await readBody(req));
       if (form.get("client_id") !== CLIENT_ID || form.get("client_secret") !== CLIENT_SECRET) {
         return json(res, 401, { error: "invalid_client" });
       }
+      const grant = form.get("grant_type");
+      const issue = (account) => {
+        const refresh = `rt-${randomUUID()}`;
+        signins.refresh.set(refresh, account);
+        return json(res, 200, {
+          access_token: `graph-standin-user:${account}`,
+          token_type: "Bearer",
+          expires_in: 3600,
+          refresh_token: refresh,
+          scope: form.get("scope") ?? "",
+        });
+      };
+      if (grant === "authorization_code") {
+        const c = signins.codes.get(form.get("code"));
+        signins.codes.delete(form.get("code"));
+        const verifier = form.get("code_verifier") ?? "";
+        if (
+          !c ||
+          c.redirectUri !== form.get("redirect_uri") ||
+          createHash("sha256").update(verifier).digest("base64url") !== c.challenge
+        ) {
+          return json(res, 400, { error: "invalid_grant", error_description: "AADSTS70008: The code is invalid." });
+        }
+        return issue(c.account);
+      }
+      if (grant === "refresh_token") {
+        const account = signins.refresh.get(form.get("refresh_token"));
+        if (!account) {
+          return json(res, 400, {
+            error: "invalid_grant",
+            error_description: "AADSTS50173: The provided grant has expired due to it being revoked.",
+          });
+        }
+        return issue(account);
+      }
       return json(res, 200, { access_token: "graph-standin-token", token_type: "Bearer", expires_in: 3600 });
     }
 
     if (!path.startsWith("/v1.0/")) return graphError(res, 404, "NotFound", "Not found");
-    if (req.headers.authorization !== "Bearer graph-standin-token") {
+    const auth = req.headers.authorization ?? "";
+    const signedIn = auth.startsWith("Bearer graph-standin-user:")
+      ? auth.slice("Bearer graph-standin-user:".length)
+      : null;
+    if (auth !== "Bearer graph-standin-token" && !signedIn) {
       return graphError(res, 401, "InvalidAuthenticationToken", "Access token is empty or invalid.");
     }
     const p = path.slice("/v1.0".length);
+
+    // ── A signed-in account: itself
+    if (signedIn && p === "/me") {
+      const u = DIRECTORY.find((x) => x.mail === signedIn) ?? {
+        id: randomUUID(),
+        displayName: signedIn,
+        mail: signedIn,
+        userPrincipalName: signedIn,
+      };
+      return json(res, 200, u);
+    }
+    // Listing every user is the app's directory sync; a signed-in account may look one up (User.Read.All).
+    if (signedIn && p === "/users") {
+      return graphError(res, 403, "Authorization_RequestDenied", "Insufficient privileges to complete the operation.");
+    }
 
     // ── Directory
     if (p === "/users") {
@@ -245,7 +341,7 @@ const server = createServer(async (req, res) => {
     if (!DIRECTORY.some((u) => u.mail === address)) {
       return graphError(res, 404, "ErrorInvalidUser", "The requested user is invalid.");
     }
-    if (!MAILBOXES.includes(address)) {
+    if (!MAILBOXES.includes(address) || (signedIn && signedIn !== address && !FULL_ACCESS.includes(signedIn))) {
       return graphError(res, 403, "ErrorAccessDenied", "Access is denied. Check credentials and try again.");
     }
     const mb = mailbox(address);
