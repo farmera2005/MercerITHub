@@ -69,6 +69,7 @@ Once remote access works, Microsoft sign-in happens only at the internet address
 - **Inside the office**, **Sign in with Microsoft** on the sign-in page takes people to the internet address ("You'll continue at ithub.mercerlandmark.com"), where Cloudflare Access may ask them to sign in first, then on to Microsoft. They stay on the internet address afterwards. Network (AD) accounts sign in at either address, as before; break-glass only at the office address.
 - **The redirect URI** is `https://<internet address>/api/auth/callback/entra`. **Set it up for me** (Admin → Microsoft sign-in) registers it whenever remote access is on, together with the office address's if that's HTTPS. To do it by hand, add it in the app registration under **Authentication**, platform **Web**. Admin → Remote access and Admin → Microsoft sign-in both show it.
 - IT Hub refuses to start a Microsoft sign-in at another address while this is in force, whatever the page does.
+- **Signing in to the help desk mailbox** (Admin → Email → Sign in to the mailbox) moves to the internet address as soon as remote access is on, without waiting for a visit. Its redirect URI is `https://<internet address>/api/email/connect/callback`: Admin → Email shows it and **Set it up for me** registers it. From the office address the button continues at the internet address (sign in to IT Hub there if it asks). A mailbox that's already signed in keeps working; this only matters for **Sign in again**.
 
 ## How it fits together
 

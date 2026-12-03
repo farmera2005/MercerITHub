@@ -126,7 +126,7 @@ Microsoft 365 doesn't let apps read mail with just a password (IMAP and POP basi
 
 Once, on this app registration:
 
-1. **Authentication** → Web → **Add URI**: `https://<address>/api/email/connect/callback`. The Email step shows the exact address to copy.
+1. **Authentication** → Web → **Add URI**: `https://<address>/api/email/connect/callback`, at the internet address while remote access is on ([cloudflare-tunnel.md](cloudflare-tunnel.md#microsoft-sign-in)). The Email step shows the exact address to copy.
 2. **API permissions** → Add a permission → Microsoft Graph → **Delegated**: `Mail.ReadWrite`, `Mail.ReadWrite.Shared`, `Mail.Send`, `Mail.Send.Shared`, `User.Read.All`, `offline_access`. Then **Grant admin consent**.
 
 Then, in the Email step:

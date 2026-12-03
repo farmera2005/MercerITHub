@@ -238,7 +238,7 @@ export function EmailConnection({ view }: { view: EmailSetupView }) {
           <FormError error={signinError ?? undefined} />
           <div className="flex flex-wrap gap-2">
             <Button asChild data-testid="mailbox-signin">
-              <a href={`/api/email/connect?returnTo=${encodeURIComponent(path)}`}>
+              <a href={`${view.signinElsewhere ?? ""}/api/email/connect?returnTo=${encodeURIComponent(path)}`}>
                 {view.signin ? "Sign in again" : "Sign in to the mailbox"}
               </a>
             </Button>
@@ -258,6 +258,12 @@ export function EmailConnection({ view }: { view: EmailSetupView }) {
               </Button>
             )}
           </div>
+          {view.signinElsewhere && (
+            <p className="text-muted-foreground text-xs" data-testid="mailbox-signin-elsewhere">
+              You&apos;ll continue at {new URL(view.signinElsewhere).host}, the address Microsoft sends the sign-in back
+              to (sign in to IT Hub there if it asks).
+            </p>
+          )}
           <details className="text-sm" open={!view.signin}>
             <summary className="cursor-pointer font-medium">Once, in Entra: let the app sign in to mail</summary>
             <ol className="mt-2 grid list-decimal gap-2 pl-5">

@@ -15,6 +15,7 @@ import { BadRequestError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { mutate } from "@/server/mutate";
 import { clearSettingsCache, getSetting, getSettingFresh, writeSetting } from "@/server/settings";
+import { requestHost, requestOrigin, type SiteSettings } from "@/server/site";
 import { resolveSecret, rotateStoredSecret, setStoredSecret } from "@/server/stored-secrets";
 import { createImapMailClient } from "./imap";
 
@@ -45,6 +46,22 @@ export const MAIL_SCOPES = [
 ].join(" ");
 
 export const CONNECT_CALLBACK_PATH = "/api/email/connect/callback";
+
+/**
+ * Where the mailbox sign-in happens, so the redirect URI it gives Microsoft (and Admin → Email shows):
+ * the internet address while remote access is on, as Cloudflare serves it over HTTPS (decision 44),
+ * else the site's address (Admin → Address and HTTPS), else, until there's one, the request's.
+ */
+export function mailboxSignInBase(site: SiteSettings, headers?: Headers): string {
+  return site.internetUrl ?? site.url ?? (headers && requestOrigin(headers)) ?? "";
+}
+
+/** That address when the request came in on another one: the mailbox sign-in starts there. */
+export function mailboxSignInElsewhere(site: SiteSettings, headers: Headers): string | undefined {
+  const base = mailboxSignInBase(site, headers);
+  const here = requestHost(headers);
+  return base && here && new URL(base).host !== here ? base : undefined;
+}
 
 /** The client for the mailbox as configured. Close it when done (IMAP keeps a connection). */
 export async function createMailClient(fetchFn: typeof fetch = fetch): Promise<MailClient> {

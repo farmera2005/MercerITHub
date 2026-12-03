@@ -7,11 +7,17 @@ import { db } from "@/server/db";
 import { entraReady, loadEntraSettings } from "@/server/entra";
 import { BadRequestError } from "@/server/errors";
 import { mutate, unchanged } from "@/server/mutate";
-import { baseUrlFor } from "@/server/site";
+import { invalidateSiteSettings, loadSiteSettings } from "@/server/site";
 import { getSetting, getSettingFresh, writeSetting } from "@/server/settings";
 import { resolveSecret, setStoredSecret } from "@/server/stored-secrets";
 import { EmailConnectionInput, EmailSettingsInput, EmailSwitchInput } from "../schemas";
-import { CONNECT_CALLBACK_PATH, createMailClient, MAIL_SCOPES } from "./connection";
+import {
+  CONNECT_CALLBACK_PATH,
+  createMailClient,
+  MAIL_SCOPES,
+  mailboxSignInBase,
+  mailboxSignInElsewhere,
+} from "./connection";
 import { loadImapSettings, verifySmtp } from "./imap";
 import { IT_HUB_FOLDER, loadIntakeState } from "./intake";
 import { buildMime, domainOf } from "./parse";
@@ -28,8 +34,12 @@ const STATE_KEY = "email.intake";
 /** The intake is healthy when it read the mailbox within this long. */
 const STALE_MS = 5 * 60_000;
 
-/** `requestHeaders`: for the sign-in redirect URI before the site's own address is set. */
+/**
+ * `requestHeaders`: for the sign-in redirect URI before the site's own address is set, and whether
+ * the mailbox sign-in happens at another address than this request's.
+ */
 export async function getEmailSetup(requestHeaders?: Headers) {
+  invalidateSiteSettings(); // fresh: the redirect URI follows remote access as soon as it changes
   const [
     mailbox,
     companyDomains,
@@ -42,7 +52,7 @@ export async function getEmailSetup(requestHeaders?: Headers) {
     smtp,
     password,
     smtpPassword,
-    base,
+    site,
   ] = await Promise.all([
     getSetting("email.mailbox"),
     getSetting("email.companyDomains"),
@@ -55,8 +65,9 @@ export async function getEmailSetup(requestHeaders?: Headers) {
     getSetting("email.smtp"),
     resolveSecret("email_password"),
     resolveSecret("email_smtp_password"),
-    baseUrlFor(requestHeaders),
+    loadSiteSettings(),
   ]);
+  const base = mailboxSignInBase(site, requestHeaders);
   const dayAgo = new Date(Date.now() - 24 * 3600_000);
   const [review, queued, failed, inLastDay, outLastDay] = await Promise.all([
     db.emailMessage.count({ where: { direction: "INBOUND", status: "REVIEW_QUEUE" } }),
@@ -80,8 +91,13 @@ export async function getEmailSetup(requestHeaders?: Headers) {
     clientId: entra.clientId ?? null,
     connection,
     signin: signin.account ? { account: signin.account, connectedAt: signin.connectedAt } : null,
-    /** For the app registration: add it as a Web redirect URI (signing in to the mailbox). */
+    /**
+     * For the app registration: add it as a Web redirect URI (signing in to the mailbox). At the
+     * internet address while remote access is on, else the site's address (mailboxSignInBase).
+     */
     signinRedirectUri: base ? new URL(CONNECT_CALLBACK_PATH, base).href : "",
+    /** The mailbox sign-in happens at this other address: the button continues there. */
+    signinElsewhere: requestHeaders ? mailboxSignInElsewhere(site, requestHeaders) : undefined,
     signinScopes: MAIL_SCOPES.split(" ").filter((x) => /^(Mail|User)\./.test(x) || x === "offline_access"),
     imap,
     smtp,

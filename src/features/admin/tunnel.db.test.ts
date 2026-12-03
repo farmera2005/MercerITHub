@@ -19,6 +19,7 @@ import {
   loadSiteSettings,
   microsoftSignInElsewhere,
 } from "@/server/site";
+import { getEmailSetup } from "@/features/tickets/email/setup";
 import { getEntraSetup } from "./entra-setup";
 import { finishSetup } from "./setup";
 import { saveSiteSettings } from "./site-setup";
@@ -265,6 +266,43 @@ describe("the internet address", () => {
     site = await loadSiteSettings();
     expect(site.microsoftUrl).toBe(officeUrl);
     expect(microsoftSignInElsewhere(site, office)).toBeUndefined();
+  });
+
+  it("is where the mailbox sign-in happens while remote access is on (owner, 2026-12-03)", async () => {
+    await saveSiteSettings(admin, { host: "ithub.mercer.local", tls: "none" });
+    await finishSetup(admin, {});
+    const officeUrl = (await loadSiteSettings()).url!;
+    const office = new Headers({ host: "ithub.mercer.local", "x-forwarded-proto": "http" });
+    const internet = new Headers({ "x-forwarded-host": "ithub.mercer.example", "x-forwarded-proto": "https" });
+
+    // Without it: the address from Admin → Address and HTTPS, whatever address the page is open at.
+    expect(await getEmailSetup(office)).toMatchObject({
+      signinRedirectUri: `${officeUrl}/api/email/connect/callback`,
+      signinElsewhere: undefined,
+    });
+    expect(await getEmailSetup(new Headers({ host: "10.20.0.5" }))).toMatchObject({
+      signinRedirectUri: `${officeUrl}/api/email/connect/callback`,
+      signinElsewhere: officeUrl,
+    });
+
+    // On (before anything has come through it too): the internet address, and from the office the
+    // sign-in continues there.
+    await turnOn();
+    invalidateSiteSettings();
+    const callback = "https://ithub.mercer.example/api/email/connect/callback";
+    expect(await getEmailSetup(office)).toMatchObject({
+      signinRedirectUri: callback,
+      signinElsewhere: "https://ithub.mercer.example",
+    });
+    expect(await getEmailSetup(internet)).toMatchObject({ signinRedirectUri: callback, signinElsewhere: undefined });
+
+    // Off: the office address again.
+    await setTunnelEnabled(admin, false);
+    invalidateSiteSettings();
+    expect(await getEmailSetup(office)).toMatchObject({
+      signinRedirectUri: `${officeUrl}/api/email/connect/callback`,
+      signinElsewhere: undefined,
+    });
   });
 
   it("keeps the office address's redirect URI too when Microsoft accepts it", async () => {

@@ -90,6 +90,10 @@ test("an Admin sets up remote access, and the page shows whether visits came thr
 
   // Microsoft sign-in stays here until something has come through the tunnel.
   await expect(page.getByTestId("tunnel-microsoft")).toHaveAttribute("data-here", "false");
+  // The mailbox sign-in (Admin → Email) moves at once: it continues at the internet address.
+  const connect = await page.request.get("/api/email/connect?returnTo=%2Fadmin%2Femail", { maxRedirects: 0 });
+  expect(connect.status()).toBe(307);
+  expect(connect.headers().location).toBe(`https://${HOST}/api/email/connect?returnTo=%2Fadmin%2Femail`);
 
   // A visit without Cloudflare Access in front: the page warns. Break-glass is never offered.
   expect((await throughTunnel("/sign-in")).status).toBe(200);
