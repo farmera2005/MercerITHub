@@ -100,8 +100,8 @@ beforeEach(async () => {
 });
 
 /** The admin signs in at microsoft.com/devicelogin (the stand-in approves it). */
-async function signIn(as = "admin@ithub.test") {
-  const start = await startEntraAutoSetup(admin, BASE);
+async function signIn(as = "admin@ithub.test", baseUrl = BASE) {
+  const start = await startEntraAutoSetup(admin, baseUrl);
   expect(start.userCode).toMatch(/^[A-Z0-9]{8}$/);
   expect(start.verificationUri).toBe("https://microsoft.com/devicelogin");
   expect(await pollEntraAutoSetup(admin)).toEqual({ state: "waiting" });
@@ -182,6 +182,21 @@ describe("Set it up for me", () => {
     expect(app.web.redirectUris).toEqual([
       `${BASE}/api/auth/callback/entra`,
       `${BASE}/api/email/connect/callback`,
+      "https://hub.example.net/api/auth/callback/entra",
+      "https://hub.example.net/api/email/connect/callback",
+    ]);
+  });
+
+  it("works from a plain-http office address once remote access is on: sign-in happens at the internet address", async () => {
+    await expect(startEntraAutoSetup(admin, "http://10.20.0.5")).rejects.toThrow(/remote access/);
+    for (const [key, value] of Object.entries({ "tunnel.enabled": true, "tunnel.host": "hub.example.net" }))
+      await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    invalidateSiteSettings();
+    await signIn("admin@ithub.test", "http://10.20.0.5");
+    const r = await applyEntraAutoSetup(admin);
+    const app = (await entra()).apps.find((a) => a.appId === r.appId)!;
+    // Microsoft refuses http:// redirect addresses, so only the internet address's are registered.
+    expect(app.web.redirectUris).toEqual([
       "https://hub.example.net/api/auth/callback/entra",
       "https://hub.example.net/api/email/connect/callback",
     ]);

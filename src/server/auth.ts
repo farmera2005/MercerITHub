@@ -22,7 +22,7 @@ import { entraDiscoveryUrl, entraReady, loadEntraSettings, NO_ENTRA, type EntraS
 import { logger } from "./logger";
 import { mutate } from "./mutate";
 import { cidrList, clientIp, ipInList, viaCloudflare } from "./net";
-import { appUrls, requestOrigin } from "./site";
+import { appUrls, invalidateSiteSettings, loadSiteSettings, microsoftSignInElsewhere, requestOrigin } from "./site";
 
 export const ENTRA_PROVIDER_ID = "entra";
 export const SESSION_IDLE_SECONDS = 8 * 3600;
@@ -302,6 +302,18 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; urls?: s
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // With remote access working, Microsoft sign-in happens only at the internet address,
+        // over Cloudflare's HTTPS (decision 44); its redirect URI is the one registered there.
+        if (ctx.path === "/sign-in/social" && ctx.request) {
+          invalidateSiteSettings(); // fresh: the first visit through the tunnel moves it at once
+          const elsewhere = microsoftSignInElsewhere(await loadSiteSettings(), ctx.request.headers);
+          if (elsewhere)
+            throw new APIError("FORBIDDEN", {
+              message: `Sign in with Microsoft at ${elsewhere}.`,
+              code: "MICROSOFT_ELSEWHERE",
+            });
+          return;
+        }
         const isBreakglassPath = ctx.path === "/sign-in/username" || ctx.path.startsWith("/two-factor/");
         if (!isBreakglassPath || !ctx.request) return; // server-side calls (CLI) skip the gate
         const ip = requestIp(ctx);

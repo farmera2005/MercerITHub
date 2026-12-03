@@ -17,6 +17,7 @@ import { afterCommit, mutate, unchanged } from "@/server/mutate";
 import { clearSettingsCache, getSetting, getSettingFresh, writeSetting } from "@/server/settings";
 import { baseUrlFor, loadSiteSettings } from "@/server/site";
 import { setStoredSecret } from "@/server/stored-secrets";
+import { addressAccepted } from "./entra-autosetup";
 import { SaveEntraSettingsInput } from "./schemas";
 
 export type ValueSource = EntraSettings["source"]["tenantId"];
@@ -28,17 +29,24 @@ export interface EntraSetupView {
   hasSecret: boolean;
   source: EntraSettings["source"];
   ready: boolean;
+  /** Microsoft sign-in's redirect URI: at the internet address while remote access is on (decision 44). */
   redirectUri: string;
   signInUrl: string;
-  /** Entra only accepts HTTPS redirect URIs (or http://localhost): false means set up HTTPS first. */
+  /**
+   * Entra only accepts HTTPS redirect URIs (or http://localhost): false means set up HTTPS or
+   * remote access first.
+   */
   addressOk: boolean;
   appRoles: string[];
   /** The dev/trial stand-in replaces Microsoft (OIDC_DISCOVERY_URL); Graph checks are skipped. */
   standIn: boolean;
   /** When the client secret IT Hub created expires (automatic setup), ISO; "" when unknown. */
   secretExpiresAt: string;
-  /** With remote access on (decision 44), the internet address's redirect URI, when it's another host. */
-  internetRedirectUri?: string;
+  /**
+   * With remote access on, the office address's redirect URI too, when Microsoft accepts it: sign-in
+   * uses it until the first visit through the tunnel, and the mailbox sign-in from the office.
+   */
+  officeRedirectUri?: string;
   /** Active Directory sign-in is on: roles come from AD groups, so Entra role assignments aren't needed. */
   adEnabled: boolean;
 }
@@ -54,20 +62,23 @@ export async function getEntraSetup(requestHeaders?: Headers): Promise<EntraSetu
     loadSiteSettings(),
   ]);
   const c = config();
-  const url = base ? new URL(base) : undefined;
+  const callback = (u: string) => new URL("/api/auth/callback/entra", u).href;
+  // With remote access on, Microsoft sign-in moves to the internet address (decision 44).
+  const signInBase = site.internetUrl ?? base;
+  // Where people sign in now: the internet address once a visit came through it.
+  const signInAt = site.internetUrl && site.microsoftUrl === site.internetUrl ? site.internetUrl : base;
+  const officeBase = site.url ?? base;
+  const office = officeBase && site.internetUrl && addressAccepted(officeBase) ? callback(officeBase) : undefined;
   return {
     tenantId: s.tenantId ?? "",
     clientId: s.clientId ?? "",
     hasSecret: !!s.clientSecret,
     source: s.source,
     ready: entraReady(s),
-    redirectUri: url ? new URL("/api/auth/callback/entra", url).href : "",
-    internetRedirectUri:
-      site.internetUrl && (!url || new URL(site.internetUrl).host !== url.host)
-        ? new URL("/api/auth/callback/entra", site.internetUrl).href
-        : undefined,
-    signInUrl: url ? new URL("/sign-in", url).href : "/sign-in",
-    addressOk: !!url && (url.protocol === "https:" || url.hostname === "localhost"),
+    redirectUri: signInBase ? callback(signInBase) : "",
+    officeRedirectUri: office && office !== callback(site.internetUrl!) ? office : undefined,
+    signInUrl: signInAt ? new URL("/sign-in", signInAt).href : "/sign-in",
+    addressOk: !!signInBase && addressAccepted(signInBase),
     appRoles: Object.keys(APP_ROLE_MAP),
     standIn: !!c.OIDC_DISCOVERY_URL,
     secretExpiresAt: s.source.clientSecret === "app" ? secretExpiresAt : "",

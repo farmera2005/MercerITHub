@@ -125,11 +125,18 @@ export interface TunnelView {
   serviceUrl: string;
   siteHost: string;
   internetUrl?: string;
-  /** Microsoft sign-in is set up, and the internet address needs its own redirect URI. */
+  /**
+   * Microsoft sign-in is set up: the redirect URI it needs at the internet address, where it moves
+   * (unless that's the office address's own).
+   */
   entraRedirectUri?: string;
+  /** Microsoft sign-in happens at the internet address now: a visit has come through it. */
+  microsoftAtInternet: boolean;
   connector?: ConnectorStatus;
   lastVisit?: TunnelVisit;
 }
+
+const entraCallback = (base?: string) => (base ? new URL("/api/auth/callback/entra", base).href : undefined);
 
 export async function getTunnelSetup(): Promise<TunnelView> {
   invalidateSiteSettings();
@@ -156,9 +163,10 @@ export async function getTunnelSetup(): Promise<TunnelView> {
     siteHost: site.host,
     internetUrl,
     entraRedirectUri:
-      host && host !== site.host && entra.tenantId && entra.clientId
-        ? `https://${host}/api/auth/callback/entra`
+      host && entra.tenantId && entra.clientId && entraCallback(`https://${host}`) !== entraCallback(site.url)
+        ? entraCallback(`https://${host}`)
         : undefined,
+    microsoftAtInternet: !!internetUrl && site.microsoftUrl === internetUrl,
     connector,
     lastVisit: (seen?.value as TunnelVisit | null) ?? undefined,
   };

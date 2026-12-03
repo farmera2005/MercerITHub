@@ -27,11 +27,11 @@ function RegistrationSteps({ view }: { view: EntraSetupView }) {
         ) : (
           "set the site's address first"
         )}
-        {view.internetRedirectUri && (
+        {view.officeRedirectUri && (
           <>
             {" "}
-            and, for remote access, a second one:{" "}
-            <CopyValue value={view.internetRedirectUri} label="internet-redirect-uri" />
+            and the office address&apos;s, used until the first visit through the tunnel:{" "}
+            <CopyValue value={view.officeRedirectUri} label="office-redirect-uri" />
           </>
         )}
       </li>
@@ -193,7 +193,8 @@ export function MicrosoftSignInForm({ view }: { view: EntraSetupView }) {
           <AlertDescription>
             <span>
               Microsoft only accepts an <strong>https://</strong> redirect address, so set up the site&apos;s address
-              and HTTPS first (the previous step, or Admin → Address and HTTPS). You can still enter the details now.
+              and HTTPS first (the previous step, or Admin → Address and HTTPS), or remote access (Admin → Remote
+              access), which is always HTTPS. You can still enter the details now.
             </span>
           </AlertDescription>
         </Alert>

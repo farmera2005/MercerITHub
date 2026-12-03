@@ -25,7 +25,15 @@ export interface SiteSettings {
   internetUrl?: string;
   /** The address for links in emails and notifications: the internet one if so chosen. */
   linkUrl?: string;
+  /**
+   * Where Microsoft sign-in happens: the internet address once remote access works (a visit has
+   * come through it), as Cloudflare serves it over HTTPS; until then, and without it, `url`.
+   */
+  microsoftUrl?: string;
 }
+
+/** Where the last visit through the Cloudflare Tunnel is noted (features/admin/tunnel-visits.ts). */
+export const TUNNEL_VISIT_KEY = "tunnel.lastSeen";
 
 const TTL_MS = 5_000; // short: route handlers and pages are separate module instances (see entra.ts)
 let cached: { value: SiteSettings; at: number; appUrl?: string } | undefined;
@@ -42,18 +50,23 @@ export function siteUrl(host: string, tls: TlsMode, c: Config = config()): strin
 
 export async function loadSiteSettings(c: Config = config()): Promise<SiteSettings> {
   if (cached && Date.now() - cached.at < TTL_MS && cached.appUrl === c.APP_URL) return cached.value;
-  const [rows, setup] = await Promise.all([
+  const [rows, states] = await Promise.all([
     db.setting.findMany({ where: { key: { in: KEYS } } }),
-    db.systemState.findUnique({ where: { key: "setup" } }),
+    db.systemState.findMany({ where: { key: { in: ["setup", TUNNEL_VISIT_KEY] } } }),
   ]);
+  const setup = states.find((r) => r.key === "setup");
   const get = (key: string) => rows.find((r) => r.key === key)?.value;
   const tunnelHost = typeof get("tunnel.host") === "string" ? (get("tunnel.host") as string) : "";
   const internetUrl = get("tunnel.enabled") === true && tunnelHost ? `https://${tunnelHost}` : undefined;
   const linksUseInternet = get("tunnel.linksUseInternet") !== false;
-  const withLinks = (v: Omit<SiteSettings, "internetUrl" | "linkUrl">): SiteSettings => ({
+  // The tunnel's last visit (Admin → Remote access) was at this address: it works.
+  const seenHost = (states.find((r) => r.key === TUNNEL_VISIT_KEY)?.value as { host?: string } | null)?.host;
+  const internetWorks = !!internetUrl && seenHost?.toLowerCase() === tunnelHost.toLowerCase();
+  const withLinks = (v: Omit<SiteSettings, "internetUrl" | "linkUrl" | "microsoftUrl">): SiteSettings => ({
     ...v,
     internetUrl,
     linkUrl: (linksUseInternet && internetUrl) || v.url,
+    microsoftUrl: (internetWorks && internetUrl) || v.url,
   });
 
   let value: SiteSettings;
@@ -121,6 +134,16 @@ export function requestOrigin(headers: Headers): string | undefined {
   if (!host) return undefined;
   const proto = headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "http";
   return `${proto}://${host}`;
+}
+
+/**
+ * Where to send someone to sign in with Microsoft when it isn't here: the internet address, once
+ * remote access works and the request came in on another address (decision 44). Undefined when
+ * Microsoft sign-in can start here.
+ */
+export function microsoftSignInElsewhere(s: SiteSettings, headers: Headers): string | undefined {
+  if (!s.internetUrl || s.microsoftUrl !== s.internetUrl) return undefined;
+  return requestOrigin(headers) === s.internetUrl ? undefined : s.internetUrl;
 }
 
 /** Which of these addresses the request came in on, if any. */

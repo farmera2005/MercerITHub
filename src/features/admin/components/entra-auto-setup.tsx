@@ -210,7 +210,9 @@ export function EntraAutoSetup({ view }: { view: EntraSetupView }) {
       </div>
 
       {!view.addressOk && (
-        <p className="text-warning text-sm">Set up the site&apos;s address and HTTPS first: Microsoft needs it.</p>
+        <p className="text-warning text-sm">
+          Set up the site&apos;s address and HTTPS, or remote access, first: Microsoft needs an https:// address.
+        </p>
       )}
       {error && (
         <Alert variant="destructive">

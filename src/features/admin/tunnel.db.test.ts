@@ -10,7 +10,16 @@ import { resetConfigForTests } from "@/server/config";
 import { db } from "@/server/db";
 import { BadRequestError, ForbiddenError } from "@/server/errors";
 import { clearSettingsCache } from "@/server/settings";
-import { appUrls, baseUrlFor, invalidateSiteSettings, linkUrl } from "@/server/site";
+import { invalidateEntraSettings } from "@/server/entra";
+import {
+  appUrls,
+  baseUrlFor,
+  invalidateSiteSettings,
+  linkUrl,
+  loadSiteSettings,
+  microsoftSignInElsewhere,
+} from "@/server/site";
+import { getEntraSetup } from "./entra-setup";
 import { finishSetup } from "./setup";
 import { saveSiteSettings } from "./site-setup";
 import { checkTunnel, getTunnelSetup, parseTunnelToken, saveTunnelSettings, setTunnelEnabled } from "./tunnel";
@@ -206,6 +215,67 @@ describe("the internet address", () => {
     await setTunnelEnabled(admin, false);
     invalidateSiteSettings();
     expect(await appUrls()).toEqual(["https://ithub.mercer.local"]);
+  });
+
+  it("takes over Microsoft sign-in once a visit has come through it (owner, 2026-12-03)", async () => {
+    process.env.ENTRA_TENANT_ID = "11111111-2222-4333-8444-555555555555";
+    process.env.ENTRA_CLIENT_ID = "22222222-3333-4444-8555-666666666666";
+    resetConfigForTests();
+    invalidateEntraSettings();
+    await saveSiteSettings(admin, { host: "ithub.mercer.local", tls: "none" });
+    await finishSetup(admin, {});
+    const officeUrl = (await loadSiteSettings()).url!;
+    expect(officeUrl).toMatch(/^http:\/\/ithub\.mercer\.local/);
+    const office = new Headers({ host: "ithub.mercer.local", "x-forwarded-proto": "http" });
+    const internet = new Headers({ "x-forwarded-host": "ithub.mercer.example", "x-forwarded-proto": "https" });
+    const callback = "https://ithub.mercer.example/api/auth/callback/entra";
+
+    // Turned on, but nothing has come through the tunnel yet: still the office address, and the
+    // Admin sees the redirect URI Microsoft will need.
+    await turnOn();
+    invalidateSiteSettings();
+    let site = await loadSiteSettings();
+    expect(site.microsoftUrl).toBe(officeUrl);
+    expect(microsoftSignInElsewhere(site, office)).toBeUndefined();
+    expect(await getTunnelSetup()).toMatchObject({ microsoftAtInternet: false, entraRedirectUri: callback });
+    expect(await getEntraSetup(office)).toMatchObject({
+      redirectUri: callback,
+      addressOk: true, // the office address is plain http, but the internet address is HTTPS
+      signInUrl: `${officeUrl}/sign-in`,
+      officeRedirectUri: undefined, // Microsoft wouldn't take http://
+    });
+
+    // The first visit through it: Microsoft sign-in moves there, at once.
+    await noteTunnelVisit(viaTunnel({ email: "riley@ithub.test" }));
+    site = await loadSiteSettings();
+    expect(site.microsoftUrl).toBe("https://ithub.mercer.example");
+    expect(microsoftSignInElsewhere(site, office)).toBe("https://ithub.mercer.example");
+    expect(microsoftSignInElsewhere(site, internet)).toBeUndefined();
+    expect(await getTunnelSetup()).toMatchObject({ microsoftAtInternet: true });
+    expect((await getEntraSetup(office)).signInUrl).toBe("https://ithub.mercer.example/sign-in");
+
+    // Another internet address: back to the office until a visit comes through the new one.
+    await turnOn({ token: "", host: "hub.mercer.example" });
+    invalidateSiteSettings();
+    expect((await loadSiteSettings()).microsoftUrl).toBe(officeUrl);
+
+    // Off: the office address.
+    await setTunnelEnabled(admin, false);
+    invalidateSiteSettings();
+    site = await loadSiteSettings();
+    expect(site.microsoftUrl).toBe(officeUrl);
+    expect(microsoftSignInElsewhere(site, office)).toBeUndefined();
+  });
+
+  it("keeps the office address's redirect URI too when Microsoft accepts it", async () => {
+    await saveSiteSettings(admin, { host: "ithub.mercer.local", tls: "internal" });
+    await finishSetup(admin, {});
+    await turnOn();
+    invalidateSiteSettings();
+    expect(await getEntraSetup(new Headers({ host: "ithub.mercer.local" }))).toMatchObject({
+      redirectUri: "https://ithub.mercer.example/api/auth/callback/entra",
+      officeRedirectUri: "https://ithub.mercer.local/api/auth/callback/entra",
+    });
   });
 
   it("can be the same name as inside the office", async () => {

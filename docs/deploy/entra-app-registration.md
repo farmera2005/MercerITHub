@@ -31,7 +31,7 @@ Entra admin center → **Identity → Applications → App registrations → New
 |-------|-------|
 | Name | `Mercer Landmark IT Hub` |
 | Supported account types | **Accounts in this organizational directory only** (single tenant) |
-| Redirect URI | Platform **Web**: `https://<address>/api/auth/callback/entra` (the wizard shows it to copy; it must be HTTPS, so set up the address and HTTPS first) |
+| Redirect URI | Platform **Web**: `https://<address>/api/auth/callback/entra` (the wizard shows it to copy; it must be HTTPS, so set up the address and HTTPS first). With remote access on, `<address>` is the internet address, where Microsoft sign-in happens ([cloudflare-tunnel.md](cloudflare-tunnel.md#microsoft-sign-in)). |
 
 After it's created, copy from **Overview**:
 

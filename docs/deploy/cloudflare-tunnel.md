@@ -7,6 +7,8 @@ IT Hub is normally reachable only inside the network or over the VPN. With remot
 
 Both are set up in the Cloudflare dashboard. IT Hub needs only two things: the tunnel's token and the internet address. It never gets a Cloudflare API key, and it needs nothing from the Access application. **Admin → Remote access** walks through the steps below with your values filled in.
 
+Once remote access works, **Microsoft sign-in happens at the internet address**, which Cloudflare always serves over HTTPS, inside the office too (see [Microsoft sign-in](#microsoft-sign-in) below).
+
 These steps follow Cloudflare's dashboard as of December 2026. If a menu has moved, Cloudflare's own guide is at developers.cloudflare.com/tunnel/get-started.
 
 ## What you need
@@ -31,6 +33,8 @@ In **Admin → Remote access**, step 2:
 4. Select **Save and turn on**.
 
 Within a few seconds the status says **Connected**, and Cloudflare's page shows the connector. Select **Continue** there.
+
+If Microsoft sign-in is set up, also run **Set it up for me** again in Admin → Microsoft sign-in now (or add the redirect URI the page shows by hand): Microsoft sign-in moves to the internet address after the first visit through it, and Microsoft must know that address by then.
 
 ## 3. Make people sign in first (Cloudflare Access)
 
@@ -57,7 +61,14 @@ Open the internet address from outside the office (a phone off Wi-Fi works). Clo
 
 **Which name?** It can be the name people already use inside the office, if that name is in a domain on Cloudflare: inside, your internal DNS keeps sending people straight to the VM; outside, Cloudflare's DNS sends them through the tunnel. Or it can be a second name; IT Hub accepts both.
 
-**Microsoft sign-in.** If the internet address is a different name from the office one, Microsoft needs it as a second redirect URI. The page reminds you: run **Set it up for me** again in Admin → Microsoft sign-in (it adds both addresses), or add it to the app registration by hand.
+## Microsoft sign-in
+
+Once remote access works, Microsoft sign-in happens only at the internet address, over Cloudflare's HTTPS, so the office address doesn't need its own certificate for it:
+
+- **When it moves:** after the first visit through the tunnel (so turning remote access on before the route exists doesn't break sign-in). Admin → Remote access shows where it happens now. Turning remote access off, or changing the internet address, moves it back to the office address until a visit comes through the new one.
+- **Inside the office**, **Sign in with Microsoft** on the sign-in page takes people to the internet address ("You'll continue at ithub.mercerlandmark.com"), where Cloudflare Access may ask them to sign in first, then on to Microsoft. They stay on the internet address afterwards. Network (AD) accounts sign in at either address, as before; break-glass only at the office address.
+- **The redirect URI** is `https://<internet address>/api/auth/callback/entra`. **Set it up for me** (Admin → Microsoft sign-in) registers it whenever remote access is on, together with the office address's if that's HTTPS. To do it by hand, add it in the app registration under **Authentication**, platform **Web**. Admin → Remote access and Admin → Microsoft sign-in both show it.
+- IT Hub refuses to start a Microsoft sign-in at another address while this is in force, whatever the page does.
 
 ## How it fits together
 
@@ -71,6 +82,7 @@ Browser ──HTTPS──▶ Cloudflare (Access sign-in) ◀──tunnel (outbou
 - The `tunnel` container runs `cloudflared` with the token IT Hub writes to `/srv/ithub/data/tunnel/token`. When the token changes it restarts cloudflared, and when remote access is turned off it stops it.
 - `http://caddy:8080` is a listener only the connector can reach. It serves only the internet address; another hostname routed to the tunnel gets "421 Misdirected Request". It passes on the visitor's own address (from Cloudflare), so audit entries show it.
 - The break-glass account is never offered through the tunnel.
+- Once a visit has come through it, Microsoft sign-in happens only at the internet address (above).
 - Admin → Remote access shows the last visit and whether Cloudflare Access had signed the visitor in. A visit without it means no Access application covers the address.
 - The connector's logs go to `docker compose logs tunnel`. The token never appears in them.
 
@@ -93,7 +105,8 @@ Browser ──HTTPS──▶ Cloudflare (Access sign-in) ◀──tunnel (outbou
 | **421**, "Point the public hostname at http://caddy:8080" | The route's Service URL is `http://caddy` or `http://caddy:80`. Use `http://caddy:8080`. |
 | **421**, "This hostname isn't IT Hub's internet address" | The route's hostname and the internet address in Admin → Remote access differ. Make them the same. |
 | IT Hub's sign-in page appears without a Cloudflare sign-in first; **Last visit** says "without a Cloudflare Access sign-in" | No Access application covers the hostname: do step 3, with the same hostname and no path. |
-| Microsoft sign-in fails only at the internet address | Its redirect URI is missing in the app registration: run **Set it up for me** again (Admin → Microsoft sign-in). |
+| Microsoft says the redirect URI doesn't match (AADSTS50011) | The internet address's redirect URI isn't in the app registration: run **Set it up for me** again (Admin → Microsoft sign-in), or add it by hand. |
+| **Sign in with Microsoft** inside the office goes to the internet address, which doesn't open | Remote access works from outside, but not from inside: the office firewall or DNS blocks the internet address. Allow it, or turn remote access off to bring Microsoft sign-in back to the office address. |
 
 ## Phase 4: the Teams bot
 

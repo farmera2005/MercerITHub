@@ -128,6 +128,12 @@ function StatusPanel({ view }: { view: TunnelView }) {
             </span>
           )}
         </dd>
+        <dt className="text-muted-foreground">Microsoft sign-in</dt>
+        <dd data-testid="tunnel-microsoft" data-here={String(view.microsoftAtInternet)}>
+          {view.microsoftAtInternet
+            ? `At ${view.internetUrl}, over Cloudflare's HTTPS. The sign-in page inside the office sends people there.`
+            : `Moves to ${view.internetUrl} after the first visit through the tunnel. Until then, at the office address.`}
+        </dd>
       </dl>
       {error && <p className="text-danger text-sm">{error}</p>}
       {checks && (
@@ -273,7 +279,7 @@ export function TunnelForm({ view }: { view: TunnelView }) {
     if (!res.ok) return setError(res.fieldErrors ? Object.values(res.fieldErrors).join(" ") : res.error);
     setSaved(
       res.data.enabled
-        ? "Saved. Remote access is on: the connector starts within a few seconds. When the status says Connected, select Continue in Cloudflare."
+        ? "Saved. Remote access is on: the connector starts within a few seconds. When the status says Connected, select Continue in Cloudflare. Microsoft sign-in moves to the internet address after the first visit through it."
         : "Saved.",
     );
     router.refresh();
@@ -287,9 +293,10 @@ export function TunnelForm({ view }: { view: TunnelView }) {
         <Alert data-testid="tunnel-entra-redirect">
           <AlertDescription>
             <span>
-              Microsoft sign-in at the internet address needs it as a redirect URI in the app registration:{" "}
-              <CopyValue value={view.entraRedirectUri} />. Run <strong>Set it up for me</strong> again in Admin →
-              Microsoft sign-in to add it, or add it there by hand.
+              With remote access on, Microsoft sign-in happens at the internet address, so Microsoft needs its redirect
+              URI in the app registration: <CopyValue value={view.entraRedirectUri} />. Run{" "}
+              <strong>Set it up for me</strong> again in Admin → Microsoft sign-in to add it, or add it there by hand
+              (Authentication, platform Web), before the first visit through the tunnel.
             </span>
           </AlertDescription>
         </Alert>

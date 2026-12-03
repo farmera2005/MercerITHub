@@ -9,7 +9,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { config } from "@/server/config";
 import { entraReady, loadEntraSettings } from "@/server/entra";
 import { breakGlassAllowedFor } from "@/server/breakglass-policy";
-import { appUrls, requestHost, requestOrigin, urlForHost } from "@/server/site";
+import {
+  appUrls,
+  loadSiteSettings,
+  microsoftSignInElsewhere,
+  requestHost,
+  requestOrigin,
+  urlForHost,
+} from "@/server/site";
 import { getActor } from "@/server/session";
 import { installClaimable } from "@/features/admin/first-run";
 import { adActive, loadAdSettings } from "@/features/integrations/ad/settings";
@@ -31,7 +38,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   if (await getActor()) redirect("/");
   // A brand-new install: the first visitor creates the admin account (decision 25).
   if (await installClaimable()) redirect("/welcome");
-  const { error } = await searchParams;
+  const { error, with: start } = await searchParams;
   const errorCode = typeof error === "string" ? error : undefined;
   const c = config();
   const h = await headers();
@@ -43,6 +50,8 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const here = urls ? urlForHost(urls, h) : undefined;
   const wrongAddress = !!urls && !!requestHost(h) && !here;
   const showBreakGlass = await breakGlassAllowedFor(h);
+  // With remote access working, Microsoft sign-in happens at the internet address (decision 44).
+  const microsoftElsewhere = microsoftSignInElsewhere(await loadSiteSettings(), h);
   // Network (AD) accounts are the main way in once AD is on (decision 34); Microsoft stays an option.
   const [adOn, entraOn] = await Promise.all([loadAdSettings().then(adActive), loadEntraSettings().then(entraReady)]);
 
@@ -85,7 +94,13 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
                   <span className="bg-border h-px flex-1" />
                 </div>
               )}
-              {entraOn && <MicrosoftSignInButton appUrl={here ?? requestOrigin(h) ?? ""} />}
+              {entraOn && (
+                <MicrosoftSignInButton
+                  appUrl={here ?? requestOrigin(h) ?? ""}
+                  elsewhere={microsoftElsewhere}
+                  autoStart={start === "microsoft" && !errorCode}
+                />
+              )}
             </>
           ) : (
             <Alert data-testid="entra-not-configured">

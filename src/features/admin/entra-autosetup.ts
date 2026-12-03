@@ -137,9 +137,10 @@ export interface AutoSetupStart {
 
 export async function startEntraAutoSetup(actor: Actor, baseUrl: string): Promise<AutoSetupStart> {
   assertCan(actor, "admin.settings");
-  if (!addressAccepted(baseUrl))
+  // With remote access on, Microsoft sign-in uses the internet address, which is always HTTPS.
+  if (!addressAccepted(baseUrl) && !(await loadSiteSettings()).internetUrl)
     throw new BadRequestError(
-      "Microsoft only accepts an https:// address for sign-in. Set up the address and HTTPS first (Admin → Address and HTTPS).",
+      "Microsoft only accepts an https:// address for sign-in. Set up HTTPS first (Admin → Address and HTTPS), or remote access (Admin → Remote access).",
     );
   const s = await loadEntraSettings();
   // A tenant set on the server is the one to set up; otherwise whichever the admin signs in to.
@@ -418,9 +419,14 @@ export async function applyEntraAutoSetup(actor: Actor): Promise<{ steps: AutoSe
       if (list?.value[0]) app = App.parse(list.value[0]);
     }
 
-    // The site's address and, with remote access on, its internet address (decision 44).
+    // The address the Admin is at and, with remote access on, the internet address, where Microsoft
+    // sign-in happens (decision 44); each only if Microsoft accepts it (https).
     const internetUrl = (await loadSiteSettings()).internetUrl;
-    const ours = [...new Set([...redirectUris(s.baseUrl), ...(internetUrl ? redirectUris(internetUrl) : [])])];
+    const ours = [
+      ...new Set(
+        [s.baseUrl, internetUrl].filter((u): u is string => !!u && addressAccepted(u)).flatMap((u) => redirectUris(u)),
+      ),
+    ];
     const redirects = [...new Set([...(app?.web?.redirectUris ?? []), ...ours])];
     const roles = [
       ...(app?.appRoles ?? []).filter((r) => !APP_ROLES.some((x) => x.value === r.value)),
