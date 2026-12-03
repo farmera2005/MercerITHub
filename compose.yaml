@@ -8,7 +8,8 @@
 # a TLS-inspecting firewall, its CA. APP_URL / BREAKGLASS_* / ENTRA_* there override the app's own
 # settings (development, the trial, tests).
 #
-# Only Caddy publishes ports. Data lives under ${ITHUB_ROOT} (default /srv/ithub) on the
+# Only Caddy publishes ports. The tunnel connector (Admin → Remote access, decision 44) only makes
+# outbound connections to Cloudflare, and can reach nothing here but Caddy. Data lives under ${ITHUB_ROOT} (default /srv/ithub) on the
 # LUKS-encrypted data disk; Veeam backs up the VM including ${ITHUB_ROOT}/backups.
 
 name: ithub
@@ -59,6 +60,8 @@ services:
     # The app writes this config from Admin → Address and HTTPS; --watch reloads it on change.
     # Until then it's plain HTTP (docker/caddy/Caddyfile, copied there by compose-init.sh).
     command: ["caddy", "run", "--config", "/etc/caddy/live/Caddyfile", "--adapter", "caddyfile", "--watch"]
+    # tunnel: the Cloudflare Tunnel connector reaches Caddy's tunnel listener (:8080, not published).
+    networks: [default, tunnel]
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
@@ -81,15 +84,34 @@ services:
     environment:
       <<: *app-env
       CADDY_CONFIG_DIR: /caddy-config # where it writes Caddy's config (Admin → Address and HTTPS)
+      TUNNEL_DIR: /tunnel # where it writes the tunnel token for the connector (Admin → Remote access)
     secrets: [db_password, auth_secret, app_encryption_key, entra_client_secret]
     volumes:
       - ${ITHUB_ROOT:-/srv/ithub}/data/files:/data/files
       - ${ITHUB_ROOT:-/srv/ithub}/data/caddy-config:/caddy-config
+      - ${ITHUB_ROOT:-/srv/ithub}/data/tunnel:/tunnel
     depends_on:
       migrate:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    logging: *logging
+
+  # The Cloudflare Tunnel connector (Admin → Remote access, decision 44). Idle until IT Hub writes a
+  # tunnel token; then it runs cloudflared, which connects out to Cloudflare (port 7844) and sends
+  # the internet address's requests to Caddy's tunnel listener. On its own network with Caddy only,
+  # so those requests can't go around Caddy and its Cloudflare Access check.
+  tunnel:
+    build:
+      <<: *app-build
+      target: tunnel
+    image: ithub-tunnel:${APP_VERSION:-dev}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [tunnel]
+    volumes:
+      - ${ITHUB_ROOT:-/srv/ithub}/data/tunnel:/tunnel
     logging: *logging
 
   worker:
@@ -225,6 +247,11 @@ services:
 
 volumes:
   clamav-db:
+
+networks:
+  default:
+  # Caddy and the tunnel connector only. Not internal: the connector connects out to Cloudflare.
+  tunnel:
 
 secrets:
   db_password:

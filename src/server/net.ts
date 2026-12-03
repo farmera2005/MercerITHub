@@ -32,3 +32,12 @@ export function clientIp(headers: Headers): string | undefined {
   if (xff) return xff.split(",")[0]?.trim() || undefined;
   return headers.get("x-real-ip") ?? undefined;
 }
+
+/**
+ * The request came from Cloudflare, through the tunnel (decision 44). Caddy refuses these headers
+ * on its normal listener (421), so requests from inside the network never carry them; a client
+ * that sends them anyway only loses break-glass.
+ */
+export function viaCloudflare(headers: Headers): boolean {
+  return headers.has("cf-connecting-ip") || headers.has("cf-ray");
+}

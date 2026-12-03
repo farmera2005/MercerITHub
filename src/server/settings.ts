@@ -22,6 +22,15 @@ const hostname = z
     /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|\d{1,3}(?:\.\d{1,3}){3})$/,
     "Enter a host name like ithub.example.com (no https://, no path), or an IP address.",
   );
+/** A DNS name with at least one dot (an internet address can't be an IP address). */
+const dnsName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
+    "Enter a host name like ithub.example.com (no https://, no path).",
+  );
 const cidr = z
   .string()
   .trim()
@@ -31,6 +40,25 @@ export const settingDefinitions = {
   // The site's address and HTTPS (server/site.ts; APP_URL in .env wins). Caddy follows these.
   "site.host": { schema: z.union([z.literal(""), hostname]), default: "" },
   "site.tls": { schema: z.enum(["none", "custom", "internal"]), default: "none" as const },
+  // Remote access through a Cloudflare Tunnel, behind Cloudflare Access (decision 44; the tunnel
+  // token is a stored secret). The internet address may equal site.host or be a second name.
+  "tunnel.enabled": { schema: z.boolean(), default: false },
+  "tunnel.host": { schema: z.union([z.literal(""), dnsName]), default: "" },
+  /** The Zero Trust team domain, e.g. mercerlandmark.cloudflareaccess.com: who signs Access tokens. */
+  "tunnel.accessTeam": {
+    schema: z.union([
+      z.literal(""),
+      z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/, "Enter the team domain."),
+    ]),
+    default: "",
+  },
+  /** The Access application's Application Audience (AUD) tag: tokens must be for this app. */
+  "tunnel.accessAud": {
+    schema: z.union([z.literal(""), z.string().regex(/^[a-f0-9]{64}$/, "Enter the 64-character AUD tag.")]),
+    default: "",
+  },
+  /** Links in emails and notifications use the internet address, which works from anywhere. */
+  "tunnel.linksUseInternet": { schema: z.boolean(), default: true },
   // Where the break-glass admin may sign in from (decision 8; BREAKGLASS_ALLOWED_CIDRS wins).
   "breakglass.allowedCidrs": { schema: z.array(cidr).max(50), default: [] as string[] },
   // Microsoft sign-in, when the installer didn't set them (.env wins; see server/entra.ts).

@@ -21,8 +21,8 @@ import { breakGlassPolicy } from "./breakglass-policy";
 import { entraDiscoveryUrl, entraReady, loadEntraSettings, NO_ENTRA, type EntraSettings } from "./entra";
 import { logger } from "./logger";
 import { mutate } from "./mutate";
-import { cidrList, clientIp, ipInList } from "./net";
-import { appUrl, requestOrigin } from "./site";
+import { cidrList, clientIp, ipInList, viaCloudflare } from "./net";
+import { appUrls, requestOrigin } from "./site";
 
 export const ENTRA_PROVIDER_ID = "entra";
 export const SESSION_IDLE_SECONDS = 8 * 3600;
@@ -172,8 +172,41 @@ async function applyEntraSignIn(userId: string, tenantId: string): Promise<void>
   });
 }
 
-function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: string }) {
-  const { entra, url } = opts;
+/**
+ * Where Better Auth serves: one address (static), the site's address plus the internet address
+ * of the Cloudflare Tunnel (decision 44: either host, each with its own redirect URI and cookies),
+ * or, before an address is enforced, whatever host the browser used.
+ */
+function baseUrlOptions(urls: string[] | undefined) {
+  if (urls?.length === 1) {
+    const url = urls[0]!;
+    return { baseURL: url, trustedOrigins: [url], advanced: {} };
+  }
+  if (urls?.length) {
+    const allHttps = urls.every((u) => u.startsWith("https://"));
+    return {
+      baseURL: {
+        allowedHosts: urls.map((u) => new URL(u).host),
+        protocol: allHttps ? ("https" as const) : ("auto" as const),
+      },
+      trustedOrigins: urls,
+      // X-Forwarded-Host/Proto come from Caddy, the only way in; one cookie name for both hosts.
+      advanced: { trustedProxyHeaders: true, useSecureCookies: allHttps },
+    };
+  }
+  return {
+    baseURL: { allowedHosts: ["*"], protocol: "auto" as const },
+    trustedOrigins: (request?: Request) => [request ? requestOrigin(request.headers) : undefined],
+    // No enforced address yet: plain cookie names, so a session works over HTTP and HTTPS alike
+    // and survives saving an HTTPS address mid-setup; X-Forwarded-Proto/Host come from Caddy,
+    // the only way in. With the address enforced: Secure "__Secure-" cookies for HTTPS.
+    advanced: { useSecureCookies: false, trustedProxyHeaders: true },
+  };
+}
+
+function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; urls?: string[] }) {
+  const { entra } = opts;
+  const where = baseUrlOptions(opts.urls);
   const c = config();
   const secret = readSecret("auth_secret");
   if (!secret && c.NODE_ENV === "production") throw new Error("auth_secret is not configured");
@@ -205,10 +238,11 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: st
   return betterAuth({
     appName: c.APP_NAME,
     // Until the address is enforced (a fresh install, and during the setup wizard): whatever host
-    // and scheme the browser used, as Caddy reports them. Afterwards only the address (decision 25).
-    baseURL: url ?? { allowedHosts: ["*"], protocol: "auto" },
+    // and scheme the browser used, as Caddy reports them. Afterwards only the address (decision 25)
+    // and the internet address (decision 44).
+    baseURL: where.baseURL,
     secret: secret ?? "development-only-auth-secret-change-me-0000",
-    trustedOrigins: url ? [url] : (request) => [request ? requestOrigin(request.headers) : undefined],
+    trustedOrigins: where.trustedOrigins,
     database: prismaAdapter(db, { provider: "postgresql" }),
     disabledPaths: DISABLED_PATHS,
     emailAndPassword: { enabled: false },
@@ -224,10 +258,7 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: st
       cookiePrefix: "ithub",
       database: { generateId: "uuid" }, // Prisma's @default(uuid(7)) fills ids
       ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
-      // No enforced address yet: plain cookie names, so a session works over HTTP and HTTPS alike
-      // and survives saving an HTTPS address mid-setup; X-Forwarded-Proto/Host come from Caddy,
-      // the only way in. With the address enforced: Secure "__Secure-" cookies for HTTPS.
-      ...(url ? {} : { useSecureCookies: false, trustedProxyHeaders: true }),
+      ...where.advanced,
     },
     rateLimit: {
       window: 60,
@@ -276,11 +307,13 @@ function createAuth(opts: { forScripts?: boolean; entra: EntraSettings; url?: st
         const ip = requestIp(ctx);
         const username = typeof ctx.body?.username === "string" ? ctx.body.username : undefined;
         const policy = await breakGlassPolicy();
-        if (!policy.enabled || !ipInList(ip, cidrList(policy.allowed))) {
+        // Never through the Cloudflare Tunnel (decision 44), whatever the allowed addresses are.
+        const tunnel = viaCloudflare(ctx.request.headers);
+        if (!policy.enabled || tunnel || !ipInList(ip, cidrList(policy.allowed))) {
           await breakglassEvent("blocked", {
             ip,
             username,
-            reason: policy.enabled ? "ip_not_allowed" : "disabled",
+            reason: !policy.enabled ? "disabled" : tunnel ? "tunnel" : "ip_not_allowed",
           });
           throw new APIError("FORBIDDEN", { message: "Break-glass sign-in is not available here." });
         }
@@ -333,8 +366,10 @@ type Auth = ReturnType<typeof createAuth>;
 const globalForAuth = globalThis as unknown as { __ithubAuth?: { key: string; auth: Auth } };
 
 /** Changes whenever the Microsoft sign-in settings or the address do (the secret only as a hash). */
-function authKey(e: EntraSettings, url: string | undefined): string {
-  return [e.tenantId ?? "", e.clientId ?? "", e.clientSecret ? sha256Hex(e.clientSecret) : "", url ?? ""].join("|");
+function authKey(e: EntraSettings, urls: string[] | undefined): string {
+  return [e.tenantId ?? "", e.clientId ?? "", e.clientSecret ? sha256Hex(e.clientSecret) : "", ...(urls ?? [])].join(
+    "|",
+  );
 }
 
 /**
@@ -342,9 +377,9 @@ function authKey(e: EntraSettings, url: string | undefined): string {
  * the Microsoft sign-in settings or the site's address change, e.g. after the setup wizard saves them.
  */
 export async function getAuth(): Promise<Auth> {
-  const [entra, url] = await Promise.all([loadEntraSettings(), appUrl()]);
-  const key = authKey(entra, url);
-  if (globalForAuth.__ithubAuth?.key !== key) globalForAuth.__ithubAuth = { key, auth: createAuth({ entra, url }) };
+  const [entra, urls] = await Promise.all([loadEntraSettings(), appUrls()]);
+  const key = authKey(entra, urls);
+  if (globalForAuth.__ithubAuth?.key !== key) globalForAuth.__ithubAuth = { key, auth: createAuth({ entra, urls }) };
   return globalForAuth.__ithubAuth.auth;
 }
 
@@ -353,5 +388,5 @@ export async function getAuth(): Promise<Auth> {
  * Next.js cookies, no Entra. It never serves a browser, so its base URL is only nominal.
  */
 export function createScriptAuth() {
-  return createAuth({ forScripts: true, entra: NO_ENTRA, url: "http://localhost" });
+  return createAuth({ forScripts: true, entra: NO_ENTRA, urls: ["http://localhost"] });
 }

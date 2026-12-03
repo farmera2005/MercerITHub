@@ -8,7 +8,7 @@ import { logger } from "@/server/logger";
 import { afterCommit } from "@/server/mutate";
 import { enqueue } from "@/server/queue";
 import { getSetting } from "@/server/settings";
-import { plannedUrl } from "@/server/site";
+import { linkUrl } from "@/server/site";
 import { htmlToText } from "../text";
 import { createMailClient } from "./connection";
 import { buildMime, domainOf, subjectFor } from "./parse";
@@ -60,7 +60,7 @@ ${o.footer ? `<p style="color:#7b8794;font-size:12px;margin-top:24px;border-top:
 
 /** An absolute link into IT Hub, or null while the site has no address yet. */
 export async function absoluteUrl(path: string): Promise<string | null> {
-  const base = await plannedUrl();
+  const base = await linkUrl();
   return base ? `${base}${path}` : null;
 }
 

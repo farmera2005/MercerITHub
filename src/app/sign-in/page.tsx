@@ -9,8 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { config } from "@/server/config";
 import { entraReady, loadEntraSettings } from "@/server/entra";
 import { breakGlassAllowedFor } from "@/server/breakglass-policy";
-import { clientIp } from "@/server/net";
-import { appUrl, requestOrigin } from "@/server/site";
+import { appUrls, requestHost, requestOrigin, urlForHost } from "@/server/site";
 import { getActor } from "@/server/session";
 import { installClaimable } from "@/features/admin/first-run";
 import { adActive, loadAdSettings } from "@/features/integrations/ad/settings";
@@ -37,11 +36,13 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const c = config();
   const h = await headers();
   // Once the site has an address, sign-in only works there (cookies, the redirect URI and the
-  // origin check use it), e.g. not by IP address, or from another computer during a trial.
-  const url = await appUrl();
-  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").toLowerCase();
-  const wrongAddress = !!url && host !== "" && host !== new URL(url).host.toLowerCase();
-  const showBreakGlass = await breakGlassAllowedFor(clientIp(h));
+  // origin check use it) or at its internet address, e.g. not by IP address, or from another
+  // computer during a trial.
+  const urls = await appUrls();
+  const url = urls?.[0];
+  const here = urls ? urlForHost(urls, h) : undefined;
+  const wrongAddress = !!urls && !!requestHost(h) && !here;
+  const showBreakGlass = await breakGlassAllowedFor(h);
   // Network (AD) accounts are the main way in once AD is on (decision 34); Microsoft stays an option.
   const [adOn, entraOn] = await Promise.all([loadAdSettings().then(adActive), loadEntraSettings().then(entraReady)]);
 
@@ -84,7 +85,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
                   <span className="bg-border h-px flex-1" />
                 </div>
               )}
-              {entraOn && <MicrosoftSignInButton appUrl={url ?? requestOrigin(h) ?? ""} />}
+              {entraOn && <MicrosoftSignInButton appUrl={here ?? requestOrigin(h) ?? ""} />}
             </>
           ) : (
             <Alert data-testid="entra-not-configured">

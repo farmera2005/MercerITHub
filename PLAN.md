@@ -122,7 +122,7 @@ Unit tests sit next to the code (`*.test.ts`). Service tests run against a throw
 
 | Service | Image | Notes |
 |---------|-------|-------|
-| `caddy` | `caddy:2` (official, not built; decision 26) | The only service with published ports (443, plus 80 to redirect). TLS from your own certificate or Caddy's own CA, set in Admin → Address and HTTPS (decisions 25 and 26). In Phase 4, `/api/teams/messages` becomes the only path exposed to the internet. |
+| `caddy` | `caddy:2` (official, not built; decision 26) | The only service with published ports (443, plus 80 to redirect). TLS from your own certificate or Caddy's own CA, set in Admin → Address and HTTPS (decisions 25 and 26). With remote access on (decision 44), a listener on :8080 for the Cloudflare Tunnel, not published, that checks each request's Cloudflare Access token with IT Hub. In Phase 4, `/api/teams/messages` becomes the only path that skips Access. |
 | `web` | built: `app.Dockerfile` target `web` | Next.js standalone server. Non-root, read-only root filesystem. |
 | `worker` | built: target `worker` | BullMQ workers and scheduled jobs. |
 | `migrate` | built: target `migrate` | One-shot `prisma migrate deploy`. `web` and `worker` wait until it completes successfully. |
@@ -130,6 +130,7 @@ Unit tests sit next to the code (`*.test.ts`). Service tests run against a throw
 | `redis` | `redis:8-alpine` | AOF on. Not published. |
 | `clamav` | `clamav/clamav:stable` | clamd on the internal network. freshclam updates definitions. |
 | `gotenberg` | `gotenberg/gotenberg:8` | HTML to PDF. Internal only. |
+| `tunnel` | built: target `tunnel` (cloudflared from Cloudflare's image, and a small supervisor) | The Cloudflare Tunnel connector (decision 44). Idle until IT Hub writes a tunnel token (Admin → Remote access). On its own network with Caddy only; connects out to Cloudflare. |
 | `backup` | built: Postgres 18 client tools + supercronic | 01:30 `pg_basebackup`, 02:00 `pg_dump -Fc`, 02:30 files snapshot (rsync with hard links), then pruning. Writes status to `system_state`. |
 
 Dev profile adds: `oidc` (the Entra stand-in), `bookstack` + `bookstack-db` (a pre-v23 BookStack seeded with fixture content), and published ports for local debugging.
@@ -2857,6 +2858,22 @@ Owner's request (2026-12-03): sign in once with a Microsoft admin account and ha
 
 - [x] The service, the Graph stand-in (device code, applications, service principals, consent, secrets, groups), database tests.
 - [x] "Set it up for me" in Admin → Microsoft sign-in and the wizard step, with the manual steps folded underneath; the secret's expiry shown; Playwright; docs.
+
+### 10.8 Remote access through a Cloudflare Tunnel (decision 44)
+
+Owner's request (2026-12-03): the whole site, behind Cloudflare Access; the owner sets it up in Cloudflare and pastes a tunnel token. How it fits together:
+
+- **Admin → Remote access** (`src/features/admin/tunnel.ts`): the Cloudflare dashboard steps with the values to enter (the public hostname, service `caddy:8080`, the Access application), and a form for the token (found in a pasted install command too), the internet address, the team domain and the AUD tag. The token is a stored secret (`cloudflare_tunnel_token`); the rest are `tunnel.*` settings.
+- **The connector** (`docker/tunnel/supervisor.mjs`, compose service `tunnel`): IT Hub writes the token to `/srv/ithub/data/tunnel/token`; the supervisor starts, restarts or stops cloudflared to match, and writes `status.json` (connected, why not), which the Admin page and the health check show. The container is on the `tunnel` network with Caddy only.
+- **Caddy** (`caddyfile.ts`): with remote access on, a listener on :8080 (not published) runs `forward_auth` against `/api/tunnel/check`, then passes the request on with the visitor's address (`Cf-Connecting-Ip`) and `https`. The normal listeners answer 421 to anything carrying Cloudflare's headers.
+- **The check** (`cloudflare-access.ts`): the `Cf-Access-Jwt-Assertion` token must be signed by the team's keys (fetched from `https://<team>/cdn-cgi/access/certs` and cached), for the configured AUD, unexpired, and the request for the internet address. The last visit and the last refusal are recorded for the Admin page.
+- **Two addresses** (`server/site.ts`): `appUrls()` returns the site's address and the internet address. Better Auth then serves both hosts (dynamic base URL), the origin check accepts both, the Microsoft redirect URIs include both ("Set it up for me" adds them), and links in emails use the internet address unless unticked.
+
+- [x] Settings, stored secret, Access check, Caddy listener, two addresses; database and unit tests (the supervisor with a stand-in cloudflared; tokens from a Cloudflare Access stand-in, `docker/dev/cloudflare`).
+- [x] The connector container and compose service; checked with the real cloudflared image (bad and well-formed tokens, read-only filesystem).
+- [x] Admin → Remote access, health check, Entra redirect URIs; Playwright; docs (`docs/deploy/cloudflare-tunnel.md`).
+- [x] Break-glass sign-in is refused for any request from Cloudflare, whatever addresses it's allowed from.
+- [x] Full stack in Docker (`install.sh`): the token reaches the connector (mode 0600) and the :8080 listener opens. From the tunnel network: a valid Access token gets the app; no token, another AUD or another host gets the refusal page (403); plain http is redirected to https; Caddy's normal listener answers 421. The web container and Postgres can't be reached from that network. The health check shows the connector's error. Turning it off removes the token and the listener and stops cloudflared. The token is in no log. A real connection to Cloudflare is left for the owner's server (this sandbox has no DNS for Cloudflare).
 
 ## 11. Sign-in with Active Directory (decision 34)
 

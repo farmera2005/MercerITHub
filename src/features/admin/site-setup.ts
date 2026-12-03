@@ -110,7 +110,7 @@ export async function saveSiteSettings(actor: Actor, raw: SaveSiteInput): Promis
   return getSiteSetup();
 }
 
-async function writeAtomically(path: string, content: string): Promise<void> {
+export async function writeAtomically(path: string, content: string): Promise<void> {
   const tmp = `${path}.tmp`;
   await writeFile(tmp, content, { mode: 0o600 });
   await rename(tmp, path);
@@ -142,13 +142,14 @@ export async function writeCaddyConfig(): Promise<{ written: boolean }> {
     host: s.host,
     tls: s.tls,
     redirectHttp: !!setup.completedAt,
+    tunnel: !!s.internetUrl,
   });
   const path = join(dir, "Caddyfile");
   const current = await readFile(path, "utf8").catch(() => "");
   if (current === caddyfile) return { written: false };
   await writeAtomically(path, caddyfile);
   await chmod(path, 0o644).catch(() => undefined);
-  logger.info({ host: s.host, tls: s.tls }, "Caddy config written");
+  logger.info({ host: s.host, tls: s.tls, tunnel: !!s.internetUrl }, "Caddy config written");
   return { written: true };
 }
 

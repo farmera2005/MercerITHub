@@ -23,6 +23,8 @@ export const STORED_SECRET_NAMES = [
   "email_password",
   "email_smtp_password",
   "email_refresh_token",
+  // The Cloudflare Tunnel token (decision 44): the connector container runs the tunnel with it.
+  "cloudflare_tunnel_token",
 ] as const;
 export type StoredSecretName = (typeof STORED_SECRET_NAMES)[number];
 

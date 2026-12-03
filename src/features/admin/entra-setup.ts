@@ -15,7 +15,7 @@ import {
 } from "@/server/entra";
 import { afterCommit, mutate, unchanged } from "@/server/mutate";
 import { clearSettingsCache, getSetting, getSettingFresh, writeSetting } from "@/server/settings";
-import { baseUrlFor } from "@/server/site";
+import { baseUrlFor, loadSiteSettings } from "@/server/site";
 import { setStoredSecret } from "@/server/stored-secrets";
 import { SaveEntraSettingsInput } from "./schemas";
 
@@ -37,6 +37,8 @@ export interface EntraSetupView {
   standIn: boolean;
   /** When the client secret IT Hub created expires (automatic setup), ISO; "" when unknown. */
   secretExpiresAt: string;
+  /** With remote access on (decision 44), the internet address's redirect URI, when it's another host. */
+  internetRedirectUri?: string;
   /** Active Directory sign-in is on: roles come from AD groups, so Entra role assignments aren't needed. */
   adEnabled: boolean;
 }
@@ -44,11 +46,12 @@ export interface EntraSetupView {
 /** `requestHeaders`: for the addresses to show before the site's own address is set. */
 export async function getEntraSetup(requestHeaders?: Headers): Promise<EntraSetupView> {
   invalidateEntraSettings();
-  const [s, base, secretExpiresAt, adEnabled] = await Promise.all([
+  const [s, base, secretExpiresAt, adEnabled, site] = await Promise.all([
     loadEntraSettings(),
     baseUrlFor(requestHeaders),
     getSettingFresh("entra.secretExpiresAt"),
     getSetting("ad.enabled"),
+    loadSiteSettings(),
   ]);
   const c = config();
   const url = base ? new URL(base) : undefined;
@@ -59,6 +62,10 @@ export async function getEntraSetup(requestHeaders?: Headers): Promise<EntraSetu
     source: s.source,
     ready: entraReady(s),
     redirectUri: url ? new URL("/api/auth/callback/entra", url).href : "",
+    internetRedirectUri:
+      site.internetUrl && (!url || new URL(site.internetUrl).host !== url.host)
+        ? new URL("/api/auth/callback/entra", site.internetUrl).href
+        : undefined,
     signInUrl: url ? new URL("/sign-in", url).href : "/sign-in",
     addressOk: !!url && (url.protocol === "https:" || url.hostname === "localhost"),
     appRoles: Object.keys(APP_ROLE_MAP),

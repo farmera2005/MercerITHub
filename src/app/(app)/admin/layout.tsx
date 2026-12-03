@@ -6,6 +6,7 @@ import { requireActor } from "@/server/session";
 const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
   { href: "/setup", label: "Setup wizard", permission: "admin.settings" },
   { href: "/admin/address", label: "Address and HTTPS", permission: "admin.settings" },
+  { href: "/admin/remote-access", label: "Remote access", permission: "admin.settings" },
   { href: "/admin/active-directory", label: "Active Directory", permission: "admin.settings" },
   { href: "/admin/microsoft", label: "Microsoft sign-in", permission: "admin.settings" },
   { href: "/admin/email", label: "Email", permission: "admin.settings" },

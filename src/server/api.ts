@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import type { Actor } from "./actor";
-import { appUrl, requestOrigin } from "./site";
+import { appUrls, requestOrigin } from "./site";
 import { AppError, ForbiddenError, UnauthorizedError, ValidationError } from "./errors";
 import { logger } from "./logger";
 import { runWithRequestContext, type RequestContext } from "./request-context";
@@ -148,14 +148,15 @@ async function readJson(request: NextRequest): Promise<unknown> {
 }
 
 /**
- * Cookie-authenticated writes must come from our own origin (CSRF defence): the site's address,
- * or before one is set (a fresh install), the host the request itself came in on.
+ * Cookie-authenticated writes must come from our own origin (CSRF defence): the site's address or
+ * its internet address (decision 44), or before one is set (a fresh install), the host the
+ * request itself came in on.
  */
 export async function assertSameOrigin(request: Request): Promise<void> {
   const origin = request.headers.get("origin");
-  const url = await appUrl();
-  const expected = url ? new URL(url).origin : requestOrigin(request.headers);
-  if (!origin || origin !== expected) throw new ForbiddenError("Cross-origin request rejected.");
+  const urls = await appUrls();
+  const expected = urls ? urls.map((u) => new URL(u).origin) : [requestOrigin(request.headers)];
+  if (!origin || !expected.includes(origin)) throw new ForbiddenError("Cross-origin request rejected.");
 }
 
 export function toProblemResponse(err: unknown, instance?: string): Response {

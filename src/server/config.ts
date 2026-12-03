@@ -55,6 +55,13 @@ const ConfigSchema = z.object({
   /** Where the app writes Caddy's configuration (a volume Caddy watches). Unset: not behind our Caddy. */
   CADDY_CONFIG_DIR: z.string().optional(),
   CADDY_HOST: z.string().default("caddy"),
+  /**
+   * Where the app writes the Cloudflare Tunnel token for the connector container (decision 44), a
+   * folder they share. Unset: IT Hub doesn't run the connector here (development, tests).
+   */
+  TUNNEL_DIR: z.string().optional(),
+  /** Cloudflare Access's signing keys: the stand-in in tests. Never set in production. */
+  CLOUDFLARE_ACCESS_CERTS_URL: z.url().optional(),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().default("redis://localhost:6379"),

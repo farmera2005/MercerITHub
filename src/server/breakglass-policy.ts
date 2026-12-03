@@ -1,7 +1,7 @@
 import "server-only";
 import { config, type Config } from "./config";
 import { db } from "./db";
-import { cidrList, ipInList } from "./net";
+import { cidrList, clientIp, ipInList, viaCloudflare } from "./net";
 
 export interface BreakGlassPolicy {
   /** Break-glass sign-in is offered at all. */
@@ -35,8 +35,12 @@ export async function breakGlassPolicy(c: Config = config()): Promise<BreakGlass
   };
 }
 
-/** Break-glass sign-in is offered to this address. */
-export async function breakGlassAllowedFor(ip: string | undefined): Promise<boolean> {
+/**
+ * Break-glass sign-in is offered to this request: from an allowed address, and never through the
+ * Cloudflare Tunnel (decision 44), whatever the allowed addresses are.
+ */
+export async function breakGlassAllowedFor(headers: Headers): Promise<boolean> {
+  if (viaCloudflare(headers)) return false;
   const p = await breakGlassPolicy();
-  return p.enabled && ipInList(ip, cidrList(p.allowed));
+  return p.enabled && ipInList(clientIp(headers), cidrList(p.allowed));
 }

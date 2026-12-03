@@ -3,6 +3,7 @@ import {
   AD_HTTP_PORT,
   AD_PORT,
   AI_PORT,
+  CF_ACCESS_PORT,
   CLAMD_PORT,
   E2E_BASE_URL,
   E2E_ENV,
@@ -69,6 +70,12 @@ export default defineConfig({
       url: `http://localhost:${GRAPH_PORT}/healthz`,
       reuseExistingServer: !process.env.CI,
       env: { GRAPH_PORT: String(GRAPH_PORT), GRAPH_MAILBOXES: E2E_MAILBOX },
+    },
+    {
+      command: "node docker/dev/cloudflare/server.mjs",
+      url: `http://localhost:${CF_ACCESS_PORT}/healthz`,
+      reuseExistingServer: !process.env.CI,
+      env: { CF_ACCESS_PORT: String(CF_ACCESS_PORT) },
     },
     {
       command: `node tests/fake-clamd.mjs ${CLAMD_PORT}`,

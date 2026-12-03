@@ -8,6 +8,7 @@ import { db } from "@/server/db";
 import { invalidateEntraSettings, loadEntraSettings } from "@/server/entra";
 import { BadRequestError } from "@/server/errors";
 import { clearSettingsCache, getSetting } from "@/server/settings";
+import { invalidateSiteSettings } from "@/server/site";
 import {
   APP_TAG,
   applyEntraAutoSetup,
@@ -85,6 +86,7 @@ beforeEach(async () => {
   await ensureSystemUsers();
   await bootstrap();
   clearSettingsCache();
+  invalidateSiteSettings();
   await fetch(`${URL_}/_test/reset`, { method: "POST" });
   const u = await db.user.create({ data: { email: "ada@ithub.test", name: "Ada", roles: ["ADMIN"] } });
   admin = {
@@ -165,6 +167,24 @@ describe("Set it up for me", () => {
     const app = (await entra()).apps.find((a) => a.appId === "ithub-dev")!;
     expect(app.web.redirectUris).toContain(`${BASE}/api/auth/callback/entra`);
     expect(app.passwordCredentials).toHaveLength(0);
+  });
+
+  it("adds the internet address's redirect addresses when remote access is on (decision 44)", async () => {
+    for (const [key, value] of Object.entries({
+      "tunnel.enabled": true,
+      "tunnel.host": "hub.example.net",
+    }))
+      await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    invalidateSiteSettings();
+    await signIn();
+    const r = await applyEntraAutoSetup(admin);
+    const app = (await entra()).apps.find((a) => a.appId === r.appId)!;
+    expect(app.web.redirectUris).toEqual([
+      `${BASE}/api/auth/callback/entra`,
+      `${BASE}/api/email/connect/callback`,
+      "https://hub.example.net/api/auth/callback/entra",
+      "https://hub.example.net/api/email/connect/callback",
+    ]);
   });
 
   it("explains when the account isn't allowed to register apps", async () => {

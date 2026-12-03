@@ -4,4 +4,7 @@ export async function register() {
   // Caddy's config follows the Address and HTTPS settings in the database (e.g. after a restore).
   const { ensureCaddyConfig } = await import("@/features/admin/site-setup");
   await ensureCaddyConfig();
+  // The Cloudflare Tunnel connector's token follows Admin → Remote access the same way.
+  const { ensureTunnelConfig } = await import("@/features/admin/tunnel");
+  await ensureTunnelConfig();
 }

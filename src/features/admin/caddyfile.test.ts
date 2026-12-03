@@ -30,6 +30,31 @@ describe("Caddy config from Address and HTTPS", () => {
   });
 });
 
+describe("Cloudflare Tunnel (decision 44)", () => {
+  it("adds the tunnel listener only while remote access is on", () => {
+    const off = renderCaddyfile({ host: "ithub.example.com", tls: "internal", redirectHttp: true });
+    expect(off).not.toContain("http://:8080 {");
+    for (const on of [
+      renderCaddyfile({ host: "ithub.example.com", tls: "internal", redirectHttp: true, tunnel: true }),
+      renderCaddyfile({ host: "", tls: "none", redirectHttp: false, tunnel: true }),
+    ]) {
+      const block = on.slice(on.indexOf("http://:8080 {"));
+      expect(block).toContain("forward_auth web:3000 {\n\t\turi /api/tunnel/check");
+      // The visitor's own address and https, whatever the request claimed.
+      expect(block).toContain("header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}");
+      expect(block).toContain("header_up X-Forwarded-Proto https");
+      expect(block).not.toContain("import app"); // the app snippet refuses Cloudflare traffic
+    }
+  });
+
+  it("refuses Cloudflare traffic on the normal listeners, where it would skip the Access check", () => {
+    const out = renderCaddyfile({ host: "ithub.example.com", tls: "internal", redirectHttp: false });
+    const app = out.slice(out.indexOf("(app) {"), out.indexOf("reverse_proxy"));
+    expect(app).toMatch(/@cloudflare expression \{header\.Cf-Ray\} != "" \|\| \{header\.Cf-Connecting-Ip\} != ""/);
+    expect(app).toMatch(/respond @cloudflare ".*http:\/\/caddy:8080.*" 421/);
+  });
+});
+
 describe("docker/caddy/Caddyfile", () => {
   it("is what the app writes for a fresh install (compose-init.sh seeds Caddy's config with it)", async () => {
     const { readFileSync } = await import("node:fs");

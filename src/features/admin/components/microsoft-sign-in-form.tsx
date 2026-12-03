@@ -27,6 +27,13 @@ function RegistrationSteps({ view }: { view: EntraSetupView }) {
         ) : (
           "set the site's address first"
         )}
+        {view.internetRedirectUri && (
+          <>
+            {" "}
+            and, for remote access, a second one:{" "}
+            <CopyValue value={view.internetRedirectUri} label="internet-redirect-uri" />
+          </>
+        )}
       </li>
       <li>
         <strong>Certificates &amp; secrets</strong> → New client secret (24 months). Copy its <em>Value</em>.

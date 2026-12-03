@@ -1,8 +1,13 @@
 # syntax=docker/dockerfile:1.7
-# Mercer Landmark IT Hub — one Dockerfile; targets web, worker, migrate (and oidc-dev for trials).
+# Mercer Landmark IT Hub — one Dockerfile; targets web, worker, migrate, tunnel (and oidc-dev for trials).
 #   docker compose build   (see compose.yaml)
 ARG DOCKERHUB_PREFIX=docker.io/
 ARG NODE_IMAGE=${DOCKERHUB_PREFIX}library/node:24-bookworm-slim
+# Cloudflare's own cloudflared image: the tunnel target copies its (static) binary. Pinned; update
+# it with the rest of the stack.
+ARG CLOUDFLARED_IMAGE=${DOCKERHUB_PREFIX}cloudflare/cloudflared:2026.11.1
+
+FROM ${CLOUDFLARED_IMAGE} AS cloudflared
 
 # ── base: Node 24 + pnpm
 FROM ${NODE_IMAGE} AS base
@@ -80,6 +85,19 @@ COPY --from=build --chown=node:node /app/prisma ./prisma
 COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
 USER node
 CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node --enable-source-maps dist/scripts/bootstrap.mjs"]
+
+# ── tunnel: the Cloudflare Tunnel connector (decision 44). cloudflared, run by a small supervisor
+# with the token IT Hub writes from Admin → Remote access. Doesn't need the app build.
+FROM ${NODE_IMAGE} AS tunnel
+ENV ITHUB_SERVICE=tunnel TUNNEL_DIR=/tunnel
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+COPY docker/tunnel/supervisor.mjs /app/supervisor.mjs
+WORKDIR /app
+USER node
+# Healthy while the supervisor writes its status (every 5 s); the tunnel's own state is in it.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "const s=JSON.parse(require('fs').readFileSync(process.env.TUNNEL_DIR+'/status.json','utf8'));process.exit(Date.now()-Date.parse(s.at)<30000?0:1)"
+CMD ["node", "/app/supervisor.mjs"]
 
 # ── oidc-dev: the Entra ID and Graph mail stand-ins for trials and development (compose.dev.yaml). Not used in
 # production. Reuses the deps layer (oidc-provider is a dev dependency).

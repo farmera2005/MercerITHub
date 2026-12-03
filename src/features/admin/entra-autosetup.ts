@@ -7,6 +7,7 @@ import type { Actor } from "@/server/actor";
 import { audit } from "@/server/audit";
 import { assertCan } from "@/server/authz";
 import { config } from "@/server/config";
+import { loadSiteSettings } from "@/server/site";
 import { decrypt, encrypt } from "@/server/crypto";
 import { db } from "@/server/db";
 import { invalidateEntraSettings, loadEntraSettings } from "@/server/entra";
@@ -417,7 +418,10 @@ export async function applyEntraAutoSetup(actor: Actor): Promise<{ steps: AutoSe
       if (list?.value[0]) app = App.parse(list.value[0]);
     }
 
-    const redirects = [...new Set([...(app?.web?.redirectUris ?? []), ...redirectUris(s.baseUrl)])];
+    // The site's address and, with remote access on, its internet address (decision 44).
+    const internetUrl = (await loadSiteSettings()).internetUrl;
+    const ours = [...new Set([...redirectUris(s.baseUrl), ...(internetUrl ? redirectUris(internetUrl) : [])])];
+    const redirects = [...new Set([...(app?.web?.redirectUris ?? []), ...ours])];
     const roles = [
       ...(app?.appRoles ?? []).filter((r) => !APP_ROLES.some((x) => x.value === r.value)),
       ...APP_ROLES.map((r) => {
@@ -464,7 +468,7 @@ export async function applyEntraAutoSetup(actor: Actor): Promise<{ steps: AutoSe
       app = App.parse(await g.post("/applications", { displayName: config().APP_NAME, ...body }));
       step("Register the app", "ok", `${config().APP_NAME} (${app.appId})`);
     }
-    step("Redirect addresses", "ok", redirectUris(s.baseUrl).join(", "));
+    step("Redirect addresses", "ok", ours.join(", "));
     step("App roles", "ok", APP_ROLES.map((r) => r.value).join(", "));
     step("Optional claims (acct, email)", "ok");
     const appId = app.appId;

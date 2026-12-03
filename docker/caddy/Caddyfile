@@ -12,6 +12,11 @@
 		max_size 60MB
 	}
 
+	# Requests from Cloudflare come in only on the tunnel's listener, which checks the Cloudflare
+	# Access token: here they would skip that check.
+	@cloudflare expression {header.Cf-Ray} != "" || {header.Cf-Connecting-Ip} != ""
+	respond @cloudflare "Cloudflare Tunnel: point the public hostname at http://caddy:8080 (IT Hub, Admin, Remote access)." 421
+
 	# Phase 4 adds the public Teams bot path (/api/teams/messages) here.
 
 	reverse_proxy web:3000 {

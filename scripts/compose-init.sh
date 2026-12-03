@@ -6,18 +6,19 @@ set -euo pipefail
 ROOT="${ITHUB_ROOT:-/srv/ithub}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-mkdir -p "$ROOT"/data/{postgres,redis,files,caddy,caddy-config} "$ROOT"/backups/{base,db,wal,files} "$ROOT"/secrets
+mkdir -p "$ROOT"/data/{postgres,redis,files,caddy,caddy-config,tunnel} "$ROOT"/backups/{base,db,wal,files} "$ROOT"/secrets
 # Caddy's config: the app rewrites it from Admin → Address and HTTPS. Until then, plain HTTP.
 [[ -f "$ROOT/data/caddy-config/Caddyfile" ]] || cp "$REPO/docker/caddy/Caddyfile" "$ROOT/data/caddy-config/Caddyfile"
 if [[ $EUID -eq 0 ]]; then
-  chown -R 1000:1000 "$ROOT/data/files" "$ROOT/data/caddy-config"   # web/worker run as uid 1000 (node)
-  chmod 700 "$ROOT/data/caddy-config"                                 # holds the TLS key, if any
+  # web, worker and the tunnel connector run as uid 1000 (node)
+  chown -R 1000:1000 "$ROOT/data/files" "$ROOT/data/caddy-config" "$ROOT/data/tunnel"
+  chmod 700 "$ROOT/data/caddy-config" "$ROOT/data/tunnel"   # the TLS key and the tunnel token, if any
   chown -R 999:999 "$ROOT/backups/wal"    # postgres (uid 999) archives WAL here
   chmod 700 "$ROOT/secrets"
 else
   # Not root (a trial on a workstation): containers can't be given ownership, so open the
   # folders they write to. Fine for a trial; production runs this as root.
-  chmod 777 "$ROOT/data/files" "$ROOT/backups/wal" "$ROOT/data/caddy-config"
+  chmod 777 "$ROOT/data/files" "$ROOT/backups/wal" "$ROOT/data/caddy-config" "$ROOT/data/tunnel"
   chmod 666 "$ROOT/data/caddy-config/Caddyfile"
 fi
 
