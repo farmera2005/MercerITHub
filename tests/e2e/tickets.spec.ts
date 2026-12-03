@@ -46,7 +46,7 @@ test.describe.serial("tickets: portal and agent workspace", () => {
   });
 
   test("the agent finds it unassigned, takes it, replies, and adds a note the employee can't see", async () => {
-    await alex.getByRole("link", { name: "Tickets" }).click();
+    // The queues are under Tickets in the main menu.
     await alex.getByTestId("queue-unassigned").click();
     await expect(alex.getByTestId("queue")).toContainText(key);
     await alex.getByRole("link", { name: new RegExp(key) }).click();

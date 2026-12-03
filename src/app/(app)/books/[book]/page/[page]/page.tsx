@@ -167,7 +167,7 @@ export default async function PageView({ params }: PageProps<"/books/[book]/page
         )}
       </main>
       {toc.length > 1 && (
-        <aside className="no-print sticky top-20 hidden max-h-[calc(100dvh-6rem)] w-56 shrink-0 self-start overflow-y-auto xl:block">
+        <aside className="no-print sticky top-20 hidden max-h-[calc(100dvh-6rem)] w-56 shrink-0 self-start overflow-y-auto 2xl:block">
           <PageToc items={toc} />
         </aside>
       )}

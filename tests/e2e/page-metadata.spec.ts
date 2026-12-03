@@ -164,7 +164,10 @@ test.describe.serial("page metadata and attachments", () => {
     await page.getByTestId("tag-index").getByRole("link", { name: "FortiClient" }).click();
     await expect(page.getByRole("heading", { name: /system/ })).toBeVisible();
     await expect(page.getByTestId("tagged-items")).toContainText("VPN Setup");
-    await page.getByRole("link", { name: "Books", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Filter by type" })
+      .getByRole("link", { name: "Books", exact: true })
+      .click();
     await expect(page.getByText("Nothing you can see has this tag.")).toBeVisible();
 
     await page.goto("/reports/stale-docs");

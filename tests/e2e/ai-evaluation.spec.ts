@@ -41,7 +41,9 @@ test.describe.serial("AI evaluation", () => {
     if (await on.isVisible()) await on.click();
     await expect(ada.getByTestId("ai-status")).toContainText("AI is on");
     // Admins reach it from the Admin area too.
-    await expect(ada.getByRole("link", { name: "AI evaluation" })).toHaveAttribute("href", "/reports/evaluation");
+    await expect(
+      ada.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "AI evaluation" }),
+    ).toHaveAttribute("href", "/reports/evaluation");
     await ada.context().close();
 
     await expect
@@ -60,9 +62,8 @@ test.describe.serial("AI evaluation", () => {
 
   test("a Knowledge Manager builds the set, runs it and reads the results", async ({ browser }) => {
     const kim = await as(browser, "km@ithub.test");
-    // From the top bar's Reports menu.
-    await kim.getByTestId("reports-menu").click();
-    await kim.getByRole("menuitem", { name: "AI evaluation" }).click();
+    // From the reports under Documentation in the main menu.
+    await kim.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AI evaluation" }).click();
     await expect(kim.getByRole("heading", { name: "AI evaluation" })).toBeVisible();
 
     // Draft from the book, then keep the draft.
