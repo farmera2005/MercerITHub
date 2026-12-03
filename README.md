@@ -28,7 +28,7 @@ git pull
 sudo ./install.sh
 ```
 
-It asks nothing: it builds, starts, checks and backs up everything, then prints the address to open (`http://<server>/`, no HTTPS needed yet). **Open it straight away:** the first visitor creates the admin account (a password and an authenticator app). Then the **setup wizard** walks through the address and HTTPS, Microsoft sign-in, sites, settings and the BookStack import; all of it stays editable under Admin. Full guide: [`docs/deploy/install.md`](docs/deploy/install.md). To reach IT Hub from anywhere without the VPN, set up a Cloudflare Tunnel behind Cloudflare Access in Admin → Remote access ([`docs/deploy/cloudflare-tunnel.md`](docs/deploy/cloudflare-tunnel.md)).
+It asks nothing: it builds, starts, checks and backs up everything, then prints the address to open (`http://<server>/`, no HTTPS needed yet). **Open it straight away:** the first visitor creates the admin account (a password and an authenticator app). Then the **setup wizard** walks through the address and HTTPS, Microsoft sign-in, sites, settings and the BookStack import; all of it stays editable under Admin. Full guide: [`docs/deploy/install.md`](docs/deploy/install.md). To reach IT Hub from anywhere without the VPN, set up a Cloudflare Tunnel, with Cloudflare Access in front, from Admin → Remote access ([`docs/deploy/cloudflare-tunnel.md`](docs/deploy/cloudflare-tunnel.md)).
 
 To update the server to the latest code (details in [Updating](docs/deploy/install.md#updating)):
 

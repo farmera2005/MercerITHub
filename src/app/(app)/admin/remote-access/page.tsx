@@ -15,9 +15,9 @@ export default async function RemoteAccessPage() {
       <div>
         <h1 className="text-xl font-semibold">Remote access</h1>
         <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-          Reach IT Hub from anywhere, without a VPN, through a Cloudflare Tunnel. Cloudflare Access makes people sign in
-          before anything reaches IT Hub, and IT Hub checks that sign-in on every request. You set up the tunnel in the
-          Cloudflare dashboard; IT Hub runs the connector. Nothing is opened in your firewall.
+          Reach IT Hub from anywhere, without a VPN, through a Cloudflare Tunnel. You create the tunnel in the
+          Cloudflare dashboard and paste its token here; IT Hub runs the connector, so nothing is opened in your
+          firewall. Cloudflare Access, also set up in the dashboard, makes people sign in before they reach IT Hub.
         </p>
       </div>
       <TunnelForm view={await getTunnelSetup()} />

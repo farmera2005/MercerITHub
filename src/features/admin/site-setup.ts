@@ -142,7 +142,7 @@ export async function writeCaddyConfig(): Promise<{ written: boolean }> {
     host: s.host,
     tls: s.tls,
     redirectHttp: !!setup.completedAt,
-    tunnel: !!s.internetUrl,
+    tunnelHost: s.internetUrl ? new URL(s.internetUrl).host : undefined,
   });
   const path = join(dir, "Caddyfile");
   const current = await readFile(path, "utf8").catch(() => "");

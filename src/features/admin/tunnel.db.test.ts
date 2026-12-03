@@ -1,8 +1,7 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureSystemUsers, resetDb } from "../../../tests/db";
 import { testActor } from "../../../tests/actors";
 import { assertSameOrigin } from "@/server/api";
@@ -12,23 +11,12 @@ import { db } from "@/server/db";
 import { BadRequestError, ForbiddenError } from "@/server/errors";
 import { clearSettingsCache } from "@/server/settings";
 import { appUrls, baseUrlFor, invalidateSiteSettings, linkUrl } from "@/server/site";
-import { resetAccessCacheForTests } from "./cloudflare-access";
 import { finishSetup } from "./setup";
 import { saveSiteSettings } from "./site-setup";
-import {
-  checkTunnelRequest,
-  getTunnelSetup,
-  parseTunnelToken,
-  resetTunnelMemoryForTests,
-  saveTunnelSettings,
-  setTunnelEnabled,
-} from "./tunnel";
+import { checkTunnel, getTunnelSetup, parseTunnelToken, saveTunnelSettings, setTunnelEnabled } from "./tunnel";
+import { noteTunnelVisit, resetTunnelVisitsForTests } from "./tunnel-visits";
 
-/** Remote access through a Cloudflare Tunnel, behind Cloudflare Access (decision 44). */
-const CF_PORT = 4811;
-const CF = `http://localhost:${CF_PORT}`;
-const TEAM = "mercer.cloudflareaccess.com";
-const AUD = "a1".repeat(32);
+/** Remote access through a Cloudflare Tunnel (decision 44). */
 const TOKEN = Buffer.from(
   JSON.stringify({
     a: "0123456789abcdef0123456789abcdef",
@@ -40,27 +28,8 @@ const COMMAND = `sudo cloudflared service install ${TOKEN}`;
 
 const saved = { ...process.env };
 const admin = testActor(["ADMIN"]);
-let standin: ChildProcess;
 let tunnelDir: string;
 let caddyDir: string;
-
-beforeAll(async () => {
-  standin = spawn(process.execPath, ["docker/dev/cloudflare/server.mjs"], {
-    env: { ...process.env, CF_ACCESS_PORT: String(CF_PORT) },
-    stdio: "ignore",
-  });
-  for (let i = 0; i < 100; i++) {
-    if (
-      await fetch(`${CF}/healthz`).then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}, 30_000);
-afterAll(() => standin?.kill());
 
 beforeEach(async () => {
   await resetDb();
@@ -71,14 +40,12 @@ beforeEach(async () => {
   (process.env as Record<string, string>).NODE_ENV = "production";
   process.env.TUNNEL_DIR = tunnelDir;
   process.env.CADDY_CONFIG_DIR = caddyDir;
-  process.env.CLOUDFLARE_ACCESS_CERTS_URL = `${CF}/cdn-cgi/access/certs`;
   process.env.APP_ENCRYPTION_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
   process.env.APP_ENCRYPTION_KEY_FILE = "/nonexistent";
   resetConfigForTests();
   clearSettingsCache();
   invalidateSiteSettings();
-  resetAccessCacheForTests();
-  resetTunnelMemoryForTests();
+  resetTunnelVisitsForTests();
 });
 
 afterEach(() => {
@@ -86,21 +53,24 @@ afterEach(() => {
   resetConfigForTests();
 });
 
-const accessToken = async (body: Record<string, unknown> = {}) =>
-  (
-    (await (
-      await fetch(`${CF}/_test/token`, { method: "POST", body: JSON.stringify({ team: TEAM, aud: AUD, ...body }) })
-    ).json()) as { token: string }
-  ).token;
-
-const viaTunnel = (token?: string, host = "ithub.mercer.example") =>
-  new Headers({ host, "x-forwarded-host": host, ...(token ? { "cf-access-jwt-assertion": token } : {}) });
+/** A page request as Caddy's tunnel listener passes it on, with or without Cloudflare Access. */
+const viaTunnel = (access?: { email: string }) =>
+  new Headers({
+    host: "ithub.mercer.example",
+    "x-forwarded-for": "203.0.113.9",
+    "cf-connecting-ip": "203.0.113.9",
+    "cf-ray": "8f0c1a2b3c4d5e6f-LHR",
+    ...(access
+      ? {
+          "cf-access-jwt-assertion": "eyJhbGciOiJSUzI1NiJ9.e30.c2ln",
+          "cf-access-authenticated-user-email": access.email,
+        }
+      : {}),
+  });
 
 async function turnOn(extra: Partial<Parameters<typeof saveTunnelSettings>[1]> = {}) {
   return saveTunnelSettings(admin, {
     host: "ithub.mercer.example",
-    accessTeam: "mercer",
-    accessAud: AUD,
     token: COMMAND,
     enabled: true,
     ...extra,
@@ -120,12 +90,15 @@ describe("the tunnel token", () => {
 });
 
 describe("Admin → Remote access", () => {
-  it("turning it on needs every value, and a real token", async () => {
-    await expect(turnOn({ accessAud: "" })).rejects.toThrow(/Application Audience/);
+  it("turning it on needs the token and the internet address, nothing else", async () => {
+    await expect(turnOn({ host: "" })).rejects.toThrow(/the internet address/);
     await expect(turnOn({ token: "" })).rejects.toThrow(/the tunnel token/);
     await expect(turnOn({ token: "not a token" })).rejects.toBeInstanceOf(BadRequestError);
-    // Saving without turning it on doesn't need them all.
-    await saveTunnelSettings(admin, { host: "ithub.mercer.example", accessTeam: "", accessAud: "", enabled: false });
+    await expect(turnOn({ host: "https://ithub.mercer.example/sign-in" })).resolves.toMatchObject({
+      host: "ithub.mercer.example",
+    });
+    // Saving without turning it on doesn't need them.
+    await saveTunnelSettings(admin, { host: "", enabled: false });
     expect((await getTunnelSetup()).enabled).toBe(false);
   });
 
@@ -133,7 +106,6 @@ describe("Admin → Remote access", () => {
     const view = await turnOn();
     expect(view).toMatchObject({
       enabled: true,
-      accessTeam: TEAM, // "mercer" was expanded
       hasToken: true,
       tokenSource: "app",
       tunnelId: "11111111-2222-4333-8444-555555555555",
@@ -144,7 +116,9 @@ describe("Admin → Remote access", () => {
     const tokenFile = join(tunnelDir, "token");
     expect(readFileSync(tokenFile, "utf8").trim()).toBe(TOKEN);
     expect(statSync(tokenFile).mode & 0o077).toBe(0);
-    expect(readFileSync(join(caddyDir, "Caddyfile"), "utf8")).toContain("http://:8080 {");
+    const caddyfile = readFileSync(join(caddyDir, "Caddyfile"), "utf8");
+    expect(caddyfile).toContain("http://:8080 {");
+    expect(caddyfile).toContain("@otherHost not host ithub.mercer.example"); // only the internet address
     // Stored encrypted, never in the audit log.
     const row = await db.storedSecret.findUniqueOrThrow({ where: { name: "cloudflare_tunnel_token" } });
     expect(row.valueEncrypted).not.toContain(TOKEN);
@@ -170,36 +144,31 @@ describe("Admin → Remote access", () => {
   });
 });
 
-describe("requests through the tunnel", () => {
-  it("need a valid Cloudflare Access token for this application", async () => {
+describe("visits through the tunnel", () => {
+  it("are shown with whether Cloudflare Access signed the visitor in", async () => {
     await turnOn();
-    expect(await checkTunnelRequest(viaTunnel(await accessToken({ email: "riley@ithub.test" })), "/")).toEqual({
-      ok: true,
+    expect((await getTunnelSetup()).lastVisit).toBeUndefined();
+    expect((await checkTunnel()).find((c) => c.name === "Visits")).toMatchObject({ status: "skipped" });
+
+    await noteTunnelVisit(new Headers({ host: "ithub.mercer.local", "x-forwarded-for": "10.1.1.1" })); // inside: not a visit
+    expect((await getTunnelSetup()).lastVisit).toBeUndefined();
+
+    await noteTunnelVisit(viaTunnel());
+    expect((await getTunnelSetup()).lastVisit).toMatchObject({ access: false });
+    expect((await checkTunnel()).find((c) => c.name === "Visits")).toMatchObject({
+      status: "warning",
+      detail: /without a Cloudflare Access sign-in/,
     });
-    expect(await checkTunnelRequest(viaTunnel(), "/")).toMatchObject({
-      ok: false,
-      reason: /no Cloudflare Access token/,
+
+    // Access appearing is recorded at once, not after the minute.
+    await noteTunnelVisit(viaTunnel({ email: "riley@ithub.test" }));
+    expect((await getTunnelSetup()).lastVisit).toMatchObject({ access: true, email: "riley@ithub.test" });
+    expect((await checkTunnel()).find((c) => c.name === "Visits")).toMatchObject({
+      status: "ok",
+      detail: /signed in with Cloudflare Access \(riley@ithub\.test\)/,
     });
-    expect(await checkTunnelRequest(viaTunnel(await accessToken({ aud: "b2".repeat(32) })))).toMatchObject({
-      reason: /another Access application/,
-    });
-    expect(
-      await checkTunnelRequest(viaTunnel(await accessToken({ team: "other.cloudflareaccess.com" }))),
-    ).toMatchObject({ reason: /another Zero Trust team/ });
-    expect(await checkTunnelRequest(viaTunnel(await accessToken({ expiresIn: -60 })))).toMatchObject({
-      reason: /expired/,
-    });
-    expect(await checkTunnelRequest(viaTunnel(await accessToken({ otherKey: true })))).toMatchObject({
-      reason: /isn't signed by this Zero Trust team/,
-    });
-    expect(await checkTunnelRequest(viaTunnel(await accessToken(), "evil.example.com"))).toMatchObject({
-      reason: /IT Hub's internet address is ithub\.mercer\.example/,
-    });
-    // What Admin → Remote access shows (recorded at most once a minute).
-    await new Promise((r) => setTimeout(r, 100));
-    const view = await getTunnelSetup();
-    expect(view.lastVisit?.email).toBe("riley@ithub.test");
-    expect(view.lastRefusal?.reason).toMatch(/internet address is ithub\.mercer\.example/); // the latest
+    // Visits aren't configuration changes: nothing is audited.
+    expect(await db.auditEvent.count({ where: { entityId: "tunnel.lastSeen" } })).toBe(0);
   });
 
   it("never get break-glass sign-in, whatever addresses it's allowed from", async () => {
@@ -207,17 +176,9 @@ describe("requests through the tunnel", () => {
     process.env.BREAKGLASS_ALLOWED_CIDRS = "0.0.0.0/0";
     resetConfigForTests();
     expect(await breakGlassAllowedFor(new Headers({ "x-forwarded-for": "10.1.1.1" }))).toBe(true);
-    expect(
-      await breakGlassAllowedFor(new Headers({ "x-forwarded-for": "203.0.113.9", "cf-connecting-ip": "203.0.113.9" })),
-    ).toBe(false);
+    expect(await breakGlassAllowedFor(viaTunnel())).toBe(false);
+    expect(await breakGlassAllowedFor(viaTunnel({ email: "riley@ithub.test" }))).toBe(false);
     expect(await breakGlassAllowedFor(new Headers({ "x-forwarded-for": "10.1.1.1", "cf-ray": "8f0c" }))).toBe(false);
-  });
-
-  it("are all refused while remote access is off or Access isn't set up", async () => {
-    const token = await accessToken();
-    expect(await checkTunnelRequest(viaTunnel(token))).toMatchObject({ reason: /turned off/ });
-    await saveTunnelSettings(admin, { host: "ithub.mercer.example", accessTeam: "", accessAud: "", enabled: false });
-    expect(await checkTunnelRequest(viaTunnel(token))).toMatchObject({ reason: /turned off/ });
   });
 });
 

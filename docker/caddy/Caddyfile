@@ -12,8 +12,8 @@
 		max_size 60MB
 	}
 
-	# Requests from Cloudflare come in only on the tunnel's listener, which checks the Cloudflare
-	# Access token: here they would skip that check.
+	# Requests from Cloudflare belong on the tunnel's listener, which serves only the internet
+	# address and passes on the visitor's own address and https.
 	@cloudflare expression {header.Cf-Ray} != "" || {header.Cf-Connecting-Ip} != ""
 	respond @cloudflare "Cloudflare Tunnel: point the public hostname at http://caddy:8080 (IT Hub, Admin, Remote access)." 421
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, CircleSlash, ExternalLink, Loader2, XCircle } from "lucide-react";
+import { CheckCircle2, CircleSlash, ExternalLink, Loader2, TriangleAlert, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CopyValue } from "@/components/copy-value";
@@ -26,10 +26,34 @@ const STATE_LABEL: Record<ConnectorStatus["state"], string> = {
 function CheckIcon({ status }: { status: TunnelCheck["status"] }) {
   if (status === "ok") return <CheckCircle2 className="text-primary mt-0.5 size-4 shrink-0" aria-hidden />;
   if (status === "skipped") return <CircleSlash className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />;
+  if (status === "warning") return <TriangleAlert className="text-warning mt-0.5 size-4 shrink-0" aria-hidden />;
   return <XCircle className="text-danger mt-0.5 size-4 shrink-0" aria-hidden />;
 }
 
-/** How remote access is doing: the connector, the last visit and the last refusal. */
+/** Cloudflare asks for a hostname as a subdomain plus a domain picked from a list. */
+function splitHostname(host: string): { subdomain: string; domain: string } {
+  const labels = host.split(".");
+  if (labels.length <= 2) return { subdomain: "", domain: host };
+  return { subdomain: labels[0] ?? "", domain: labels.slice(1).join(".") };
+}
+
+function HostnameFields({ host, label }: { host: string; label?: string }) {
+  const { subdomain, domain } = splitHostname(host);
+  return (
+    <>
+      {subdomain ? (
+        <>
+          subdomain <CopyValue value={subdomain} label={label && `${label}-subdomain`} />,{" "}
+        </>
+      ) : (
+        "no subdomain, "
+      )}
+      <strong>Domain</strong> <CopyValue value={domain} label={label && `${label}-domain`} />
+    </>
+  );
+}
+
+/** How remote access is doing: the connector and the last visit. */
 function StatusPanel({ view }: { view: TunnelView }) {
   const router = useRouter();
   const [checks, setChecks] = useState<TunnelCheck[]>();
@@ -37,6 +61,7 @@ function StatusPanel({ view }: { view: TunnelView }) {
   const [error, setError] = useState<string>();
   const c = view.connector;
   const ok = c?.state === "connected";
+  const visit = view.lastVisit;
 
   async function check() {
     setBusy("check");
@@ -90,21 +115,19 @@ function StatusPanel({ view }: { view: TunnelView }) {
       )}
       <dl className="grid gap-1 text-sm sm:grid-cols-[10rem_1fr]">
         <dt className="text-muted-foreground">Last visit</dt>
-        <dd data-testid="tunnel-last-visit">
-          {view.lastVisit
-            ? `${formatDateTime(view.lastVisit.at)}${view.lastVisit.email ? `, ${view.lastVisit.email}` : ""}`
-            : "None yet"}
+        <dd data-testid="tunnel-last-visit" data-access={visit ? String(visit.access) : undefined}>
+          {!visit
+            ? "None yet"
+            : visit.access
+              ? `${formatDateTime(visit.at)}, signed in with Cloudflare Access${visit.email ? ` (${visit.email})` : ""}`
+              : `${formatDateTime(visit.at)}, without a Cloudflare Access sign-in`}
+          {visit && !visit.access && (
+            <span className="text-warning flex items-start gap-1 text-xs">
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              Anyone on the internet gets IT Hub&apos;s sign-in page. Add the Access application (step 3).
+            </span>
+          )}
         </dd>
-        {view.lastRefusal && (
-          <>
-            <dt className="text-muted-foreground">Last refused</dt>
-            <dd data-testid="tunnel-last-refusal">
-              {formatDateTime(view.lastRefusal.at)}
-              {view.lastRefusal.path && <code className="ml-1 text-xs">{view.lastRefusal.path}</code>}
-              <span className="text-muted-foreground block text-xs">{view.lastRefusal.reason}</span>
-            </dd>
-          </>
-        )}
       </dl>
       {error && <p className="text-danger text-sm">{error}</p>}
       {checks && (
@@ -133,73 +156,98 @@ function StatusPanel({ view }: { view: TunnelView }) {
   );
 }
 
-/** What to do in the Cloudflare dashboard, with the values to enter. */
-function CloudflareSteps({ view, host }: { view: TunnelView; host: string }) {
-  const hostname = host || "ithub.example.com";
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <ol className="grid gap-4 text-sm" data-testid="tunnel-steps">
-      <li className="grid gap-1.5">
-        <h3 className="font-medium">1. Create the tunnel</h3>
+    <li className="grid gap-1.5">
+      <h3 className="font-medium">
+        {n}. {title}
+      </h3>
+      {children}
+    </li>
+  );
+}
+
+/** Step 1, in the Cloudflare dashboard (its menus as of December 2026). */
+function CreateTunnelStep() {
+  return (
+    <ol className="grid gap-4 text-sm" data-testid="tunnel-steps-create">
+      <Step n={1} title="Create the tunnel in Cloudflare">
         <p>
-          In the Cloudflare dashboard, open <strong>Zero Trust</strong> → <strong>Networks</strong> →{" "}
-          <strong>Tunnels</strong> → <strong>Create a tunnel</strong>. Choose <strong>Cloudflared</strong> and name it,
-          for example <CopyValue value="it-hub" />. Cloudflare then shows a command to install the connector, with the
-          tunnel token in it: copy any of them and paste it below. Don&apos;t run it anywhere; IT Hub runs the
-          connector.
+          In the Cloudflare dashboard, go to <strong>Networking</strong> → <strong>Tunnels</strong> and select{" "}
+          <strong>Create Tunnel</strong>. Enter a name, for example <CopyValue value="it-hub" />, and select{" "}
+          <strong>Create Tunnel</strong>.
         </p>
-      </li>
-      <li className="grid gap-1.5">
-        <h3 className="font-medium">2. Publish IT Hub on the tunnel</h3>
         <p>
-          On the tunnel&apos;s next page (<strong>Public hostname</strong>, called{" "}
-          <strong>Published application routes</strong> in newer dashboards), add one:
+          Under <strong>Setup Environment</strong>, pick any operating system (<strong>Docker</strong> is fine; only the
+          token in the command matters). Copy the command under <strong>Install and Run</strong> and paste it in step 2.
+          Don&apos;t run it: IT Hub runs the connector. Keep Cloudflare&apos;s page open.
+        </p>
+      </Step>
+    </ol>
+  );
+}
+
+/** Steps 3 and 4, in the Cloudflare dashboard, with the values to enter. */
+function PublishSteps({ view, host }: { view: TunnelView; host: string }) {
+  const hostname = host || "ithub.example.com";
+  const { domain } = splitHostname(hostname);
+  return (
+    <ol className="grid gap-4 text-sm" data-testid="tunnel-steps" start={3}>
+      <Step n={3} title="Make people sign in first (Cloudflare Access)">
+        <p>
+          Recommended, and before step 4: until it&apos;s there, anyone on the internet reaches IT Hub&apos;s sign-in
+          page. In the Cloudflare dashboard, go to <strong>Zero Trust</strong> → <strong>Access controls</strong> →{" "}
+          <strong>Applications</strong> and select <strong>Create new application</strong> →{" "}
+          <strong>Self-hosted and private</strong>.
         </p>
         <ul className="grid list-disc gap-1 pl-5">
           <li>
-            Hostname: <CopyValue value={hostname} label="tunnel-hostname" /> (a subdomain of a domain on Cloudflare).
-            {view.siteHost && (
-              <>
-                {" "}
-                It can be the same as IT Hub&apos;s address inside the office (<code>{view.siteHost}</code>) if your
-                internal DNS keeps sending people there to this server.
-              </>
-            )}
-          </li>
-          <li>
-            Service: type <strong>HTTP</strong>, URL{" "}
-            <CopyValue value={view.serviceUrl.replace(/^http:\/\//, "")} label="tunnel-service" />. Nothing else to
-            change.
-          </li>
-        </ul>
-      </li>
-      <li className="grid gap-1.5">
-        <h3 className="font-medium">3. Make people sign in first (Cloudflare Access)</h3>
-        <p>
-          Open <strong>Zero Trust</strong> → <strong>Access</strong> → <strong>Applications</strong> →{" "}
-          <strong>Add an application</strong> → <strong>Self-hosted</strong>:
-        </p>
-        <ul className="grid list-disc gap-1 pl-5">
-          <li>
-            Name <CopyValue value="IT Hub" />, public hostname <CopyValue value={hostname} />, no path: it covers the
+            Select <strong>Add public hostname</strong>: <HostnameFields host={hostname} />, no path, so it covers the
             whole site.
           </li>
           <li>
-            A policy with action <strong>Allow</strong>, including <strong>Emails ending in</strong> your company&apos;s
-            domain, or a Microsoft Entra ID group once Entra ID is a login method (Zero Trust → Settings →
-            Authentication). Session duration: 24 hours.
+            Under <strong>Access policies</strong>, create a policy with the action <strong>Allow</strong> and an{" "}
+            <strong>Include</strong> rule: <strong>Emails ending in</strong> <CopyValue value={`@${domain}`} /> (your
+            company&apos;s email domain).
           </li>
           <li>
-            Save, then copy two values for step 4: the application&apos;s{" "}
-            <strong>Application Audience (AUD) Tag</strong> (on its overview), and your <strong>team domain</strong>{" "}
-            (Zero Trust → Settings → Custom Pages, like <code>yourteam.cloudflareaccess.com</code>).
+            For signing in, <strong>One-time PIN</strong> (a code by email) works with no setup. To use Microsoft
+            accounts instead, add Microsoft Entra ID as an identity provider in Zero Trust first.
+          </li>
+          <li>
+            Choose a <strong>Session Duration</strong> (24 hours is usual), then select <strong>Create</strong>.
           </li>
         </ul>
         <p className="text-muted-foreground text-xs">
-          IT Hub refuses anything from the tunnel without a valid Access sign-in for this application, so the site is
-          never on the internet without Access. When the Teams bot arrives (Phase 4), one more rule appears here: a
-          Bypass for the address Microsoft calls.
+          IT Hub needs nothing back from this. Once people visit, the status above shows whether they came signed in.
+          When the Teams bot arrives (Phase 4), one more rule appears here: a Bypass for the address Microsoft calls.
         </p>
-      </li>
+      </Step>
+      <Step n={4} title="Publish IT Hub on the tunnel">
+        <p>
+          In <strong>Networking</strong> → <strong>Tunnels</strong>, select the tunnel (or <strong>Continue</strong>{" "}
+          from step 2). On the <strong>Routes</strong> tab, select <strong>Add route</strong> →{" "}
+          <strong>Published application</strong>:
+        </p>
+        <ul className="grid list-disc gap-1 pl-5">
+          <li>
+            <HostnameFields host={hostname} label="tunnel-hostname" />
+            {view.siteHost && view.siteHost !== hostname && (
+              <span className="text-muted-foreground block text-xs">
+                This can also be IT Hub&apos;s address inside the office (<code>{view.siteHost}</code>), if that name is
+                in a domain on Cloudflare: your internal DNS keeps sending people inside straight to this server.
+              </span>
+            )}
+          </li>
+          <li>
+            <strong>Service URL</strong> <CopyValue value={view.serviceUrl} label="tunnel-service" />
+          </li>
+        </ul>
+        <p>
+          Save the route; Cloudflare adds the DNS record. Then open <code>https://{hostname}</code> from outside the
+          office (a phone off Wi-Fi works): Cloudflare asks you to sign in, then IT Hub&apos;s sign-in page appears.
+        </p>
+      </Step>
     </ol>
   );
 }
@@ -217,15 +265,17 @@ export function TunnelForm({ view }: { view: TunnelView }) {
     setSaved(undefined);
     const res = await saveTunnelAction({
       host: String(form.get("host") ?? ""),
-      accessTeam: String(form.get("accessTeam") ?? ""),
-      accessAud: String(form.get("accessAud") ?? ""),
       token: String(form.get("token") ?? ""),
       linksUseInternet: form.get("linksUseInternet") === "on",
       enabled,
     });
     setPending(false);
     if (!res.ok) return setError(res.fieldErrors ? Object.values(res.fieldErrors).join(" ") : res.error);
-    setSaved(res.data.enabled ? "Saved. Remote access is on: the connector starts within a few seconds." : "Saved.");
+    setSaved(
+      res.data.enabled
+        ? "Saved. Remote access is on: the connector starts within a few seconds. When the status says Connected, select Continue in Cloudflare."
+        : "Saved.",
+    );
     router.refresh();
   }
 
@@ -245,9 +295,8 @@ export function TunnelForm({ view }: { view: TunnelView }) {
         </Alert>
       )}
 
-      <section className="grid gap-4 rounded-md border p-4" aria-label="In Cloudflare">
-        <h2 className="font-medium">In Cloudflare</h2>
-        <CloudflareSteps view={view} host={host} />
+      <section className="grid gap-4 rounded-md border p-4" aria-label="Create the tunnel">
+        <CreateTunnelStep />
       </section>
 
       <form
@@ -260,7 +309,7 @@ export function TunnelForm({ view }: { view: TunnelView }) {
         className="grid gap-5 rounded-md border p-4"
         aria-label="Remote access settings"
       >
-        <h2 className="font-medium">4. Paste it here</h2>
+        <h3 className="text-sm font-medium">2. Paste it here and turn it on</h3>
         <div className="grid gap-1.5">
           <Label htmlFor="token">Tunnel token</Label>
           <Textarea
@@ -271,7 +320,9 @@ export function TunnelForm({ view }: { view: TunnelView }) {
             spellCheck={false}
             className="font-mono text-xs"
             placeholder={
-              view.hasToken ? "Saved. Paste a new one only to replace it." : "eyJ… (or the whole install command)"
+              view.hasToken
+                ? "Saved. Paste a new one only to replace it."
+                : "The command from step 1 (or just its eyJ… token)"
             }
           />
           <p className="text-muted-foreground text-xs" data-testid="tunnel-token-state">
@@ -279,11 +330,11 @@ export function TunnelForm({ view }: { view: TunnelView }) {
               ? "Set on the server (the cloudflare_tunnel_token secret file); that one is used."
               : view.hasToken
                 ? `Saved, encrypted${view.tunnelId ? ` (tunnel ${view.tunnelId})` : ""}.`
-                : "IT Hub finds the token in whatever you paste from the tunnel's install page."}
+                : "IT Hub finds the token in the command."}
           </p>
         </div>
         <div className="grid gap-1.5">
-          <Label htmlFor="host">Internet address (the public hostname)</Label>
+          <Label htmlFor="host">Internet address</Label>
           <Input
             id="host"
             name="host"
@@ -292,30 +343,9 @@ export function TunnelForm({ view }: { view: TunnelView }) {
             placeholder="ithub.example.com"
             autoComplete="off"
           />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="accessTeam">Team domain</Label>
-            <Input
-              id="accessTeam"
-              name="accessTeam"
-              defaultValue={view.accessTeam}
-              placeholder="yourteam.cloudflareaccess.com"
-              autoComplete="off"
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="accessAud">Application Audience (AUD) tag</Label>
-            <Input
-              id="accessAud"
-              name="accessAud"
-              defaultValue={view.accessAud}
-              placeholder="64 letters and digits"
-              autoComplete="off"
-              spellCheck={false}
-              className="font-mono text-xs"
-            />
-          </div>
+          <p className="text-muted-foreground text-xs">
+            The hostname people will use from outside, in a domain on Cloudflare. You publish it in step 4.
+          </p>
         </div>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="linksUseInternet" defaultChecked={view.linksUseInternet} className="mt-1" />
@@ -347,6 +377,10 @@ export function TunnelForm({ view }: { view: TunnelView }) {
           )}
         </div>
       </form>
+
+      <section className="grid gap-4 rounded-md border p-4" aria-label="Publish it">
+        <PublishSteps view={view} host={host} />
+      </section>
     </div>
   );
 }

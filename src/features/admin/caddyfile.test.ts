@@ -31,15 +31,21 @@ describe("Caddy config from Address and HTTPS", () => {
 });
 
 describe("Cloudflare Tunnel (decision 44)", () => {
-  it("adds the tunnel listener only while remote access is on", () => {
+  it("adds the tunnel listener only while remote access is on, for the internet address only", () => {
     const off = renderCaddyfile({ host: "ithub.example.com", tls: "internal", redirectHttp: true });
     expect(off).not.toContain("http://:8080 {");
     for (const on of [
-      renderCaddyfile({ host: "ithub.example.com", tls: "internal", redirectHttp: true, tunnel: true }),
-      renderCaddyfile({ host: "", tls: "none", redirectHttp: false, tunnel: true }),
+      renderCaddyfile({
+        host: "ithub.example.com",
+        tls: "internal",
+        redirectHttp: true,
+        tunnelHost: "hub.example.net",
+      }),
+      renderCaddyfile({ host: "", tls: "none", redirectHttp: false, tunnelHost: "hub.example.net" }),
     ]) {
       const block = on.slice(on.indexOf("http://:8080 {"));
-      expect(block).toContain("forward_auth web:3000 {\n\t\turi /api/tunnel/check");
+      expect(block).toContain("@otherHost not host hub.example.net");
+      expect(block).toMatch(/respond @otherHost ".*hub\.example\.net.*" 421/);
       // The visitor's own address and https, whatever the request claimed.
       expect(block).toContain("header_up X-Forwarded-For {http.request.header.Cf-Connecting-Ip}");
       expect(block).toContain("header_up X-Forwarded-Proto https");
@@ -47,7 +53,7 @@ describe("Cloudflare Tunnel (decision 44)", () => {
     }
   });
 
-  it("refuses Cloudflare traffic on the normal listeners, where it would skip the Access check", () => {
+  it("refuses Cloudflare traffic on the normal listeners", () => {
     const out = renderCaddyfile({ host: "ithub.example.com", tls: "internal", redirectHttp: false });
     const app = out.slice(out.indexOf("(app) {"), out.indexOf("reverse_proxy"));
     expect(app).toMatch(/@cloudflare expression \{header\.Cf-Ray\} != "" \|\| \{header\.Cf-Connecting-Ip\} != ""/);

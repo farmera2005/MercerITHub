@@ -60,8 +60,6 @@ const ConfigSchema = z.object({
    * folder they share. Unset: IT Hub doesn't run the connector here (development, tests).
    */
   TUNNEL_DIR: z.string().optional(),
-  /** Cloudflare Access's signing keys: the stand-in in tests. Never set in production. */
-  CLOUDFLARE_ACCESS_CERTS_URL: z.url().optional(),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().default("redis://localhost:6379"),

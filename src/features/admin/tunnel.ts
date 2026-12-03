@@ -10,21 +10,22 @@ import { BadRequestError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { afterCommit, mutate, unchanged } from "@/server/mutate";
 import { clearSettingsCache, getSetting, getSettingFresh, writeSetting } from "@/server/settings";
-import { invalidateSiteSettings, loadSiteSettings, requestHost } from "@/server/site";
+import { invalidateSiteSettings, loadSiteSettings } from "@/server/site";
 import { resolveSecret, setStoredSecret, type SecretSource } from "@/server/stored-secrets";
 import { TUNNEL_SERVICE_URL } from "./caddyfile";
-import { ACCESS_HEADER, certsUrl, KEYS_UNREACHABLE, verifyAccessToken } from "./cloudflare-access";
 import { SaveTunnelInput } from "./schemas";
 import { writeAtomically, writeCaddyConfig } from "./site-setup";
+import { TUNNEL_VISIT_KEY, type TunnelVisit } from "./tunnel-visits";
 
 /**
- * Remote access through a Cloudflare Tunnel, behind Cloudflare Access (decision 44).
+ * Remote access through a Cloudflare Tunnel (decision 44).
  *
- * The admin creates the tunnel, its public hostname and the Access application in the Cloudflare
- * dashboard (this page shows what to enter) and pastes the tunnel token here. IT Hub writes the
- * token where the connector container (docker/tunnel) reads it; the connector runs cloudflared,
- * which reaches only Caddy's tunnel listener, and Caddy asks IT Hub (TUNNEL_CHECK_PATH) to check
- * each request's Cloudflare Access token. IT Hub never holds a Cloudflare API key.
+ * The admin creates the tunnel and its published route (and, recommended, a Cloudflare Access
+ * application) in the Cloudflare dashboard, which this page walks through, and pastes the tunnel
+ * token and the internet address here. IT Hub writes the token where the connector container
+ * (docker/tunnel) reads it; the connector runs cloudflared, which reaches only Caddy's tunnel
+ * listener, and that listener serves only the internet address. IT Hub never holds a Cloudflare
+ * API key, and needs nothing from the Access application.
  */
 
 // ── The token
@@ -111,28 +112,16 @@ export async function readConnectorStatus(): Promise<ConnectorStatus | undefined
 
 // ── What Admin → Remote access shows
 
-export interface TunnelVisit {
-  at: string;
-  email?: string;
-}
-export interface TunnelRefusal {
-  at: string;
-  reason: string;
-  path?: string;
-}
-
 export interface TunnelView {
   enabled: boolean;
   host: string;
-  accessTeam: string;
-  accessAud: string;
   linksUseInternet: boolean;
   hasToken: boolean;
   tokenSource: SecretSource;
   tunnelId?: string;
   /** IT Hub runs the connector here (the Docker install); false in development and tests. */
   managed: boolean;
-  /** What to enter as the public hostname's service in Cloudflare. */
+  /** What to enter as the published route's Service URL in Cloudflare. */
   serviceUrl: string;
   siteHost: string;
   internetUrl?: string;
@@ -140,34 +129,24 @@ export interface TunnelView {
   entraRedirectUri?: string;
   connector?: ConnectorStatus;
   lastVisit?: TunnelVisit;
-  lastRefusal?: TunnelRefusal;
 }
-
-const SEEN_KEY = "tunnel.lastSeen";
-const REFUSED_KEY = "tunnel.lastRefused";
 
 export async function getTunnelSetup(): Promise<TunnelView> {
   invalidateSiteSettings();
-  const [enabled, host, accessTeam, accessAud, linksUseInternet, token, site, entra, connector, seen, refused] =
-    await Promise.all([
-      getSettingFresh("tunnel.enabled"),
-      getSettingFresh("tunnel.host"),
-      getSettingFresh("tunnel.accessTeam"),
-      getSettingFresh("tunnel.accessAud"),
-      getSettingFresh("tunnel.linksUseInternet"),
-      resolveSecret("cloudflare_tunnel_token"),
-      loadSiteSettings(),
-      loadEntraSettings(),
-      readConnectorStatus(),
-      db.systemState.findUnique({ where: { key: SEEN_KEY } }),
-      db.systemState.findUnique({ where: { key: REFUSED_KEY } }),
-    ]);
+  const [enabled, host, linksUseInternet, token, site, entra, connector, seen] = await Promise.all([
+    getSettingFresh("tunnel.enabled"),
+    getSettingFresh("tunnel.host"),
+    getSettingFresh("tunnel.linksUseInternet"),
+    resolveSecret("cloudflare_tunnel_token"),
+    loadSiteSettings(),
+    loadEntraSettings(),
+    readConnectorStatus(),
+    db.systemState.findUnique({ where: { key: TUNNEL_VISIT_KEY } }),
+  ]);
   const internetUrl = enabled && host ? `https://${host}` : undefined;
   return {
     enabled,
     host,
-    accessTeam,
-    accessAud,
     linksUseInternet,
     hasToken: !!token.value,
     tokenSource: token.source,
@@ -182,13 +161,12 @@ export async function getTunnelSetup(): Promise<TunnelView> {
         : undefined,
     connector,
     lastVisit: (seen?.value as TunnelVisit | null) ?? undefined,
-    lastRefusal: (refused?.value as TunnelRefusal | null) ?? undefined,
   };
 }
 
 /**
- * Saves the internet address, the Access application and (when given) the tunnel token, then
- * hands the token to the connector and updates Caddy. Turning it on needs all of them.
+ * Saves the internet address and (when given) the tunnel token, then hands the token to the
+ * connector and updates Caddy. Turning it on needs both.
  */
 export async function saveTunnelSettings(actor: Actor, raw: SaveTunnelInput): Promise<TunnelView> {
   const input = SaveTunnelInput.parse(raw);
@@ -200,19 +178,14 @@ export async function saveTunnelSettings(actor: Actor, raw: SaveTunnelInput): Pr
   }
   const stored = await resolveSecret("cloudflare_tunnel_token");
   if (input.enabled) {
-    const missing = [
-      !input.host && "the public hostname",
-      !input.accessTeam && "the team domain",
-      !input.accessAud && "the Application Audience (AUD) tag",
-      !parsed && !stored.value && "the tunnel token",
-    ].filter(Boolean);
-    if (missing.length) throw new BadRequestError(`To turn remote access on, enter ${missing.join(", ")}.`);
+    const missing = [!parsed && !stored.value && "the tunnel token", !input.host && "the internet address"].filter(
+      Boolean,
+    );
+    if (missing.length) throw new BadRequestError(`To turn remote access on, enter ${missing.join(" and ")}.`);
   }
   await mutate(actor, async (tx) => {
     let changed = false;
     changed = (await writeSetting(tx, actor, "tunnel.host", input.host)) || changed;
-    changed = (await writeSetting(tx, actor, "tunnel.accessTeam", input.accessTeam)) || changed;
-    changed = (await writeSetting(tx, actor, "tunnel.accessAud", input.accessAud)) || changed;
     changed = (await writeSetting(tx, actor, "tunnel.linksUseInternet", input.linksUseInternet)) || changed;
     changed = (await writeSetting(tx, actor, "tunnel.enabled", input.enabled)) || changed;
     if (parsed && parsed.token !== stored.value) {
@@ -234,8 +207,6 @@ export async function setTunnelEnabled(actor: Actor, enabled: boolean): Promise<
   const v = await getTunnelSetup();
   return saveTunnelSettings(actor, {
     host: v.host,
-    accessTeam: v.accessTeam,
-    accessAud: v.accessAud,
     linksUseInternet: v.linksUseInternet,
     enabled,
   });
@@ -278,96 +249,11 @@ export async function ensureTunnelConfig(): Promise<void> {
   }
 }
 
-// ── Each request through the tunnel (Caddy's forward_auth)
-
-export type TunnelVerdict = { ok: true } | { ok: false; reason: string };
-
-const lastWrite = new Map<string, { at: number; what: string }>();
-const WRITE_EVERY_MS = 60_000;
-
-/** True at most once a minute for the same thing, and at once when it changes. */
-function due(key: string, what: string): boolean {
-  const last = lastWrite.get(key);
-  if (last && last.what === what && Date.now() - last.at < WRITE_EVERY_MS) return false;
-  lastWrite.set(key, { at: Date.now(), what });
-  return true;
-}
-
-/**
- * Remembers the last visit and the last refusal for Admin → Remote access. A log-style record of
- * what Caddy let through, not a configuration change: written directly, not through
- * mutate()/audit (every request would otherwise be audited).
- */
-function remember(key: string, value: TunnelVisit | TunnelRefusal): void {
-  if (!due(key, "reason" in value ? value.reason : (value.email ?? ""))) return;
-  void db.systemState
-    .upsert({ where: { key }, create: { key, value: { ...value } }, update: { value: { ...value } } })
-    .catch((err: unknown) => logger.warn({ err }, "couldn't record a tunnel visit"));
-}
-
-export function resetTunnelMemoryForTests(): void {
-  lastWrite.clear();
-  accessCache = undefined;
-}
-
-/**
- * The settings each tunnel request is checked against, read together and kept 5 seconds: route
- * handlers hold their own copy of the settings cache (30 s), and turning remote access off must
- * take effect at once.
- */
-let accessCache: { at: number; value: { enabled: boolean; host: string; team: string; aud: string } } | undefined;
-const ACCESS_TTL_MS = 5_000;
-
-async function loadTunnelAccess() {
-  if (accessCache && Date.now() - accessCache.at < ACCESS_TTL_MS) return accessCache.value;
-  const rows = await db.setting.findMany({
-    where: { key: { in: ["tunnel.enabled", "tunnel.host", "tunnel.accessTeam", "tunnel.accessAud"] } },
-  });
-  const get = (key: string) => rows.find((r) => r.key === key)?.value;
-  const str = (key: string) => (typeof get(key) === "string" ? (get(key) as string) : "");
-  const value = {
-    enabled: get("tunnel.enabled") === true,
-    host: str("tunnel.host"),
-    team: str("tunnel.accessTeam"),
-    aud: str("tunnel.accessAud"),
-  };
-  accessCache = { at: Date.now(), value };
-  return value;
-}
-
-/**
- * Whether a request that came through the Cloudflare Tunnel may go on: remote access is on, it's
- * for the internet address, and it carries a valid Cloudflare Access token for the application
- * set here. Anything else is refused, so the site is never on the internet without Access.
- */
-export async function checkTunnelRequest(headers: Headers, path?: string): Promise<TunnelVerdict> {
-  const { enabled, host, team, aud } = await loadTunnelAccess();
-  const refuse = (reason: string): TunnelVerdict => {
-    if (due(`log:${reason}`, reason)) {
-      logger.warn({ event: "tunnel.refused", reason, path }, "a request through the Cloudflare Tunnel was refused");
-    }
-    remember(REFUSED_KEY, { at: new Date().toISOString(), reason, path });
-    return { ok: false, reason };
-  };
-  if (!enabled) return refuse("Remote access is turned off in IT Hub (Admin → Remote access).");
-  const asked = requestHost(headers);
-  if (asked !== host) {
-    return refuse(
-      `Cloudflare sent a request for ${asked ?? "no host"}, but IT Hub's internet address is ${host}. Make them the same.`,
-    );
-  }
-  if (!team || !aud) return refuse("Cloudflare Access isn't set up in IT Hub yet (Admin → Remote access).");
-  const verdict = await verifyAccessToken(headers.get(ACCESS_HEADER), { team, aud });
-  if (!verdict.ok) return refuse(verdict.reason);
-  remember(SEEN_KEY, { at: new Date().toISOString(), email: verdict.email });
-  return { ok: true };
-}
-
 // ── Checks (the button on Admin → Remote access, and the health page)
 
 export interface TunnelCheck {
   name: string;
-  status: "ok" | "failed" | "skipped";
+  status: "ok" | "warning" | "failed" | "skipped";
   detail?: string;
 }
 
@@ -386,36 +272,32 @@ export function describeConnector(c: ConnectorStatus | undefined): TunnelCheck {
   }
 }
 
+/**
+ * The last visit through the tunnel: none yet, signed in by Cloudflare Access, or without Access
+ * (anyone on the internet reaches IT Hub's sign-in page).
+ */
+export function describeVisits(v: Pick<TunnelView, "lastVisit" | "internetUrl">): TunnelCheck {
+  const name = "Visits";
+  const visit = v.lastVisit;
+  if (!visit) return { name, status: "skipped", detail: `None yet: open ${v.internetUrl} from outside the office.` };
+  const when = formatDateTime(visit.at);
+  return visit.access
+    ? {
+        name,
+        status: "ok",
+        detail: `Last visit ${when}, signed in with Cloudflare Access${visit.email ? ` (${visit.email})` : ""}.`,
+      }
+    : {
+        name,
+        status: "warning",
+        detail: `Last visit ${when}, without a Cloudflare Access sign-in: anyone on the internet gets IT Hub's sign-in page. Add the Access application (step 3).`,
+      };
+}
+
 export async function checkTunnel(): Promise<TunnelCheck[]> {
   const v = await getTunnelSetup();
   if (!v.enabled) return [{ name: "Remote access", status: "skipped", detail: "Turned off." }];
-  const checks: TunnelCheck[] = [describeConnector(v.connector)];
-  // IT Hub must be able to fetch Access's signing keys, or every request is refused.
-  try {
-    const res = await fetch(certsUrl(v.accessTeam), { signal: AbortSignal.timeout(8_000) });
-    const body = (await res.json().catch(() => ({}))) as { keys?: unknown[] };
-    checks.push(
-      res.ok && Array.isArray(body.keys) && body.keys.length
-        ? { name: "Cloudflare Access", status: "ok", detail: `Signing keys fetched from ${v.accessTeam}.` }
-        : {
-            name: "Cloudflare Access",
-            status: "failed",
-            detail: `${v.accessTeam} answered ${res.status} without signing keys: check the team domain.`,
-          },
-    );
-  } catch {
-    checks.push({ name: "Cloudflare Access", status: "failed", detail: KEYS_UNREACHABLE });
-  }
-  checks.push(
-    v.lastVisit
-      ? {
-          name: "Visits",
-          status: "ok",
-          detail: `Last visit through the tunnel ${formatDateTime(v.lastVisit.at)}${v.lastVisit.email ? ` (${v.lastVisit.email})` : ""}.`,
-        }
-      : { name: "Visits", status: "skipped", detail: `None yet: open ${v.internetUrl} from outside the office.` },
-  );
-  return checks;
+  return [describeConnector(v.connector), describeVisits(v)];
 }
 
 /** For the health page: only while remote access is on. */

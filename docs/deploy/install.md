@@ -67,7 +67,7 @@ docker compose version     # needs Compose v2.24 or later
 | Virus definitions | `database.clamav.net` |
 | Microsoft Entra ID / Graph | `login.microsoftonline.com`, `graph.microsoft.com` |
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
-| Remote access (Cloudflare Tunnel), if used | TCP and UDP **7844** to Cloudflare (`region1.v2.argotunnel.com`, `region2.v2.argotunnel.com`); HTTPS to your team domain (`<team>.cloudflareaccess.com`) for Access's signing keys. No SSL inspection on these. |
+| Remote access (Cloudflare Tunnel), if used | TCP and UDP **7844** to Cloudflare (`region1.v2.argotunnel.com`, `region2.v2.argotunnel.com`), without SSL inspection. Optional: HTTPS to `api.cloudflare.com` (without it the connector logs an error but works). |
 | Teams (Phase 4) | added in Phase 4 |
 
 Caddy comes ready-made from Docker Hub (the official `caddy:2` image); only IT Hub's own images are built on the VM, from npm and Prisma downloads.
@@ -165,7 +165,7 @@ Any step can be skipped. Everything stays editable afterwards under Admin (Addre
 
 - **DNS:** create the A record for the address on the internal DNS servers, pointing at the VM.
 - **Active Directory sign-in (decision 34):** network-account sign-in over LDAPS, roles from AD groups, and the directory from AD. Set it up in the wizard's Active Directory step or Admin → Active Directory ([active-directory.md](active-directory.md)). "Sign in with Microsoft" stays available as an option.
-- **Remote access (decision 44):** to reach IT Hub from anywhere without the VPN, set up a Cloudflare Tunnel behind Cloudflare Access in Admin → Remote access ([cloudflare-tunnel.md](cloudflare-tunnel.md)). Off until you turn it on.
+- **Remote access (decision 44):** to reach IT Hub from anywhere without the VPN, set up a Cloudflare Tunnel, with Cloudflare Access in front, from Admin → Remote access ([cloudflare-tunnel.md](cloudflare-tunnel.md)). Off until you turn it on.
 - **Microsoft sign-in:** if you skipped it in the wizard, finish it under Admin → Microsoft sign-in ([entra-app-registration.md](entra-app-registration.md) has the full registration guide). Until then the sign-in page says Microsoft sign-in isn't set up, and admins use the break-glass account.
 - **Break-glass (decision 8):** sign-in is only offered to the addresses in Admin → Settings. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
 - **Break-glass alert emails:** list who hears about every break-glass sign-in in Admin → Settings. The emails go out once email is on (below).

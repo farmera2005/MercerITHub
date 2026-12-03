@@ -8,8 +8,6 @@ export const AD_HTTP_PORT = 4637;
 /** The AI stand-in (docker/dev/ai): Anthropic and Voyage AI on one port. */
 export const AI_PORT = 4740;
 export const E2E_MAILBOX = "helpdesk@ithub.test";
-/** The Cloudflare Access stand-in (docker/dev/cloudflare): signing keys and test tokens. */
-export const CF_ACCESS_PORT = 4800;
 /** The fake clamd (tests/fake-clamd.mjs); not 3310, so a real local ClamAV doesn't clash. */
 export const CLAMD_PORT = 3311;
 export const E2E_FILES_ROOT = ".data/e2e-files";
@@ -29,8 +27,6 @@ export const E2E_ENV: Record<string, string> = {
   // The AI providers: the stand-in (docker/dev/ai).
   AI_ANTHROPIC_URL: `http://localhost:${AI_PORT}`,
   AI_VOYAGE_URL: `http://localhost:${AI_PORT}`,
-  // Cloudflare Access's signing keys (remote access, decision 44): the stand-in.
-  CLOUDFLARE_ACCESS_CERTS_URL: `http://localhost:${CF_ACCESS_PORT}/cdn-cgi/access/certs`,
   AUTH_SECRET: "e2e-auth-secret-not-for-production-0123456789",
   APP_ENCRYPTION_KEY: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
   BREAKGLASS_ENABLED: "true",

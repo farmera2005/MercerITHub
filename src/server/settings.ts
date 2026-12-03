@@ -40,23 +40,11 @@ export const settingDefinitions = {
   // The site's address and HTTPS (server/site.ts; APP_URL in .env wins). Caddy follows these.
   "site.host": { schema: z.union([z.literal(""), hostname]), default: "" },
   "site.tls": { schema: z.enum(["none", "custom", "internal"]), default: "none" as const },
-  // Remote access through a Cloudflare Tunnel, behind Cloudflare Access (decision 44; the tunnel
-  // token is a stored secret). The internet address may equal site.host or be a second name.
+  // Remote access through a Cloudflare Tunnel (decision 44; the tunnel token is a stored secret).
+  // The internet address may equal site.host or be a second name. Cloudflare Access, which makes
+  // people sign in first, is set up in the Cloudflare dashboard only.
   "tunnel.enabled": { schema: z.boolean(), default: false },
   "tunnel.host": { schema: z.union([z.literal(""), dnsName]), default: "" },
-  /** The Zero Trust team domain, e.g. mercerlandmark.cloudflareaccess.com: who signs Access tokens. */
-  "tunnel.accessTeam": {
-    schema: z.union([
-      z.literal(""),
-      z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/, "Enter the team domain."),
-    ]),
-    default: "",
-  },
-  /** The Access application's Application Audience (AUD) tag: tokens must be for this app. */
-  "tunnel.accessAud": {
-    schema: z.union([z.literal(""), z.string().regex(/^[a-f0-9]{64}$/, "Enter the 64-character AUD tag.")]),
-    default: "",
-  },
   /** Links in emails and notifications use the internet address, which works from anywhere. */
   "tunnel.linksUseInternet": { schema: z.boolean(), default: true },
   // Where the break-glass admin may sign in from (decision 8; BREAKGLASS_ALLOWED_CIDRS wins).

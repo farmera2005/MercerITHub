@@ -104,7 +104,7 @@ export type CreateApiTokenInput = z.input<typeof CreateApiTokenInput>;
 
 /**
  * Remote access through a Cloudflare Tunnel (decision 44). An empty token keeps the stored one.
- * The team domain may be given as just its name ("mercerlandmark") or with https://.
+ * The internet address may be pasted with https:// or a path; only the hostname is kept.
  */
 export const SaveTunnelInput = z.object({
   host: z
@@ -120,25 +120,6 @@ export const SaveTunnelInput = z.object({
           "Enter the public hostname, like ithub.example.com.",
         ),
     ),
-  accessTeam: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .transform((v) => v.replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
-    .transform((v) => (v && !v.includes(".") ? `${v}.cloudflareaccess.com` : v))
-    .pipe(
-      z
-        .string()
-        .regex(
-          /^$|^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/,
-          "Enter the team domain, like yourteam.cloudflareaccess.com.",
-        ),
-    ),
-  accessAud: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^$|^[a-f0-9]{64}$/, "Enter the Application Audience (AUD) tag: 64 letters and digits."),
   token: z.string().trim().max(10_000).default(""),
   linksUseInternet: z.boolean().default(true),
   enabled: z.boolean(),
