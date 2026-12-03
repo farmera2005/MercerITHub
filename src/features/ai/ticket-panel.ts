@@ -14,7 +14,15 @@ import { retrieveChunksWith } from "./retrieval";
 import { featureOn, loadAiSettings } from "./settings";
 import { budgetStatus } from "./budget";
 import { AcceptTriageInput, DraftInput } from "./schemas";
-import { citationMapper, pageSources, searchResults, sseStream, type Citation, type Source } from "./sources";
+import {
+  citationMapper,
+  pageSources,
+  searchResults,
+  sseStream,
+  STREAM_FAILED,
+  type Citation,
+  type Source,
+} from "./sources";
 import { conversation, similarResolved, ticketData, type TriageField, type TriageOutput } from "./tickets";
 
 /**
@@ -289,7 +297,7 @@ async function draft(
       site: { select: { name: true } },
     },
   });
-  if (!t) throw new NotFoundError();
+  if (!t) throw new NotFoundError("No such ticket.");
 
   // A reply to the requester is drafted from the public conversation only.
   const messages = await conversation(t.id, t.requesterId, { publicOnly: input.kind === "reply" });
@@ -421,16 +429,10 @@ async function draft(
     }
     if (signal?.aborted) return;
     logger.error({ err }, "draft failed");
-    emit({ event: "error", data: { message: "Something went wrong. Try again.", reason: "error" } });
+    emit({ event: "error", data: { message: STREAM_FAILED, reason: "error" } });
   }
 }
 
 export function draftStream(actor: Actor, ticketId: string, input: z.input<typeof DraftInput>, signal?: AbortSignal) {
-  return sseStream<DraftEvent>(
-    (emit) => draft(actor, ticketId, input, emit, signal),
-    (err) => ({
-      event: "error",
-      data: { message: err instanceof NotFoundError ? "No such ticket." : (err as Error).message, reason: "error" },
-    }),
-  );
+  return sseStream<DraftEvent>((emit) => draft(actor, ticketId, input, emit, signal), "draft");
 }

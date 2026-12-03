@@ -9,7 +9,7 @@ import { logger } from "@/server/logger";
 import { ASK_PROMPT, NOT_COVERED } from "./prompts/ask";
 import { AiCallError, AiUnavailableError, claudeStream } from "./provider";
 import { retrieveChunks, type RetrievedChunk } from "./retrieval";
-import { citationMapper, pageSources, searchResults, sseStream, type Citation } from "./sources";
+import { citationMapper, pageSources, searchResults, sseStream, STREAM_FAILED, type Citation } from "./sources";
 import { featureOn, loadAiSettings } from "./settings";
 
 /**
@@ -93,8 +93,9 @@ export async function answerFromChunks(opts: {
 }
 
 /**
- * Runs one question and reports progress through `emit`. Throws only before anything was emitted
- * (permission); every later failure becomes an `error` event.
+ * Runs one question and reports progress through `emit`. Claude's failures become an `error`
+ * event here; anything else it throws (no permission, a database error) askStream turns into one,
+ * without the details.
  */
 export async function ask(
   actor: Actor,
@@ -179,16 +180,13 @@ export async function ask(
     }
     if (signal?.aborted) return;
     logger.error({ err }, "Ask the docs failed");
-    emit({ event: "error", data: { message: "Something went wrong. Try again.", reason: "error" } });
+    emit({ event: "error", data: { message: STREAM_FAILED, reason: "error" } });
   }
 }
 
 /** Server-sent events for `ask`. */
 export function askStream(actor: Actor, input: AskInput, signal?: AbortSignal): ReadableStream<Uint8Array> {
-  return sseStream<AskEvent>(
-    (emit) => ask(actor, input, emit, signal),
-    (err) => ({ event: "error", data: { message: (err as Error).message, reason: "forbidden" } }),
-  );
+  return sseStream<AskEvent>((emit) => ask(actor, input, emit, signal), "Ask the docs");
 }
 
 /** Helpful / not helpful on one of the person's own answers. Not helpful ones join the Doc gaps report. */

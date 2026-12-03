@@ -1,6 +1,8 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { pageUrl } from "@/features/docs/urls";
+import { AppError, ForbiddenError } from "@/server/errors";
+import { logger } from "@/server/logger";
 import { chunkBlocks } from "./chunker";
 import type { RetrievedChunk } from "./retrieval";
 
@@ -90,15 +92,42 @@ export function citationMapper(sources: Source[]) {
   };
 }
 
-/** Server-sent events: one "event:/data:" pair per event, from `run`. */
+/** The event that ends a stream when something fails. */
+export interface StreamError {
+  event: "error";
+  data: { message: string; reason: string };
+}
+
+/** What the person reads when something fails that has no message written for them. */
+export const STREAM_FAILED = "Something went wrong. Try again.";
+
+/**
+ * The error event for a failure the run didn't report itself. Only an AppError's message is
+ * written for people (no permission, no such ticket); anything else, such as a database error, is
+ * logged and the person reads STREAM_FAILED, so internal details never reach the page.
+ */
+export function streamError(err: unknown, what: string): StreamError {
+  if (err instanceof AppError)
+    return {
+      event: "error",
+      data: { message: err.message, reason: err instanceof ForbiddenError ? "forbidden" : "error" },
+    };
+  logger.error({ err }, `${what} failed`);
+  return { event: "error", data: { message: STREAM_FAILED, reason: "error" } };
+}
+
+/**
+ * Server-sent events: one "event:/data:" pair per event, from `run`. If `run` throws, the stream
+ * ends with streamError's event; `what` names the stream in the log.
+ */
 export function sseStream<E extends { event: string; data: unknown }>(
   run: (emit: (e: E) => void) => Promise<void>,
-  onError: (err: unknown) => E,
+  what: string,
 ): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
   return new ReadableStream({
     async start(controller) {
-      const emit = (e: E) => {
+      const emit = (e: E | StreamError) => {
         try {
           controller.enqueue(enc.encode(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`));
         } catch {
@@ -108,7 +137,7 @@ export function sseStream<E extends { event: string; data: unknown }>(
       try {
         await run(emit);
       } catch (err) {
-        emit(onError(err));
+        emit(streamError(err, what));
       } finally {
         controller.close();
       }
