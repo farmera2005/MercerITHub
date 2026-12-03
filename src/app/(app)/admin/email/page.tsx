@@ -22,7 +22,7 @@ export default async function EmailAdminPage() {
           notifications go out from the same mailbox.
         </p>
       </div>
-      <EmailSetupForm key={`${view.mailbox}|${view.companyDomains.join(",")}|${view.connection}`} view={view} />
+      <EmailSetupForm view={view} />
     </div>
   );
 }

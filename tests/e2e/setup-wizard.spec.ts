@@ -11,6 +11,9 @@ const SETUP_DONE = `{"completedAt": "2026-01-01T00:00:00.000Z", "steps": {}}`;
 test.describe("setup wizard", () => {
   test.beforeAll(async () => {
     await query("delete from system_state where key = 'setup'");
+    // The mailbox's way in back to the default, so the Email step can switch it to the app again
+    // (an earlier run, as with --repeat-each, leaves the app in use and no "Use this" to click).
+    await query("delete from settings where key = 'email.connection'");
   });
   test.afterAll(async () => {
     // Leave the install "set up" for the other specs, whatever happened here.

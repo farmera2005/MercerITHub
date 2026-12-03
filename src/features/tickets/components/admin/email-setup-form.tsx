@@ -20,19 +20,15 @@ import { Check, Field, FormError, SectionHeading, useAction } from "./ui";
 
 type CheckRow = { label: string; status: "ok" | "warn" | "fail"; detail?: string };
 
-/** Admin → Email and the wizard's Email step: one form, saved piece by piece. */
+/**
+ * Admin → Email and the wizard's Email step: one form, saved piece by piece. Each save refreshes
+ * the page; nothing here remounts for it, so what someone chose but hasn't saved yet (another way
+ * in, say, picked while the mailbox was still saving) stays as they left it.
+ */
 export function EmailSetupForm({ view }: { view: EmailSetupView }) {
   const save = useAction();
-  const toggle = useAction();
   const [mailbox, setMailbox] = useState(view.mailbox);
   const [domains, setDomains] = useState(view.companyDomains.join(", "));
-  const [stopped, setStopped] = useState(false);
-  const [checks, setChecks] = useState<CheckRow[]>();
-  const [checking, setChecking] = useState(false);
-  const [testResult, setTestResult] = useState<string>();
-  const [testError, setTestError] = useState<string>();
-
-  const fails = checks?.some((c) => c.status === "fail");
 
   return (
     <div className="grid max-w-3xl gap-10">
@@ -74,13 +70,23 @@ export function EmailSetupForm({ view }: { view: EmailSetupView }) {
         aria-label="Mailbox"
         onSubmit={(e) => {
           e.preventDefault();
-          void save.run(saveEmailSettingsAction, {
-            mailbox: mailbox.trim(),
-            companyDomains: domains
-              .split(/[\s,;]+/)
-              .map((d) => d.trim())
-              .filter(Boolean),
-          });
+          const sent = { mailbox, domains };
+          void save.run(
+            saveEmailSettingsAction,
+            {
+              mailbox: mailbox.trim(),
+              companyDomains: domains
+                .split(/[\s,;]+/)
+                .map((d) => d.trim())
+                .filter(Boolean),
+            },
+            (saved) => {
+              // Show what was saved (no domains: the mailbox's own), unless it was edited meanwhile.
+              if (!saved) return;
+              setMailbox((now) => (now === sent.mailbox ? saved.mailbox : now));
+              setDomains((now) => (now === sent.domains ? saved.companyDomains.join(", ") : now));
+            },
+          );
         }}
       >
         <SectionHeading title="The help desk mailbox" />
@@ -114,6 +120,27 @@ export function EmailSetupForm({ view }: { view: EmailSetupView }) {
 
       <EmailConnection view={view} />
 
+      <CheckAndTurnOn key={`${view.mailbox}|${view.connection}`} view={view} />
+    </div>
+  );
+}
+
+/**
+ * The check and the on/off switch. Their results and the NinjaOne confirmation are about the saved
+ * mailbox and way in, so they start over (the key) when either of those changes.
+ */
+function CheckAndTurnOn({ view }: { view: EmailSetupView }) {
+  const toggle = useAction();
+  const [stopped, setStopped] = useState(false);
+  const [checks, setChecks] = useState<CheckRow[]>();
+  const [checking, setChecking] = useState(false);
+  const [testResult, setTestResult] = useState<string>();
+  const [testError, setTestError] = useState<string>();
+
+  const fails = checks?.some((c) => c.status === "fail");
+
+  return (
+    <>
       <section className="grid gap-3" aria-label="Check">
         <SectionHeading title="Check it" />
         <div className="flex flex-wrap gap-2">
@@ -223,6 +250,6 @@ export function EmailSetupForm({ view }: { view: EmailSetupView }) {
         )}
         <FormError error={toggle.error} />
       </section>
-    </div>
+    </>
   );
 }
