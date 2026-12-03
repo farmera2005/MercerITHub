@@ -2851,6 +2851,13 @@ Checklist:
 - [x] IMAP/SMTP client; tests against GreenMail (a CI service; locally `IMAP_TEST_HOST`).
 - [x] Admin → Email: the choice, the sign-in with its Entra steps, the mail server form, per-way checks; docs (`entra-app-registration.md` §9, install.md); Playwright.
 
+### 10.7 Setting up Microsoft sign-in automatically (decision 43)
+
+Owner's request (2026-12-03): sign in once with a Microsoft admin account and have IT Hub do the app registration. `src/features/admin/entra-autosetup.ts`: the device code sign-in with Microsoft Graph Command Line Tools (scopes Application.ReadWrite.All, AppRoleAssignment.ReadWrite.All, DelegatedPermissionGrant.ReadWrite.All, Group.Read.All, User.Read); then, as that admin, through Graph: find the app (the configured client ID, else the one tagged `ithub-app`) or create it; merge redirect URIs, app roles (existing ids kept), optional claims and required permissions; create the service principal; grant admin consent (application permissions as role assignments on Graph, delegated ones as one tenant-wide grant); add a 24-month secret and remove the one IT Hub made before; save the tenant ID, client ID and secret; optionally assign groups to app roles. The session (device code, then the admin's token) is kept encrypted in `system_state` for the Admin who started it, and dropped when done.
+
+- [x] The service, the Graph stand-in (device code, applications, service principals, consent, secrets, groups), database tests.
+- [x] "Set it up for me" in Admin → Microsoft sign-in and the wizard step, with the manual steps folded underneath; the secret's expiry shown; Playwright; docs.
+
 ## 11. Sign-in with Active Directory (decision 34)
 
 Owner's request (2026-12-02), between Phase 2 and Phase 3: AD over LDAP becomes the main way to sign in; "Sign in with Microsoft" stays as an option.

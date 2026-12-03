@@ -14,7 +14,7 @@ import {
   type EntraSettings,
 } from "@/server/entra";
 import { afterCommit, mutate, unchanged } from "@/server/mutate";
-import { clearSettingsCache, writeSetting } from "@/server/settings";
+import { clearSettingsCache, getSetting, getSettingFresh, writeSetting } from "@/server/settings";
 import { baseUrlFor } from "@/server/site";
 import { setStoredSecret } from "@/server/stored-secrets";
 import { SaveEntraSettingsInput } from "./schemas";
@@ -35,12 +35,21 @@ export interface EntraSetupView {
   appRoles: string[];
   /** The dev/trial stand-in replaces Microsoft (OIDC_DISCOVERY_URL); Graph checks are skipped. */
   standIn: boolean;
+  /** When the client secret IT Hub created expires (automatic setup), ISO; "" when unknown. */
+  secretExpiresAt: string;
+  /** Active Directory sign-in is on: roles come from AD groups, so Entra role assignments aren't needed. */
+  adEnabled: boolean;
 }
 
 /** `requestHeaders`: for the addresses to show before the site's own address is set. */
 export async function getEntraSetup(requestHeaders?: Headers): Promise<EntraSetupView> {
   invalidateEntraSettings();
-  const [s, base] = await Promise.all([loadEntraSettings(), baseUrlFor(requestHeaders)]);
+  const [s, base, secretExpiresAt, adEnabled] = await Promise.all([
+    loadEntraSettings(),
+    baseUrlFor(requestHeaders),
+    getSettingFresh("entra.secretExpiresAt"),
+    getSetting("ad.enabled"),
+  ]);
   const c = config();
   const url = base ? new URL(base) : undefined;
   return {
@@ -54,6 +63,8 @@ export async function getEntraSetup(requestHeaders?: Headers): Promise<EntraSetu
     addressOk: !!url && (url.protocol === "https:" || url.hostname === "localhost"),
     appRoles: Object.keys(APP_ROLE_MAP),
     standIn: !!c.OIDC_DISCOVERY_URL,
+    secretExpiresAt: s.source.clientSecret === "app" ? secretExpiresAt : "",
+    adEnabled,
   };
 }
 
@@ -74,6 +85,9 @@ export async function saveEntraSettings(actor: Actor, raw: SaveEntraSettingsInpu
     if (current.source.clientSecret !== "server") {
       if (input.clientSecret) {
         await setStoredSecret(tx, actor, "entra_client_secret", input.clientSecret);
+        // A secret pasted by hand: the automatic setup's expiry date and key no longer apply.
+        await writeSetting(tx, actor, "entra.secretExpiresAt", "");
+        await writeSetting(tx, actor, "entra.secretKeyId", "");
         changed = true;
       } else if (input.clearSecret && current.source.clientSecret === "app") {
         await setStoredSecret(tx, actor, "entra_client_secret", "");

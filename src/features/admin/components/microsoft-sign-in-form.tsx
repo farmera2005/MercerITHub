@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { labelRoles } from "@/lib/roles";
 import type { CheckItem, EntraSetupView } from "../entra-setup";
 import { checkEntraSetupAction, microsoftSignInSinceAction, saveEntraSettingsAction } from "../setup-actions";
+import { EntraAutoSetup } from "./entra-auto-setup";
 
 const ON_SERVER = "Set on the server by the installer (.env or a secret file). Change it there.";
 
@@ -45,7 +46,8 @@ function RegistrationSteps({ view }: { view: EntraSetupView }) {
       </li>
       <li>
         <strong>API permissions</strong> → Microsoft Graph, Application: <code>User.Read.All</code> and{" "}
-        <code>GroupMember.Read.All</code>, then <strong>Grant admin consent</strong>.
+        <code>GroupMember.Read.All</code>, then <strong>Grant admin consent</strong>. (Signing in to the help desk
+        mailbox needs a few delegated permissions too: see Admin → Email.)
       </li>
       <li>
         Enterprise applications → the app → <strong>Users and groups</strong>: assign your security groups their roles
@@ -189,14 +191,19 @@ export function MicrosoftSignInForm({ view }: { view: EntraSetupView }) {
           </AlertDescription>
         </Alert>
       )}
-      <details className="rounded-md border p-3" open={!view.ready}>
-        <summary className="cursor-pointer text-sm font-medium">Register the app in Microsoft Entra ID</summary>
+      <EntraAutoSetup view={view} />
+
+      <details className="rounded-md border p-3">
+        <summary className="cursor-pointer text-sm font-medium">
+          Or do it by hand: register the app in Microsoft Entra ID
+        </summary>
         <div className="mt-3">
           <RegistrationSteps view={view} />
         </div>
       </details>
 
       <form
+        key={`${view.tenantId}|${view.clientId}|${view.hasSecret}`}
         method="post"
         onSubmit={(e) => {
           e.preventDefault();
@@ -226,7 +233,9 @@ export function MicrosoftSignInForm({ view }: { view: EntraSetupView }) {
           <p className="text-muted-foreground text-xs">
             {view.source.clientSecret === "server"
               ? ON_SERVER
-              : "Stored encrypted. It's never shown again, and you can replace it here when it expires."}
+              : view.secretExpiresAt
+                ? `Created by the automatic setup; valid until ${view.secretExpiresAt.slice(0, 10)}. Run the setup again before then to replace it.`
+                : "Stored encrypted. It's never shown again, and you can replace it here when it expires."}
           </p>
         </div>
         {error && (

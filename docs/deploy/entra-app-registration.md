@@ -4,6 +4,25 @@ The hub signs everyone in with Entra ID (OIDC). Roles come from **app roles** as
 
 Do this once, as an Entra administrator (Application Administrator, plus Privileged Role Administrator or Global Administrator for admin consent).
 
+## Set it up for me (recommended)
+
+The setup wizard's **Microsoft sign-in** step (and Admin → Microsoft sign-in) can do sections 1 to 6 itself (decision 43):
+
+1. Set up the site's address and HTTPS first: Microsoft only accepts an `https://` sign-in address.
+2. Click **Set it up for me**. IT Hub shows a short code.
+3. Open [microsoft.com/devicelogin](https://microsoft.com/devicelogin), enter the code and sign in with an account that can register apps and grant admin consent: a **Global Administrator**, or an **Application Administrator** who is also a **Privileged Role Administrator**. Microsoft asks you to accept permissions for **Microsoft Graph Command Line Tools**: that's Microsoft's own app for admin scripts (the one Graph PowerShell uses), which IT Hub uses only for this setup, because its own app doesn't exist yet.
+4. The page carries on by itself. IT Hub:
+   - registers **Mercer Landmark IT Hub** (single tenant), or brings its existing app up to date: the one the server is set to, or the one an earlier run created;
+   - adds both redirect addresses (sign-in, and signing in to the help desk mailbox), the four app roles and the `acct` and `email` ID-token claims;
+   - adds the API permissions (section 5 and section 9a) and grants admin consent;
+   - creates a client secret valid for 24 months and stores it encrypted (unless the server provides one), then fills in the tenant ID and client ID;
+   - checks it all works. A new app can take Microsoft a minute or two to apply, so the check tries again by itself.
+5. Without Active Directory sign-in, it then asks **who gets each role**: pick your security groups (section 6). With AD sign-in on, roles come from the AD groups instead, so this is skipped.
+
+Run it again any time, for example before the client secret expires (the page shows the date): it updates the same app and replaces the secret it made. The admin account's sign-in is used only during the setup and then forgotten.
+
+If your Conditional Access policies block signing in with a code ("device code flow"), the page says so: use the manual steps below instead.
+
 ## 1. Register the application
 
 Entra admin center → **Identity → Applications → App registrations → New registration**

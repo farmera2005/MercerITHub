@@ -148,12 +148,12 @@ test.describe.serial("email to and from the help desk mailbox", () => {
       subject: "Great prices on toner",
       text: "Buy now",
     });
+    // Intake records each email first ("Not processed yet."), then decides: wait for the decision.
+    const item = alex.getByTestId("review-item").filter({ hasText: "Great prices on toner" });
     await expect(async () => {
       await alex.goto("/tickets/email-review");
-      await expect(alex.getByTestId("review-item")).toContainText("Great prices on toner", { timeout: 1_000 });
+      await expect(item.getByTestId("review-reason")).toContainText("isn't in IT Hub", { timeout: 1_000 });
     }).toPass({ timeout: TWO_MINUTES, intervals: [2_000] });
-    const item = alex.getByTestId("review-item").filter({ hasText: "Great prices on toner" });
-    await expect(item.getByTestId("review-reason")).toContainText("isn't in IT Hub");
     await item.getByRole("button", { name: "Discard" }).click();
     await expect(alex.getByTestId("review-item").filter({ hasText: "Great prices on toner" })).toHaveCount(0);
   });

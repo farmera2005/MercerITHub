@@ -1,8 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 import { serverAction } from "@/server/actions";
+import { baseUrlFor } from "@/server/site";
+import {
+  applyEntraAutoSetup,
+  assignEntraRoles,
+  AssignRolesInput,
+  finishEntraAutoSetup,
+  listEntraGroups,
+  pollEntraAutoSetup,
+  startEntraAutoSetup,
+} from "./entra-autosetup";
 import { checkEntraSetup, latestMicrosoftSignIn, saveEntraSettings } from "./entra-setup";
 import {
   BreakGlassAddressesInput,
@@ -108,3 +119,34 @@ export const saveBreakGlassAddressesAction = serverAction(
   },
   admin,
 );
+
+// ── "Set it up for me" (decision 43)
+
+export const startEntraAutoSetupAction = serverAction(
+  z.object({}),
+  async (actor) => startEntraAutoSetup(actor, await baseUrlFor(await headers())),
+  admin,
+);
+
+export const pollEntraAutoSetupAction = serverAction(z.object({}), (actor) => pollEntraAutoSetup(actor), admin);
+
+export const applyEntraAutoSetupAction = serverAction(
+  z.object({}),
+  async (actor) => {
+    const r = await applyEntraAutoSetup(actor);
+    revalidatePath("/admin/microsoft");
+    revalidatePath("/setup/microsoft");
+    return r;
+  },
+  admin,
+);
+
+export const listEntraGroupsAction = serverAction(
+  z.object({ search: z.string().max(100).default("") }),
+  (actor, { search }) => listEntraGroups(actor, search),
+  admin,
+);
+
+export const assignEntraRolesAction = serverAction(AssignRolesInput, assignEntraRoles, admin);
+
+export const endEntraAutoSetupAction = serverAction(z.object({}), (actor) => finishEntraAutoSetup(actor), admin);

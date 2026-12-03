@@ -17,6 +17,13 @@
 //   POST /_test/signin-as {account}  who the next "Sign in to the mailbox" signs in as (default: login_hint)
 //   POST /_test/revoke               refresh tokens stop working (as after a password change)
 //
+//   POST /_test/device-approve {account?, decline?}  finishes waiting "Set it up for me" sign-ins
+//   GET  /_test/entra                     the apps, service principals, consents and role assignments
+//
+// "Set it up for me" (decision 43): the device code sign-in for Microsoft Graph Command Line Tools,
+// and the Graph calls that register IT Hub's app (applications, service principals, admin consent,
+// secrets, groups). Only accounts in GRAPH_ENTRA_ADMINS may change anything.
+//
 // Signing in to the mailbox (decision 42): /authorize signs in at once and sends the code back;
 // the token endpoint takes the code (with PKCE) and refresh tokens. A signed-in account may use its
 // own mailbox, and any of GRAPH_MAILBOXES if it's in GRAPH_FULL_ACCESS (Full Access in Exchange).
@@ -31,6 +38,72 @@ const FULL_ACCESS = (process.env.GRAPH_FULL_ACCESS ?? "admin@ithub.test")
   .split(",")
   .map((s) => s.trim().toLowerCase())
   .filter(Boolean);
+const GRAPH_CLI_ID = "14d82eec-204b-4c2f-b7e8-296a70dab67e";
+const GRAPH_APP_ID = "00000003-0000-0000-c000-000000000000";
+const TENANT_ID = process.env.ENTRA_TENANT_ID ?? "11111111-2222-4333-8444-555555555555";
+const ENTRA_ADMINS = (process.env.GRAPH_ENTRA_ADMINS ?? "admin@ithub.test")
+  .split(",")
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean);
+/** Stable ids for Graph's permissions, as Microsoft's are. */
+const permId = (v) => {
+  const h = createHash("sha256").update(v).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+const GRAPH_SP = {
+  id: "c0000000-0000-4000-8000-00000000a001",
+  appId: GRAPH_APP_ID,
+  appRoles: ["User.Read.All", "GroupMember.Read.All", "Mail.ReadWrite", "Application.ReadWrite.All"].map((value) => ({
+    id: permId(`role:${value}`),
+    value,
+  })),
+  oauth2PermissionScopes: [
+    "openid",
+    "profile",
+    "email",
+    "offline_access",
+    "User.Read",
+    "User.Read.All",
+    "Mail.ReadWrite",
+    "Mail.ReadWrite.Shared",
+    "Mail.Send",
+    "Mail.Send.Shared",
+  ].map((value) => ({ id: permId(`scope:${value}`), value })),
+};
+const GROUPS = [
+  { id: "d0000000-0000-4000-8000-000000000001", displayName: "IT Staff" },
+  { id: "d0000000-0000-4000-8000-000000000002", displayName: "IT Admins" },
+  { id: "d0000000-0000-4000-8000-000000000003", displayName: "IT Knowledge Managers" },
+  { id: "d0000000-0000-4000-8000-000000000004", displayName: "Change Approvers" },
+];
+/** App registrations and consents (the stand-in's dev app is already registered). */
+let entra;
+function resetEntra() {
+  entra = {
+    devices: new Map(),
+    apps: new Map([
+      [
+        "a0000000-0000-4000-8000-00000000d001",
+        {
+          id: "a0000000-0000-4000-8000-00000000d001",
+          appId: CLIENT_ID,
+          displayName: "IT Hub (stand-in)",
+          web: { redirectUris: [] },
+          appRoles: [],
+          optionalClaims: null,
+          requiredResourceAccess: [],
+          tags: [],
+          passwordCredentials: [],
+        },
+      ],
+    ]),
+    sps: [],
+    assignments: [],
+    grants: [],
+  };
+}
+resetEntra();
+
 /** Signing in: codes waiting to be swapped, live refresh tokens, and who signs in next. */
 const signins = { codes: new Map(), refresh: new Map(), next: null };
 const MAILBOXES = (process.env.GRAPH_MAILBOXES ?? "helpdesk@ithub.test")
@@ -74,6 +147,7 @@ let seq = 0;
 let state;
 function reset() {
   state = { mailboxes: new Map(), sent: [] };
+  resetEntra();
   signins.codes.clear();
   signins.refresh.clear();
   signins.next = null;
@@ -157,6 +231,127 @@ function parseMime(raw) {
 
 // ─────────────────────────────────────────────── Requests
 
+/** Graph as an Entra admin signed in through the device code. */
+async function entraAdmin(req, res, url, p, account) {
+  const filter = url.searchParams.get("$filter") ?? "";
+  const write = req.method !== "GET";
+  if (write && !ENTRA_ADMINS.includes(account)) {
+    return graphError(res, 403, "Authorization_RequestDenied", "Insufficient privileges to complete the operation.");
+  }
+  const body = write ? JSON.parse((await readBody(req)) || "{}") : null;
+  const noContent = () => {
+    res.writeHead(204);
+    res.end();
+  };
+  if (p === "/me") {
+    const u = DIRECTORY.find((x) => x.mail === account) ?? {
+      id: randomUUID(),
+      mail: account,
+      userPrincipalName: account,
+    };
+    return json(res, 200, u);
+  }
+  if (p === "/organization") return json(res, 200, { value: [{ id: TENANT_ID }] });
+  if (p === "/groups") {
+    const q = /displayName:([^"]*)/.exec(url.searchParams.get("$search") ?? "")?.[1]?.toLowerCase() ?? "";
+    return json(res, 200, { value: GROUPS.filter((g) => g.displayName.toLowerCase().includes(q)) });
+  }
+  let m = /^\/servicePrincipals\(appId='([^']+)'\)$/.exec(p);
+  if (m) {
+    if (m[1] === GRAPH_APP_ID) return json(res, 200, GRAPH_SP);
+    const sp = entra.sps.find((x) => x.appId === m[1]);
+    return sp ? json(res, 200, sp) : graphError(res, 404, "Request_ResourceNotFound", "Not found");
+  }
+  if (p === "/servicePrincipals" && req.method === "POST") {
+    if (![...entra.apps.values()].some((a) => a.appId === body.appId)) {
+      return graphError(
+        res,
+        400,
+        "Request_BadRequest",
+        "The appId of the service principal does not reference a valid application object.",
+      );
+    }
+    const sp = { id: randomUUID(), appId: body.appId };
+    entra.sps.push(sp);
+    return json(res, 201, sp);
+  }
+  m = /^\/servicePrincipals\/([^/]+)\/(appRoleAssignments|appRoleAssignedTo)$/.exec(p);
+  if (m) {
+    if (req.method === "POST") {
+      const a = {
+        id: randomUUID(),
+        principalId: body.principalId,
+        resourceId: body.resourceId,
+        appRoleId: body.appRoleId,
+      };
+      entra.assignments.push(a);
+      return json(res, 201, a);
+    }
+    const value =
+      m[2] === "appRoleAssignments"
+        ? entra.assignments.filter((a) => a.principalId === m[1])
+        : entra.assignments.filter((a) => a.resourceId === m[1]);
+    return json(res, 200, { value });
+  }
+  m = /^\/applications\(appId='([^']+)'\)$/.exec(p);
+  if (m) {
+    const app = [...entra.apps.values()].find((a) => a.appId === m[1]);
+    return app ? json(res, 200, app) : graphError(res, 404, "Request_ResourceNotFound", "Not found");
+  }
+  if (p === "/applications" && req.method === "GET") {
+    const tag = /eq '([^']+)'/.exec(filter)?.[1];
+    return json(res, 200, { value: [...entra.apps.values()].filter((a) => !tag || (a.tags ?? []).includes(tag)) });
+  }
+  if (p === "/applications" && req.method === "POST") {
+    const app = { passwordCredentials: [], ...body, id: randomUUID(), appId: randomUUID() };
+    entra.apps.set(app.id, app);
+    return json(res, 201, app);
+  }
+  m = /^\/applications\/([^/]+)(\/(addPassword|removePassword))?$/.exec(p);
+  if (m) {
+    const app = entra.apps.get(m[1]);
+    if (!app) return graphError(res, 404, "Request_ResourceNotFound", "Not found");
+    if (m[3] === "addPassword") {
+      const cred = {
+        keyId: randomUUID(),
+        secretText: `standin-secret-${randomUUID()}`,
+        displayName: body.passwordCredential?.displayName ?? null,
+        endDateTime: body.passwordCredential?.endDateTime ?? new Date(Date.now() + 730 * 86_400_000).toISOString(),
+      };
+      app.passwordCredentials.push({ keyId: cred.keyId, displayName: cred.displayName, endDateTime: cred.endDateTime });
+      return json(res, 200, cred);
+    }
+    if (m[3] === "removePassword") {
+      app.passwordCredentials = app.passwordCredentials.filter((c) => c.keyId !== body.keyId);
+      return noContent();
+    }
+    if (req.method === "PATCH") {
+      Object.assign(app, body);
+      return noContent();
+    }
+    return json(res, 200, app);
+  }
+  if (p === "/oauth2PermissionGrants" && req.method === "GET") {
+    const clientId = /clientId eq '([^']+)'/.exec(filter)?.[1];
+    return json(res, 200, {
+      value: entra.grants.filter((g) => (!clientId || g.clientId === clientId) && g.consentType === "AllPrincipals"),
+    });
+  }
+  if (p === "/oauth2PermissionGrants" && req.method === "POST") {
+    const g = { id: randomUUID(), ...body };
+    entra.grants.push(g);
+    return json(res, 201, g);
+  }
+  m = /^\/oauth2PermissionGrants\/([^/]+)$/.exec(p);
+  if (m && req.method === "PATCH") {
+    const g = entra.grants.find((x) => x.id === m[1]);
+    if (!g) return graphError(res, 404, "Request_ResourceNotFound", "Not found");
+    Object.assign(g, body);
+    return noContent();
+  }
+  return graphError(res, 404, "NotFound", `The stand-in doesn't know ${req.method} ${p}`);
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const path = decodeURIComponent(url.pathname).replace(/%27/g, "'");
@@ -172,6 +367,23 @@ const server = createServer(async (req, res) => {
     if (path === "/_test/signin-as" && req.method === "POST") {
       signins.next = JSON.parse(await readBody(req)).account?.toLowerCase() ?? null;
       return json(res, 200, { ok: true });
+    }
+    if (path === "/_test/device-approve" && req.method === "POST") {
+      const b = JSON.parse((await readBody(req)) || "{}");
+      for (const d of entra.devices.values()) {
+        if (d.account || d.declined) continue;
+        if (b.decline) d.declined = true;
+        else d.account = (b.account ?? "admin@ithub.test").toLowerCase();
+      }
+      return json(res, 200, { ok: true });
+    }
+    if (path === "/_test/entra") {
+      return json(res, 200, {
+        apps: [...entra.apps.values()],
+        sps: entra.sps,
+        assignments: entra.assignments,
+        grants: entra.grants,
+      });
     }
     if (path === "/_test/revoke" && req.method === "POST") {
       signins.refresh.clear();
@@ -254,9 +466,43 @@ const server = createServer(async (req, res) => {
       return res.end();
     }
 
+    // ── "Set it up for me": the device code sign-in (Graph Command Line Tools, a public client)
+    if (/^\/[^/]+\/oauth2\/v2\.0\/devicecode$/.test(path) && req.method === "POST") {
+      const form = new URLSearchParams(await readBody(req));
+      if (form.get("client_id") !== GRAPH_CLI_ID) return json(res, 400, { error: "unauthorized_client" });
+      const deviceCode = `dc-${randomUUID()}`;
+      const userCode = randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+      entra.devices.set(deviceCode, { userCode, account: null, declined: false });
+      return json(res, 200, {
+        device_code: deviceCode,
+        user_code: userCode,
+        verification_uri: "https://microsoft.com/devicelogin",
+        expires_in: 900,
+        interval: 1,
+        message: `To sign in, use a web browser to open https://microsoft.com/devicelogin and enter the code ${userCode}.`,
+      });
+    }
+
     // ── Token: client credentials (the app), or a signed-in account (code, refresh token)
     if (/^\/[^/]+\/oauth2\/v2\.0\/token$/.test(path) && req.method === "POST") {
       const form = new URLSearchParams(await readBody(req));
+      if (form.get("client_id") === GRAPH_CLI_ID) {
+        const d = entra.devices.get(form.get("device_code"));
+        if (!d) return json(res, 400, { error: "expired_token", error_description: "AADSTS70019: The code expired." });
+        if (d.declined) return json(res, 400, { error: "authorization_declined" });
+        if (!d.account) {
+          return json(res, 400, {
+            error: "authorization_pending",
+            error_description: "AADSTS70016: OAuth 2.0 device flow error. Authorization is pending.",
+          });
+        }
+        entra.devices.delete(form.get("device_code"));
+        return json(res, 200, {
+          access_token: `graph-standin-admin:${d.account}`,
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+      }
       if (form.get("client_id") !== CLIENT_ID || form.get("client_secret") !== CLIENT_SECRET) {
         return json(res, 401, { error: "invalid_client" });
       }
@@ -303,10 +549,16 @@ const server = createServer(async (req, res) => {
     const signedIn = auth.startsWith("Bearer graph-standin-user:")
       ? auth.slice("Bearer graph-standin-user:".length)
       : null;
-    if (auth !== "Bearer graph-standin-token" && !signedIn) {
+    const admin = auth.startsWith("Bearer graph-standin-admin:")
+      ? auth.slice("Bearer graph-standin-admin:".length)
+      : null;
+    if (auth !== "Bearer graph-standin-token" && !signedIn && !admin) {
       return graphError(res, 401, "InvalidAuthenticationToken", "Access token is empty or invalid.");
     }
     const p = path.slice("/v1.0".length);
+
+    // ── The admin from "Set it up for me": app registrations, consent, groups
+    if (admin) return entraAdmin(req, res, url, p, admin);
 
     // ── A signed-in account: itself
     if (signedIn && p === "/me") {

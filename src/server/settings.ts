@@ -36,6 +36,10 @@ export const settingDefinitions = {
   // Microsoft sign-in, when the installer didn't set them (.env wins; see server/entra.ts).
   "entra.tenantId": { schema: optionalGuid, default: "" },
   "entra.clientId": { schema: optionalGuid, default: "" },
+  /** The client secret IT Hub created in the automatic setup (decision 43): its id, to remove it when replaced. */
+  "entra.secretKeyId": { schema: z.string().max(64), default: "" },
+  /** When that secret expires (ISO date), shown in Admin → Microsoft sign-in. */
+  "entra.secretExpiresAt": { schema: z.string().max(40), default: "" },
   "files.maxUploadMb": { schema: z.number().int().min(1).max(500), default: 50 },
   "docs.reviewIntervalMonths": { schema: z.number().int().min(1).max(60), default: 12 },
   "docs.staleDueSoonDays": { schema: z.number().int().min(1).max(365), default: 30 },
