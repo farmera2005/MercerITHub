@@ -3281,9 +3281,14 @@ Notes from the build:
 - Everything is sent by the worker (`teams:notify`, `teams:approvalCard`, `teams:ticketCard`), queued after the change commits; Teams turned off since then means nothing is sent.
 
 #### 13.3.8 Seed, docs and acceptance
-- [ ] Seed: demo problems with known errors, changes across the calendar, Standard templates, a blackout window, and Teams demo data for the stand-in.
-- [ ] Docs: `docs/deploy/teams.md` (bot registration, the Cloudflare bypasses, Teams sign-on, the app package and setup policy, channels, firewall), install.md, the user guides.
+- [x] Seed: demo problems with known errors, changes across the calendar, Standard templates, a blackout window, and Teams demo data for the stand-in.
+- [x] Docs: `docs/deploy/teams.md` (bot registration, the Cloudflare bypasses, Teams sign-on, the app package and setup policy, channels, firewall), install.md, the user guides.
 - [ ] Playwright for each flow; full test run; `docker compose up`; acceptance (§13.4), including one run in your tenant.
+
+Notes from the build:
+- The demo seed (`scripts/lib/demo-itil.ts`, loaded once, also into an existing demo install) has three problems (a known error with its published page in the Known errors book, one under investigation, one resolved by a change), seven changes from last week to next month (closed, backed out, an emergency change in review, a Standard and a Normal change scheduled, one waiting for Sam's approval with an incident pending on it, a draft), three Standard templates (decision 49: demo only), a blocking month-end blackout window, IT-Security as the change approval group, and the Teams stand-in's people (Riley, Avery, Sam, Alex) and channels with the IT and announcements channels picked. Teams itself stays off: Admin → Teams with the stand-in's bot turns it on (README).
+- The guides gain "IT Hub in Microsoft Teams" (everyone) and "Problems and changes (for IT)". Guides now come in sets, one marker each: an install that has the guides gets a new set in its guides book once, leaving pages with the same title alone; a guides book in the recycle bin waits for its restore, and one deleted for good stays gone.
+- Acceptance 1 is `tests/e2e/teams-acceptance.spec.ts` (`/new`, the help article, the card, IT's reply and the card updating, `/mytickets` and the tab, It's fixed and the rating); acceptance 2 is `tests/e2e/teams-approvals.spec.ts`.
 
 ### 13.4 How Phase 4 acceptance will be checked
 
