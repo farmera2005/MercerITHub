@@ -29,6 +29,11 @@ const sentTo = async (user: string): Promise<string[]> =>
   ((await (await fetch(`${TEAMS}/_test/sent?user=${encodeURIComponent(user)}`)).json()) as Sent[]).map(
     (s) => s.versions.at(-1)?.text ?? "",
   );
+/** The people the bot can message (Admin → Teams counts them), by email. */
+const reachable = async () =>
+  (
+    await query<{ email: string }>("select u.email from teams_conversation_refs r join users u on u.id = r.user_id")
+  ).map((p) => p.email);
 const requests = async () => (await (await fetch(`${TEAMS}/_test/requests`)).json()) as Record<string, number>;
 
 const saved: Array<{ key: string; value: unknown }> = [];
@@ -105,7 +110,10 @@ test("installing the app reaches IT Hub: people, teams and their channels", asyn
   await control("install-team", { team: "Mercer Landmark" });
 
   await openTeamsAdmin(page);
-  await expect(page.getByTestId("teams-people")).toHaveText("1");
+  // Everyone the bot can message: Ada now, with anyone an earlier spec installed the app for.
+  const people = await reachable();
+  expect(people).toContain("admin@ithub.test");
+  await expect(page.getByTestId("teams-people")).toHaveText(String(people.length));
   await expect(page.getByTestId("teams-teams")).toHaveText("2");
   await expect(page.getByTestId("teams-last-activity")).not.toHaveText("None yet");
 
@@ -190,13 +198,15 @@ test("the worker sends the Admin a test message, through Teams' throttling", asy
   await expect(page.getByTestId("teams-send-error")).toContainText(
     "Teams says the bot isn't in that conversation any more (HTTP 403",
   );
-  await expect(page.getByTestId("teams-people")).toHaveText("1"); // Riley
+  const others = await reachable();
+  expect(others).not.toContain("admin@ithub.test");
+  await expect(page.getByTestId("teams-people")).toHaveText(String(others.length)); // Riley, with any others
   await expect(page.getByRole("button", { name: "Send me a test message" })).toBeDisabled();
 
   // Ada opens the app again.
   await control("install", { user: "admin@ithub.test" });
   await page.reload();
-  await expect(page.getByTestId("teams-people")).toHaveText("2");
+  await expect(page.getByTestId("teams-people")).toHaveText(String(others.length + 1));
 });
 
 test("the app package is built for the Teams admin center, at the internet address", async ({ page }) => {
