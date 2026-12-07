@@ -10,6 +10,7 @@ import { can } from "@/server/authz";
 import { NotFoundError } from "@/server/errors";
 import { requireActor } from "@/server/session";
 import { IMPORT_STATUS } from "../import-status";
+import { NinjaOneReport } from "./ninjaone-report";
 
 export const metadata: Metadata = { title: "Import report" };
 
@@ -22,6 +23,7 @@ export default async function ImportReportPage({ params }: PageProps<"/admin/imp
     if (err instanceof NotFoundError) notFound();
     throw err;
   });
+  if (job.kind === "NINJAONE") return <NinjaOneReport job={job} />;
   const stats = (job.stats ?? {}) as ImportJobStats;
   const details = (job.warnings ?? null) as ImportJobDetails | null;
   const running = job.status === "QUEUED" || job.status === "RUNNING";

@@ -5,6 +5,7 @@ import { systemActor } from "@/server/actor";
 import { audit } from "@/server/audit";
 import { assertCan } from "@/server/authz";
 import { decrypt, encrypt } from "@/server/crypto";
+import type { ImportKind } from "@/generated/prisma/enums";
 import { db } from "@/server/db";
 import { ConflictError, NotFoundError } from "@/server/errors";
 import { logger } from "@/server/logger";
@@ -139,10 +140,10 @@ async function finish(
   });
 }
 
-export async function listImportJobs(actor: Actor) {
+export async function listImportJobs(actor: Actor, kind: ImportKind = "BOOKSTACK") {
   assertCan(actor, "admin.imports");
   return db.importJob.findMany({
-    where: { kind: "BOOKSTACK" },
+    where: { kind },
     orderBy: { createdAt: "desc" },
     take: 20,
     select: {
@@ -160,10 +161,11 @@ export async function listImportJobs(actor: Actor) {
   });
 }
 
+/** Any kind of import job (BookStack or NinjaOne), without its stored credentials. */
 export async function getImportJob(actor: Actor, id: string) {
   assertCan(actor, "admin.imports");
   const job = await db.importJob.findFirst({
-    where: { id, kind: "BOOKSTACK" },
+    where: { id },
     include: { startedBy: { select: { name: true } } },
   });
   if (!job) throw new NotFoundError();

@@ -102,6 +102,8 @@ export interface NinjaOneView {
   imported: number;
   importRunning: boolean;
   /** An import has finished (pulling needs one first). */
+  importSucceeded: boolean;
+  /** The latest import jobs. */
   imports: Array<{
     id: string;
     status: string;
@@ -131,10 +133,11 @@ async function writeState(key: string, value: object) {
 export async function getNinjaOneSetup(actor: Actor): Promise<NinjaOneView> {
   assertCan(actor, "admin.settings");
   const s = await loadNinjaOneSettings();
-  const [boards, state, imported, jobs] = await Promise.all([
+  const [boards, state, imported, succeeded, jobs] = await Promise.all([
     readState<BoardsState>(BOARDS_KEY),
     readState<PullState>(PULL_STATE_KEY),
     db.externalRef.count({ where: { system: NINJAONE, externalType: "ticket" } }),
+    db.importJob.count({ where: { kind: "NINJAONE", status: "SUCCEEDED" } }),
     db.importJob.findMany({
       where: { kind: "NINJAONE" },
       orderBy: { createdAt: "desc" },
@@ -155,6 +158,7 @@ export async function getNinjaOneSetup(actor: Actor): Promise<NinjaOneView> {
     pull: { enabled: s.pullEnabled, minutes: s.pullMinutes, state },
     imported,
     importRunning: jobs.some((j) => j.status === "QUEUED" || j.status === "RUNNING"),
+    importSucceeded: succeeded > 0,
     imports: jobs.map(({ stats, ...j }) => ({ ...j, counts: (stats as { counts?: SyncCounts } | null)?.counts })),
   };
 }
@@ -222,6 +226,11 @@ export async function saveNinjaOneConnection(
   const input = SaveNinjaOneConnectionInput.parse(raw);
   const stored = await resolveSecret("ninjaone_client_secret");
   if (!input.clientSecret && !stored.value) throw new BadRequestError("Enter the client secret.");
+  // The saved secret is only ever sent to the address it was entered for.
+  const url = await getSettingFresh("ninjaone.url");
+  if (!input.clientSecret && stored.source === "app" && url && url !== input.url) {
+    throw new BadRequestError("The address changed: enter the client secret again.");
+  }
   await mutate(actor, async (tx) => {
     let changed = false;
     changed = (await writeSetting(tx, actor, "ninjaone.url", input.url)) || changed;
@@ -416,6 +425,17 @@ export async function pullNinjaOne(
     } satisfies PullState);
     return { skipped: "failed" };
   }
+}
+
+/** Admin → NinjaOne's "Pull now": a pull straight away, whatever the interval (while pulling is on). */
+export async function pullNinjaOneNow(actor: Actor) {
+  assertCan(actor, "admin.settings");
+  const s = await loadNinjaOneSettings();
+  if (!s.pullEnabled) throw new BadRequestError("Turn on Keep pulling first.");
+  await mutate(actor, async (tx) => {
+    await audit(tx, { action: "import.ninjaone.pull_now", entityType: "setting", entityId: "ninjaone.pull.enabled" });
+    afterCommit(() => enqueue("imports", "ninjaonePull", { force: true }, { removeOnComplete: true }));
+  });
 }
 
 /** For the health page: only while pulling is on. */

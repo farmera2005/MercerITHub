@@ -13,7 +13,7 @@
 // Test controls:
 //   POST /_test/reset                      back to the demo data
 //   POST /_test/ticket   {id?, ...fields}  add a ticket or change one (bumps its version)
-//   POST /_test/comment  {ticketId, body, htmlBody?, publicEntry?, authorUid?}
+//   POST /_test/comment  {ticketId, body, htmlBody?, publicEntry?, author? (an email)}
 //   POST /_test/delete   {id}              the ticket is gone (404)
 //   POST /_test/throttle {count}           the next requests get 429 (Retry-After: 1)
 //   GET  /_test/requests                   how many API calls were made, by path

@@ -21,7 +21,7 @@ export const queues = {
     jobs: {
       bookstack: z.object({ importJobId: z.uuid() }),
       ninjaone: z.object({ importJobId: z.uuid() }),
-      ninjaonePull: z.object({}).optional(),
+      ninjaonePull: z.object({ force: z.boolean().optional() }).optional(), // force: Admin → NinjaOne's Pull now
     },
   },
   exports: {

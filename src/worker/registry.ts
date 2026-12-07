@@ -46,7 +46,7 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
   imports: {
     bookstack: (job) => runBookStackImportJob((job.data as { importJobId: string }).importJobId),
     ninjaone: (job) => runNinjaOneImportJob((job.data as { importJobId: string }).importJobId),
-    ninjaonePull: () => pullNinjaOne(),
+    ninjaonePull: (job) => pullNinjaOne({ force: (job.data as { force?: boolean } | undefined)?.force }),
   },
   files: {
     scan: (job) => scan(job as never),

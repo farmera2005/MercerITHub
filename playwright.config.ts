@@ -9,6 +9,7 @@ import {
   E2E_MAILBOX,
   E2E_PORT,
   GRAPH_PORT,
+  NINJAONE_PORT,
   OIDC_PORT,
   e2eDatabaseUrl,
 } from "./tests/e2e/env";
@@ -69,6 +70,12 @@ export default defineConfig({
       url: `http://localhost:${GRAPH_PORT}/healthz`,
       reuseExistingServer: !process.env.CI,
       env: { GRAPH_PORT: String(GRAPH_PORT), GRAPH_MAILBOXES: E2E_MAILBOX },
+    },
+    {
+      command: "node docker/dev/ninjaone/server.mjs",
+      url: `http://localhost:${NINJAONE_PORT}/healthz`,
+      reuseExistingServer: !process.env.CI,
+      env: { NINJAONE_PORT: String(NINJAONE_PORT) },
     },
     {
       command: `node tests/fake-clamd.mjs ${CLAMD_PORT}`,

@@ -67,6 +67,7 @@ docker compose version     # needs Compose v2.24 or later
 | Virus definitions | `database.clamav.net` |
 | Microsoft Entra ID / Graph | `login.microsoftonline.com`, `graph.microsoft.com` |
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
+| NinjaOne tickets, while bringing them over (decision 45) | Your NinjaOne address, such as `app.ninjarmm.com`, `us2.ninjarmm.com`, `eu.ninjarmm.com` or `ca.ninjarmm.com` ([ninjaone.md](ninjaone.md)) |
 | Remote access (Cloudflare Tunnel), if used | TCP and UDP **7844** to Cloudflare (`region1.v2.argotunnel.com`, `region2.v2.argotunnel.com`), without SSL inspection. Optional: HTTPS to `api.cloudflare.com` (without it the connector logs an error but works). |
 | Teams (Phase 4) | added in Phase 4 |
 
@@ -170,6 +171,7 @@ Any step can be skipped. Everything stays editable afterwards under Admin (Addre
 - **Break-glass (decision 8):** sign-in is only offered to the addresses in Admin → Settings. Every attempt is audited and logged at `warn` level as `auth.breakglass.*`; alert on those in SolarWinds. Replace the credentials with `sudo docker compose run --rm migrate node dist/scripts/breakglass.mjs rotate breakglass`, and turn the account off with `disable`. Once Microsoft sign-in works, the wizard's last step can turn the account off, or keep it for emergencies.
 - **Break-glass alert emails:** list who hears about every break-glass sign-in in Admin → Settings. The emails go out once email is on (below).
 - **AI (Phase 3):** Ask the docs, ticket triage and suggestions, KB drafts and the evaluation. Set up in the wizard's AI step or Admin → AI ([ai.md](ai.md)); it stays off until the keys pass the check and an Admin turns it on. Run the evaluation once your questions are reviewed (Reports → AI evaluation).
+- **NinjaOne tickets (decision 45):** bring the ticket history over, then keep pulling new and changed tickets until the switch-over, from Admin → NinjaOne ([ninjaone.md](ninjaone.md)).
 - **Email:** the help desk mailbox is set up in the wizard's Email step or Admin → Email ([entra-app-registration.md](entra-app-registration.md), section 9). It stays off until you switch over from NinjaOne (next section).
 - **Backups:** nightly at 01:30 into `/srv/ithub/backups`. Rehearse a restore with `scripts/restore-rehearsal.sh` ([backup.md](../ops/backup.md), [restore.md](../ops/restore.md)).
 - **Updates:** see [Updating](#updating) below.
@@ -183,7 +185,7 @@ IT Hub and NinjaOne must never read the help desk mailbox at the same time: ever
 3. **Stop NinjaOne:** in NinjaOne, turn off the email pickup for the help desk mailbox, and any forwarding rule that sends its mail to NinjaOne.
 4. **Turn email on:** Admin → Email: tick that NinjaOne no longer reads the mailbox, then **Turn email on**. From now on, IT Hub reads the mailbox every minute and files each message it takes into the "IT Hub" folder. It sends replies and notifications from the mailbox.
 5. **Check:** send an email to the help desk mailbox from your own account. It becomes a ticket within 2 minutes, you get a "We've received …" email, and a reply to that email lands on the same ticket. The `email` line of `https://<address>/api/health/deep` shows when the mailbox was last read.
-6. **Open NinjaOne tickets:** finish them in NinjaOne. If someone replies to an old NinjaOne email, it now becomes a new IT Hub ticket. Bringing NinjaOne's ticket history across is a Phase 5 import.
+6. **Open NinjaOne tickets:** if you brought NinjaOne's tickets over and keep pulling (Admin → NinjaOne, [ninjaone.md](ninjaone.md)), finish them in IT Hub; the ones still worked in NinjaOne keep coming over until you turn pulling off. Otherwise finish them in NinjaOne. If someone replies to an old NinjaOne email, it now becomes a new IT Hub ticket.
 
 To go back, turn email off in Admin → Email and turn NinjaOne's pickup on again.
 

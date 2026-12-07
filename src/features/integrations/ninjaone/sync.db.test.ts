@@ -503,6 +503,19 @@ describe("Admin → NinjaOne", () => {
     expect(failed).toMatchObject({ status: "FAILED", error: "Not allowed" });
   });
 
+  it("sends the saved secret only to the address it was entered for", async () => {
+    const n1 = demo();
+    await connect(n1.api);
+    const elsewhere = { url: "https://attacker.example", clientId: "client-id-123", clientSecret: "" };
+    await expect(saveNinjaOneConnection(admin, elsewhere, { api: n1.api })).rejects.toThrow(
+      "enter the client secret again",
+    );
+    expect((await getNinjaOneSetup(admin)).url).toBe("https://acme.ninjarmm.com");
+    // Same address: the saved secret is kept.
+    const same = { url: "https://acme.ninjarmm.com", clientId: "client-id-456", clientSecret: "" };
+    await expect(saveNinjaOneConnection(admin, same, { api: n1.api })).resolves.toMatchObject({ check: { ok: true } });
+  });
+
   it("links a ticket to NinjaOne for IT staff only", async () => {
     const n1 = demo();
     await connect(n1.api);

@@ -7,6 +7,8 @@ export const AD_PORT = 4636;
 export const AD_HTTP_PORT = 4637;
 /** The AI stand-in (docker/dev/ai): Anthropic and Voyage AI on one port. */
 export const AI_PORT = 4740;
+/** The NinjaOne stand-in (docker/dev/ninjaone); an Admin enters its address in Admin → NinjaOne. */
+export const NINJAONE_PORT = 4800;
 export const E2E_MAILBOX = "helpdesk@ithub.test";
 /** The fake clamd (tests/fake-clamd.mjs); not 3310, so a real local ClamAV doesn't clash. */
 export const CLAMD_PORT = 3311;
