@@ -40,7 +40,25 @@ export interface PropertiesOptions {
   resolutionCodes: string[];
   /** A problem: its incidents still open, which resolving it can resolve too. */
   openIncidents?: number;
+  /** A change: the moves its type and state allow (changeMoves, from the server). */
+  moves?: TicketStatus[];
 }
+
+/** A change's buttons say what they do. */
+const CHANGE_MOVE_LABELS: Partial<Record<TicketStatus, string>> = {
+  DRAFT: "Back to draft",
+  ASSESSMENT: "Assessment",
+  AWAITING_APPROVAL: "Send for approval",
+  SCHEDULED: "Schedule",
+  IMPLEMENTING: "Start implementing",
+  REVIEW: "Review",
+  CLOSED: "Close: it worked",
+  FAILED: "Failed",
+  BACKED_OUT: "Backed out",
+  CANCELLED: "Cancel the change",
+};
+/** A change ending: these ask for notes (what happened; the review). */
+const CHANGE_ENDINGS: TicketStatus[] = ["CLOSED", "FAILED", "BACKED_OUT"];
 
 const LEVELS: Level[] = ["HIGH", "MEDIUM", "LOW"];
 const word = (l: Level) => l.charAt(0) + l.slice(1).toLowerCase();
@@ -53,12 +71,14 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
   const [error, setError] = useState<string>();
   const [resolving, setResolving] = useState<TicketStatus>();
   const [pendingReason, setPendingReason] = useState<"USER" | "VENDOR" | "CHANGE">("USER");
+  const [pendingOn, setPendingOn] = useState("");
   const [code, setCode] = useState("");
   const [notes, setNotes] = useState("");
   const [alsoIncidents, setAlsoIncidents] = useState(true);
   const [busy, setBusy] = useState(false);
   const closed = ["CLOSED", "REJECTED", "CANCELLED", "FAILED", "BACKED_OUT"].includes(t.status);
   const problem = t.type === "PROBLEM";
+  const change = t.type === "CHANGE";
 
   async function update(patch: Partial<Record<keyof PropertiesData, string | boolean | null>>) {
     setLocal((x) => ({ ...x, ...patch }) as PropertiesData);
@@ -74,7 +94,12 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
   }
 
   async function move(status: TicketStatus) {
-    if (status === "RESOLVED" || status === "FULFILLED" || status === "REJECTED") {
+    if (
+      status === "RESOLVED" ||
+      status === "FULFILLED" ||
+      status === "REJECTED" ||
+      (change && CHANGE_ENDINGS.includes(status))
+    ) {
       setResolving(status);
       return;
     }
@@ -84,6 +109,7 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
       id: t.id,
       status: status as ChangeStatusInput["status"],
       pendingReason: status === "PENDING" ? pendingReason : undefined,
+      pendingOn: status === "PENDING" && pendingReason === "CHANGE" && pendingOn.trim() ? pendingOn.trim() : undefined,
     });
     setBusy(false);
     if (!res.ok) return setError(res.error);
@@ -107,9 +133,23 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
   }
 
   // Approving and rejecting a request waiting for approval is the approver's, on the approval page.
-  const next = nextStatuses(t.type, t.status).filter(
-    (s) => s !== "AWAITING_APPROVAL" && s !== "APPROVED" && !(s === "REJECTED" && t.status === "AWAITING_APPROVAL"),
-  );
+  const next =
+    o.moves ??
+    nextStatuses(t.type, t.status).filter(
+      (s) => s !== "AWAITING_APPROVAL" && s !== "APPROVED" && !(s === "REJECTED" && t.status === "AWAITING_APPROVAL"),
+    );
+  const label = (s: TicketStatus) =>
+    change
+      ? s === "ASSESSMENT" && t.status === "AWAITING_APPROVAL"
+        ? "Withdraw to assessment"
+        : (CHANGE_MOVE_LABELS[s] ?? STATUS_LABELS[s])
+      : STATUS_LABELS[s];
+  const review = change && t.status === "REVIEW";
+  const notesRequired =
+    t.type === "INCIDENT" ||
+    problem ||
+    resolving === "REJECTED" ||
+    (change && (review || resolving === "FAILED" || resolving === "BACKED_OUT"));
   const subcats = o.categories.find((c) => c.id === t.categoryId)?.children ?? [];
   const field = (id: string, label: string, el: React.ReactNode) => (
     <div className="grid gap-1">
@@ -131,11 +171,15 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
                 key={s}
                 type="button"
                 size="sm"
-                variant={s === "RESOLVED" || s === "FULFILLED" ? "default" : "outline"}
+                variant={
+                  s === "RESOLVED" || s === "FULFILLED" || (change && (s === "AWAITING_APPROVAL" || s === "SCHEDULED"))
+                    ? "default"
+                    : "outline"
+                }
                 disabled={busy}
                 onClick={() => move(s)}
               >
-                {STATUS_LABELS[s]}
+                {label(s)}
               </Button>
             ))}
           </div>
@@ -151,6 +195,15 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
               <option value="CHANGE">Pending on a change</option>
             </Select>
           )}
+          {next.includes("PENDING") && pendingReason === "CHANGE" && (
+            <input
+              aria-label="Which change"
+              className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+              placeholder="CHG-000123 (its agent hears when it ends)"
+              value={pendingOn}
+              onChange={(e) => setPendingOn(e.target.value)}
+            />
+          )}
         </div>
       )}
       {resolving && (
@@ -164,7 +217,7 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
           }}
         >
           <h3 className="text-sm font-medium">
-            {resolving === "REJECTED" ? "Reject the request" : STATUS_LABELS[resolving]}
+            {resolving === "REJECTED" ? "Reject the request" : change ? label(resolving) : STATUS_LABELS[resolving]}
           </h3>
           {t.type === "INCIDENT" && resolving === "RESOLVED" && (
             <Select aria-label="Resolution code" value={code} onChange={(e) => setCode(e.target.value)} required>
@@ -175,18 +228,24 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
             </Select>
           )}
           <Textarea
-            aria-label="Resolution notes"
-            rows={3}
+            aria-label={change ? (review ? "Review notes" : "Notes") : "Resolution notes"}
+            rows={review ? 5 : 3}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={
-              resolving === "REJECTED"
-                ? "Why (the requester sees this)"
-                : problem
-                  ? "What fixed it for good"
-                  : "What fixed it (the requester sees this)"
+              change
+                ? review
+                  ? "The review: what happened, and what we'd do differently"
+                  : resolving === "CLOSED"
+                    ? "Anything worth knowing (optional)"
+                    : "What went wrong"
+                : resolving === "REJECTED"
+                  ? "Why (the requester sees this)"
+                  : problem
+                    ? "What fixed it for good"
+                    : "What fixed it (the requester sees this)"
             }
-            required={t.type === "INCIDENT" || problem || resolving === "REJECTED"}
+            required={notesRequired}
           />
           {problem && resolving === "RESOLVED" && !!o.openIncidents && (
             <label className="flex items-start gap-2 text-sm">
@@ -204,7 +263,7 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
           )}
           <div className="flex gap-2">
             <Button type="submit" size="sm" disabled={busy}>
-              {STATUS_LABELS[resolving]}
+              {change ? label(resolving) : STATUS_LABELS[resolving]}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setResolving(undefined)}>
               Cancel
@@ -220,7 +279,7 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
       <fieldset disabled={closed || busy} className="grid gap-3">
         {field(
           "p-assignee",
-          "Assignee",
+          change ? "Implementer" : "Assignee",
           <Select
             id="p-assignee"
             value={t.assigneeId ?? ""}
@@ -250,94 +309,98 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
             ))}
           </Select>,
         )}
-        <div className="grid grid-cols-2 gap-2">
-          {field(
-            "p-impact",
-            t.impactConfirmed ? "Impact" : "Impact (not confirmed)",
-            <Select id="p-impact" value={t.impact} onChange={(e) => update({ impact: e.target.value })}>
-              {LEVELS.map((l) => (
-                <option key={l} value={l}>
-                  {word(l)}
-                </option>
-              ))}
-            </Select>,
-          )}
-          {field(
-            "p-urgency",
-            "Urgency",
-            <Select id="p-urgency" value={t.urgency} onChange={(e) => update({ urgency: e.target.value })}>
-              {LEVELS.map((l) => (
-                <option key={l} value={l}>
-                  {word(l)}
-                </option>
-              ))}
-            </Select>,
-          )}
-        </div>
-        {t.seasonalBoost && (
-          <p className="text-warning text-xs">Impact raised for the season (harvest-critical service).</p>
+        {!change && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              {field(
+                "p-impact",
+                t.impactConfirmed ? "Impact" : "Impact (not confirmed)",
+                <Select id="p-impact" value={t.impact} onChange={(e) => update({ impact: e.target.value })}>
+                  {LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {word(l)}
+                    </option>
+                  ))}
+                </Select>,
+              )}
+              {field(
+                "p-urgency",
+                "Urgency",
+                <Select id="p-urgency" value={t.urgency} onChange={(e) => update({ urgency: e.target.value })}>
+                  {LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {word(l)}
+                    </option>
+                  ))}
+                </Select>,
+              )}
+            </div>
+            {t.seasonalBoost && (
+              <p className="text-warning text-xs">Impact raised for the season (harvest-critical service).</p>
+            )}
+            {field(
+              "p-site",
+              "Site",
+              <Select id="p-site" value={t.siteId ?? ""} onChange={(e) => update({ siteId: e.target.value || null })}>
+                <option value="">None</option>
+                {o.sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>,
+            )}
+            {field(
+              "p-service",
+              "Service",
+              <Select
+                id="p-service"
+                value={t.serviceId ?? ""}
+                onChange={(e) => update({ serviceId: e.target.value || null })}
+              >
+                <option value="">None</option>
+                {o.services.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>,
+            )}
+            {field(
+              "p-category",
+              "Category",
+              <Select
+                id="p-category"
+                value={t.categoryId ?? ""}
+                onChange={(e) => update({ categoryId: e.target.value || null })}
+              >
+                <option value="">None</option>
+                {o.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>,
+            )}
+            {subcats.length > 0 &&
+              field(
+                "p-subcategory",
+                "Subcategory",
+                <Select
+                  id="p-subcategory"
+                  value={t.subcategoryId ?? ""}
+                  onChange={(e) => update({ subcategoryId: e.target.value || null })}
+                >
+                  <option value="">None</option>
+                  {subcats.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>,
+              )}
+          </>
         )}
-        {field(
-          "p-site",
-          "Site",
-          <Select id="p-site" value={t.siteId ?? ""} onChange={(e) => update({ siteId: e.target.value || null })}>
-            <option value="">None</option>
-            {o.sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>,
-        )}
-        {field(
-          "p-service",
-          "Service",
-          <Select
-            id="p-service"
-            value={t.serviceId ?? ""}
-            onChange={(e) => update({ serviceId: e.target.value || null })}
-          >
-            <option value="">None</option>
-            {o.services.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>,
-        )}
-        {field(
-          "p-category",
-          "Category",
-          <Select
-            id="p-category"
-            value={t.categoryId ?? ""}
-            onChange={(e) => update({ categoryId: e.target.value || null })}
-          >
-            <option value="">None</option>
-            {o.categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>,
-        )}
-        {subcats.length > 0 &&
-          field(
-            "p-subcategory",
-            "Subcategory",
-            <Select
-              id="p-subcategory"
-              value={t.subcategoryId ?? ""}
-              onChange={(e) => update({ subcategoryId: e.target.value || null })}
-            >
-              <option value="">None</option>
-              {subcats.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>,
-          )}
         {t.type === "INCIDENT" && (
           <label className="flex items-center gap-2 text-sm">
             <input

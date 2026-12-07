@@ -313,10 +313,15 @@ export function mayDecide(actor: Actor, a: { approverId: string | null; groupId:
 
 export async function decideApproval(actor: Actor, raw: z.input<typeof DecideInput>, now = new Date()) {
   const input = DecideInput.parse(raw);
-  if (input.decision === "REJECTED" && !input.comment) throw new BadRequestError("Say why, so the requester knows.");
+  if (input.decision === "REJECTED" && !input.comment) throw new BadRequestError("Say why, so they know.");
   return mutate(actor, async (tx) => {
     const a = await tx.approval.findUnique({ where: { id: input.approvalId }, include: { ticket: true } });
     if (!a || a.ticket.deletedAt) throw new NotFoundError("Approval not found.");
+    // A change's approval: the group, two people for High risk, never its own (PLAN §13.1 H).
+    if (a.ticket.type === "CHANGE") {
+      const { decideChangeTx } = await import("./changes");
+      return decideChangeTx(tx, actor, a, input, now);
+    }
     if (!mayDecide(actor, a)) throw new ForbiddenError("This approval is for someone else.");
     if (a.status !== "PENDING") throw new ConflictError(`This was already ${a.status.toLowerCase()}.`);
     const earlier = await tx.approval.count({
@@ -387,6 +392,8 @@ export async function myPendingApprovals(actor: Actor) {
           number: true,
           title: true,
           createdAt: true,
+          requesterId: true,
+          assigneeId: true,
           requester: { select: { name: true } },
         },
       },
@@ -394,6 +401,17 @@ export async function myPendingApprovals(actor: Actor) {
     orderBy: { createdAt: "asc" },
   });
   if (!rows.length) return [];
+  // A change's approvals: not the actor's own change, nor a second approval of one they approved;
+  // a High-risk change's two approvals show once.
+  const { changeApprovalAccess } = await import("./changes");
+  const seen = new Set<string>();
+  for (const r of [...rows]) {
+    if (r.ticket.type !== "CHANGE") continue;
+    const round = `${r.ticketId}:${r.step}`;
+    const access = await changeApprovalAccess(db, r, r.ticket);
+    if (seen.has(round) || !can(actor, "approval.decide", access)) rows.splice(rows.indexOf(r), 1);
+    seen.add(round);
+  }
   // Only the current step of each request: a later step waits until the earlier ones are decided.
   const firstPending = new Map<string, number>();
   for (const p of await db.approval.findMany({
@@ -416,8 +434,36 @@ export async function myRecentDecisions(actor: Actor, take = 20) {
   return rows.map((r) => ({ ...r, key: ticketKey(r.ticket) }));
 }
 
-export async function getApproval(actor: Actor, id: string) {
-  const a = await db.approval.findUnique({
+export async function getApproval(actor: Actor, id: string): Promise<ApprovalView> {
+  const a = await loadApproval(id);
+  if (!a || a.ticket.deletedAt) throw new NotFoundError("Approval not found.");
+  if (a.ticket.type === "CHANGE") {
+    // A change: the group decides (never its own raiser or implementer); a High-risk change's two
+    // approvals share one link, so a decided one shows the open one beside it.
+    const { changeApprovalAccess, getChangeView, openApprovalOf } = await import("./changes");
+    const open = await openApprovalOf(db, a);
+    const shown = open && open.id !== a.id ? (await loadApproval(open.id))! : a;
+    const canDecide =
+      shown.status === "PENDING" && can(actor, "approval.decide", await changeApprovalAccess(db, shown, shown.ticket));
+    if (!canDecide && !can(actor, "tickets.work") && !mayDecide(actor, shown))
+      throw new NotFoundError("Approval not found.");
+    return { ...shown, key: ticketKey(shown.ticket), canDecide, change: await getChangeView(db, shown.ticketId) };
+  }
+  const canDecide = mayDecide(actor, a);
+  const isRequester = a.ticket.requesterId === actor.userId || a.ticket.onBehalfOfId === actor.userId;
+  if (!canDecide && !isRequester && !can(actor, "tickets.work")) throw new NotFoundError("Approval not found.");
+  return { ...a, key: ticketKey(a.ticket), canDecide, change: null };
+}
+
+type LoadedApproval = NonNullable<Awaited<ReturnType<typeof loadApproval>>>;
+export type ApprovalView = LoadedApproval & {
+  key: string;
+  canDecide: boolean;
+  change: Awaited<ReturnType<typeof import("./changes").getChangeView>> | null;
+};
+
+async function loadApproval(id: string) {
+  return db.approval.findUnique({
     where: { id },
     include: {
       approver: { select: { id: true, name: true } },
@@ -440,11 +486,6 @@ export async function getApproval(actor: Actor, id: string) {
       },
     },
   });
-  if (!a || a.ticket.deletedAt) throw new NotFoundError("Approval not found.");
-  const canDecide = mayDecide(actor, a);
-  const isRequester = a.ticket.requesterId === actor.userId || a.ticket.onBehalfOfId === actor.userId;
-  if (!canDecide && !isRequester && !can(actor, "tickets.work")) throw new NotFoundError("Approval not found.");
-  return { ...a, key: ticketKey(a.ticket), canDecide };
 }
 
 // ─────────────────────────────────────────────── The checklist

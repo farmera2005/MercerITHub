@@ -57,7 +57,7 @@ export const NOTIFICATION_EVENTS = {
   },
   // Approvers
   "approval.needed": {
-    label: "A request needs my approval",
+    label: "A request or a change needs my approval",
     audience: "approver",
     defaults: { IN_APP: true, EMAIL: true },
   },
@@ -89,6 +89,26 @@ export const NOTIFICATION_EVENTS = {
   },
   "ticket.sla.breached": {
     label: "A ticket's SLA breached",
+    audience: "agent",
+    defaults: { IN_APP: true, EMAIL: true },
+  },
+  "change.approved": {
+    label: "A change I raised or implement was approved",
+    audience: "agent",
+    defaults: { IN_APP: true, EMAIL: true },
+  },
+  "change.rejected": {
+    label: "A change I raised or implement was rejected",
+    audience: "agent",
+    defaults: { IN_APP: true, EMAIL: true },
+  },
+  "change.moved": {
+    label: "A change I raised or implement moved on (scheduled, implementing, closed…)",
+    audience: "agent",
+    defaults: { IN_APP: true, EMAIL: false },
+  },
+  "change.finished": {
+    label: "A change an incident I work is waiting on ended",
     audience: "agent",
     defaults: { IN_APP: true, EMAIL: true },
   },

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Siren } from "lucide-react";
 import { AppHeader } from "@/components/shell/app-header";
 import { myPendingApprovals } from "@/features/tickets/service/catalog";
+import { mayViewCalendar } from "@/features/tickets/service/change-config";
 import { unreadNotifications } from "@/features/tickets/service/notifications";
 import { openMajorIncidents } from "@/features/tickets/service/queries";
 import { config } from "@/server/config";
@@ -13,12 +14,13 @@ import { can } from "@/server/authz";
 /** Every page in (app) requires a signed-in, active user. */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const actor = await requireActor();
-  const [reviews, majors, approvals, unread, ai] = await Promise.all([
+  const [reviews, majors, approvals, unread, ai, showChanges] = await Promise.all([
     reviewQueue(actor),
     openMajorIncidents(),
     myPendingApprovals(actor),
     unreadNotifications(actor),
     loadAiSettings(),
+    mayViewCalendar(actor),
   ]);
   return (
     <div className="min-h-dvh">
@@ -27,6 +29,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         appName={config().APP_NAME}
         reviewCount={reviews.length}
         approvalCount={approvals.length}
+        showChanges={showChanges}
         unreadCount={unread}
         canAsk={can(actor, "ai.ask") && featureOn(ai, "ask")}
         showDocGaps={can(actor, "ai.docGaps") && featureOn(ai, "ask")}

@@ -1,6 +1,7 @@
 "use client";
 
 import { Paperclip, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { RichTextEditor } from "@/components/rich-text-editor";
@@ -224,7 +225,19 @@ export function TicketForm({
               </Select>
             </Field>
           )}
-          <Field id="tf-type" label="Type">
+          <Field
+            id="tf-type"
+            label="Type"
+            hint={
+              <>
+                A change has its own form:{" "}
+                <Link href="/changes/new" className="underline">
+                  new change
+                </Link>
+                .
+              </>
+            }
+          >
             <Select id="tf-type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
               <option value="INCIDENT">Incident</option>
               <option value="SERVICE_REQUEST">Service request</option>

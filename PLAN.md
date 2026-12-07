@@ -3215,9 +3215,19 @@ Notes from the build:
 - The weekly digest's recurring incidents leave out pairs a live problem already covers, and offer Create problem.
 
 #### 13.3.3 Changes
-- [ ] Service and form: types, Standard templates, risk questionnaire, plans, window, services and sites.
-- [ ] Approvals through the group (two for High), auto-Scheduled, email link; conflicts and blackout windows; incidents pending on a change.
-- [ ] Changes → Calendar; Admin → Changes (approval group, risk questions, templates, blackout windows, Known errors book).
+- [x] Service and form: types, Standard templates, risk questionnaire, plans, window, services and sites.
+- [x] Approvals through the group (two for High), auto-Scheduled, email link; conflicts and blackout windows; incidents pending on a change.
+- [x] Changes → Calendar; Admin → Changes (approval group, risk questions, templates, blackout windows, Known errors book).
+
+Notes from the build:
+- Agents raise changes at **Changes → New change** (`/changes/new`, also linked from the new-ticket form) and edit them at `/changes/KEY/edit` while in Draft or Assessment only; after that, Withdraw to assessment unlocks it and it needs approving again. A change is an internal record like a problem: no SLA clocks, internal notes only. The raising agent is its requester; the implementer is the ticket's assignee (the form defaults to "Me").
+- The window is typed in the business time zone (`NEXT_PUBLIC_BUSINESS_TIMEZONE`, default America/New_York) and stored as instants.
+- Risk is the sum of the picked answers' points against the Admin's Medium/High thresholds. Every question has to be answered before a Normal or Emergency change goes for approval, along with the reason, the implementation and backout plans and the window. A Standard change skips the questions (Low) and goes straight to Scheduled with the same checks; its template's checklist becomes the change's tasks.
+- Each Send for approval is a new round of approval rows for the change approval group (decision 48); a Normal High-risk change gets two rows in the round and needs two different members. Nobody in the round may be its requester or implementer, or someone who already approved in it. Withdrawing to Assessment cancels the open rows. Group members get the approval email with a link to `/approvals/ID?via=email` (the decision is made on the page). The last approval moves it to Scheduled; a rejection to Rejected, with the reason required.
+- Conflicts show on the change, on its approval page and in the calendar: blackout windows over its window (one with no services ticked covers every service), and other changes awaiting approval, scheduled or implementing that share a service or site in an overlapping window. A **blocking** blackout window stops Send for approval, Schedule and the approval itself for Normal and Standard changes; Emergency changes and other changes are only warned.
+- An incident can be put Pending on a change (`CHG-…`): it's linked (Related), and when the change ends (Closed, Failed or Backed out) the agents of its open waiting incidents are told ("change.finished"). Failed and Backed out need notes; a change that needs a review (every Emergency change) goes through Review, and leaving Review needs the review notes.
+- **Changes** in the header (agents and the approval group) is the calendar: month and week, approved changes solid and the rest dashed, blackout windows (red blocking, amber warning) and the service desk's seasonal periods; Draft, Cancelled and Rejected changes are left off. **Admin → Changes** has the approval group (AD or Entra groups only), the risk questions, Standard changes (who approved each and when is recorded; one that's been used can't be deleted, only turned off), blackout windows and the Known errors book.
+- New notification events: `change.approved`, `change.rejected` (to its requester and implementer), `change.moved` (in-app) and `change.finished` (to waiting incidents' agents). The approval-needed event now covers changes too.
 
 #### 13.3.4 Teams foundations
 - [ ] The SDK in the web app and the worker, the Teams stand-in, people and conversation references, Admin → Teams, the app package, the `teams` health check.

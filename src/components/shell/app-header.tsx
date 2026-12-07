@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bell, BookOpen, CircleCheck, LifeBuoy, Settings, Ticket } from "lucide-react";
+import { Bell, BookOpen, CalendarClock, CircleCheck, LifeBuoy, Settings, Ticket } from "lucide-react";
 import { QuickSearch } from "@/features/docs/search/quick-search";
 import { labelRoles } from "@/lib/roles";
 import type { Actor } from "@/server/actor";
@@ -17,6 +17,7 @@ export function AppHeader({
   appName,
   reviewCount = 0,
   approvalCount = 0,
+  showChanges = false,
   unreadCount = 0,
   canAsk = false,
   showDocGaps = false,
@@ -26,6 +27,8 @@ export function AppHeader({
   reviewCount?: number;
   /** Requests waiting for this person's decision; the link shows only when there are some. */
   approvalCount?: number;
+  /** Changes → Calendar: agents and the change approval group. */
+  showChanges?: boolean;
   /** Unread notifications (the bell). */
   unreadCount?: number;
   /** Ask the docs is on and this person may use it (IT staff, decision 40). */
@@ -48,6 +51,12 @@ export function AppHeader({
             <Link href="/tickets" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
               <Ticket className="size-4" aria-hidden />
               Tickets
+            </Link>
+          )}
+          {showChanges && (
+            <Link href="/changes" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">
+              <CalendarClock className="size-4" aria-hidden />
+              Changes
             </Link>
           )}
           <Link href="/portal" className="hover:bg-accent flex items-center gap-1 rounded-md px-3 py-1.5">

@@ -1,4 +1,6 @@
-const TZ = process.env.NEXT_PUBLIC_BUSINESS_TIMEZONE ?? "America/New_York";
+/** The time zone IT Hub shows times in (and reads change windows in). */
+export const BUSINESS_TZ = process.env.NEXT_PUBLIC_BUSINESS_TIMEZONE ?? "America/New_York";
+const TZ = BUSINESS_TZ;
 
 /** "Nov 30, 2026, 2:05 PM" in the business time zone. */
 export function formatDateTime(value: Date | string | null | undefined): string {

@@ -153,7 +153,7 @@ async function references(
   return out;
 }
 
-async function assertAgent(tx: Tx, userId: string | null | undefined) {
+export async function assertAgent(tx: Tx, userId: string | null | undefined) {
   if (!userId) return;
   const u = await tx.user.findUnique({ where: { id: userId }, select: { roles: true, isActive: true } });
   if (!u || !u.isActive || !u.roles.some((r) => rolesWith("tickets.work").includes(r))) {
@@ -221,7 +221,8 @@ export async function createTicket(actor: Actor, raw: CreateTicketInput, opts: C
 export async function createTicketTx(
   tx: Tx,
   actor: Actor,
-  input: z.output<typeof CreateTicketInput>,
+  /** Changes come from the change form (changes.ts), which passes type CHANGE. */
+  input: Omit<z.output<typeof CreateTicketInput>, "type"> & { type: TicketType },
   opts: CreateOptions = {},
 ) {
   const now = opts.now ?? new Date();
@@ -582,6 +583,17 @@ export async function applyStatus(
   return true;
 }
 
+/** Statuses only a change goes through. */
+const CHANGE_ONLY: readonly TicketStatus[] = [
+  "DRAFT",
+  "ASSESSMENT",
+  "SCHEDULED",
+  "IMPLEMENTING",
+  "REVIEW",
+  "FAILED",
+  "BACKED_OUT",
+];
+
 export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = new Date()) {
   const input = ChangeStatusInput.parse(raw);
   // A problem's Known error comes with its KB page (PLAN §13.1 G): the problems service makes both.
@@ -592,6 +604,13 @@ export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = n
   }
   return mutate(actor, async (tx) => {
     const t = await loadForUpdate(tx, actor, input.id, "ticket.update");
+    // A change's moves come with approval rounds, its window and its outcome (PLAN §13.1 H).
+    if (t.type === "CHANGE") {
+      const { moveChangeTx } = await import("./changes");
+      return moveChangeTx(tx, actor, t, input, now);
+    }
+    if (CHANGE_ONLY.includes(input.status))
+      throw new BadRequestError(`${TYPE_NOUN[t.type]} doesn't use ${STATUS_LABELS[input.status].toLowerCase()}.`);
     // Approvals are decided by the approver on the approval page (design D), not by a status change.
     if (input.status === "AWAITING_APPROVAL" || input.status === "APPROVED")
       throw new BadRequestError("Approval comes from the approver, on the approval page.");
@@ -603,6 +622,11 @@ export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = n
     }
     if (changed && t.type === "PROBLEM" && input.status === "RESOLVED" && input.resolveIncidents)
       await resolveProblemIncidents(tx, actor, t, input.resolutionNotes!, now);
+    // Pending on a change: linked to it, so its agent hears when the change ends.
+    if (input.status === "PENDING" && input.pendingReason === "CHANGE" && input.pendingOn) {
+      const { linkPendingChangeTx } = await import("./changes");
+      await linkPendingChangeTx(tx, actor, t, input.pendingOn);
+    }
     return { id: t.id, status: input.status };
   });
 }

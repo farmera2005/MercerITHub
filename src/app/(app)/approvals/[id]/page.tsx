@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { ApprovalDecision } from "@/features/tickets/components/approvals";
 import { ApprovalSteps } from "@/features/tickets/components/approval-steps";
 import { StatusBadge } from "@/features/tickets/components/badges";
+import { ConflictList } from "@/features/tickets/components/change-panel";
+import { CHANGE_TYPE_LABELS, RISK_LABELS } from "@/features/tickets/change-rules";
 import { getApproval } from "@/features/tickets/service/catalog";
 import { formatDateTime } from "@/lib/format";
 import { NotFoundError } from "@/server/errors";
@@ -47,20 +49,63 @@ export default async function ApprovalPage({ params, searchParams }: PageProps<"
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <StatusBadge status={t.status} />
           <span className="text-muted-foreground">
-            {t.catalogItem?.name ?? "Request"} from {t.requester.name}
+            {a.change ? `${CHANGE_TYPE_LABELS[a.change.changeType]} change` : (t.catalogItem?.name ?? "Request")} from{" "}
+            {t.requester.name}
             {t.requester.jobTitle && <> ({t.requester.jobTitle})</>}
             {t.onBehalfOf && <> for {t.onBehalfOf.name}</>} · {formatDateTime(t.createdAt)}
           </span>
         </div>
       </div>
 
-      <section className="rounded-lg border p-4" aria-label="The request">
-        {t.descriptionHtml ? (
-          <div className="rich-text text-sm" dangerouslySetInnerHTML={{ __html: t.descriptionHtml }} />
-        ) : (
-          <p className="text-muted-foreground text-sm">No details.</p>
-        )}
-      </section>
+      {a.change ? (
+        <section
+          className="grid gap-3 rounded-lg border p-4 text-sm"
+          aria-label="The change"
+          data-testid="approval-change"
+        >
+          <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[10rem_1fr]">
+            <dt className="text-muted-foreground">Risk</dt>
+            <dd data-testid="approval-risk">
+              {a.change.riskLevel ? RISK_LABELS[a.change.riskLevel] : "Not assessed"}
+              {a.change.riskScore !== null && ` (score ${a.change.riskScore})`}
+              {t.approvals.filter((x) => x.step === a.step).length > 1 && " · two approvals needed"}
+            </dd>
+            <dt className="text-muted-foreground">Window</dt>
+            <dd>
+              {formatDateTime(a.change.plannedStart)} – {formatDateTime(a.change.plannedEnd)}
+            </dd>
+            <dt className="text-muted-foreground">Services</dt>
+            <dd>{a.change.services.map((x) => x.name).join(", ") || "None"}</dd>
+            <dt className="text-muted-foreground">Sites</dt>
+            <dd>{a.change.sites.map((x) => x.name).join(", ") || "None in particular"}</dd>
+            {(
+              [
+                ["Why", a.change.reason],
+                ["Impact", a.change.impact],
+                ["Implementation plan", a.change.implementationPlan],
+                ["Test plan", a.change.testPlan],
+                ["Backout plan", a.change.backoutPlan],
+              ] as const
+            ).map(([label, text]) =>
+              text ? (
+                <div key={label} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="whitespace-pre-wrap">{text}</dd>
+                </div>
+              ) : null,
+            )}
+          </dl>
+          <ConflictList conflicts={a.change.conflicts} />
+        </section>
+      ) : (
+        <section className="rounded-lg border p-4" aria-label="The request">
+          {t.descriptionHtml ? (
+            <div className="rich-text text-sm" dangerouslySetInnerHTML={{ __html: t.descriptionHtml }} />
+          ) : (
+            <p className="text-muted-foreground text-sm">No details.</p>
+          )}
+        </section>
+      )}
 
       <ApprovalSteps
         steps={t.approvals.map((s) => ({

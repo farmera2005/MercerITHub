@@ -292,8 +292,17 @@ export const ChangeStatusInput = z.object({
     "CANCELLED",
     "INVESTIGATING",
     "KNOWN_ERROR",
+    "DRAFT",
+    "ASSESSMENT",
+    "SCHEDULED",
+    "IMPLEMENTING",
+    "REVIEW",
+    "FAILED",
+    "BACKED_OUT",
   ]),
   pendingReason: z.enum(["USER", "VENDOR", "CHANGE"]).optional(),
+  /** Pending on a change: the change it waits for (its key or id); linked, and its agent is told when it ends. */
+  pendingOn: z.string().trim().max(40).optional(),
   /** Required to resolve an incident (spec). */
   resolutionCode: z.string().trim().max(60).optional(),
   resolutionNotes: z.string().trim().max(5000).optional(),
@@ -559,3 +568,91 @@ export const ProblemIncidentInput = z.object({
 });
 export const UnlinkIncidentInput = z.object({ problemId: z.uuid(), incidentId: z.uuid() });
 export const KnownErrorInput = z.object({ id: z.uuid() });
+
+// ── Changes (PLAN.md §13.1 H–I)
+
+export const CHANGE_TYPES = ["STANDARD", "NORMAL", "EMERGENCY"] as const;
+
+/** A date and time in the business time zone, as a datetime-local input gives it ("2027-01-14T22:00"). */
+export const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Pick a date and a time.");
+const optionalWhen = z
+  .union([z.literal(""), localDateTime])
+  .nullish()
+  .transform((v) => v || null);
+const plan = z.string().trim().max(10_000).default("");
+
+/** The change form: a new change (no id) or the fields of one in Draft or Assessment. */
+export const ChangeInput = z.object({
+  id: z.uuid().optional(),
+  changeType: z.enum(CHANGE_TYPES).default("NORMAL"),
+  /** Standard changes: the pre-approved template it comes from. */
+  templateId: optionalId,
+  title: z.string().trim().min(3, "Give it a short title (at least 3 characters).").max(200),
+  reason: z.string().trim().min(1, "Say why it's needed.").max(5000),
+  /** Question ID → the position of the answer picked. */
+  riskAnswers: z.record(z.string().max(40), z.number().int().min(0).max(9)).default({}),
+  impact: plan,
+  implementationPlan: plan,
+  testPlan: plan,
+  backoutPlan: plan,
+  plannedStart: optionalWhen,
+  plannedEnd: optionalWhen,
+  serviceIds: ids(50),
+  siteIds: ids(100),
+  /** Who implements it (an agent; default: whoever raises it). */
+  assigneeId: optionalId,
+  assignmentGroupId: optionalId,
+});
+export type ChangeInput = z.input<typeof ChangeInput>;
+
+/** Admin → Changes: a pre-approved Standard change; its fields fill the change form. */
+export const StandardTemplateInput = z.object({
+  id: z.uuid().optional(),
+  name: name("template"),
+  description,
+  isActive: z.boolean().default(true),
+  title: z.string().trim().max(200).default(""),
+  reason: plan,
+  impact: plan,
+  implementationPlan: plan,
+  testPlan: plan,
+  backoutPlan: plan,
+  serviceIds: ids(50),
+  /** The checklist each change from it starts with. */
+  tasks: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
+});
+export type StandardTemplateInput = z.input<typeof StandardTemplateInput>;
+
+/** What a Standard template holds (`standard_change_templates.defaults`). */
+export const StandardTemplateDefaults = StandardTemplateInput.pick({
+  title: true,
+  reason: true,
+  impact: true,
+  implementationPlan: true,
+  testPlan: true,
+  backoutPlan: true,
+  serviceIds: true,
+  tasks: true,
+});
+export type StandardTemplateDefaults = z.output<typeof StandardTemplateDefaults>;
+
+/** Admin → Changes: a time no change should (warn) or may (block) happen in. */
+export const BlackoutWindowInput = z
+  .object({
+    id: z.uuid().optional(),
+    name: name("blackout window"),
+    startsAt: localDateTime,
+    endsAt: localDateTime,
+    blocking: z.boolean().default(false),
+    reason: description,
+    /** None: every service. */
+    serviceIds: ids(50),
+  })
+  .refine((b) => b.endsAt > b.startsAt, { message: "It has to end after it starts.", path: ["endsAt"] });
+export type BlackoutWindowInput = z.input<typeof BlackoutWindowInput>;
+
+/** Admin → Changes: who approves, and where Known error pages go. */
+export const ChangeSettingsInput = z.object({
+  approvalGroupId: optionalId,
+  knownErrorBookId: optionalId,
+});

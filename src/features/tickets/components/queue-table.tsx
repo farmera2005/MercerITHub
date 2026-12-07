@@ -123,6 +123,7 @@ export function QueueFilters({ canShare }: { canShare: boolean }) {
           <option value="INCIDENT">Incidents</option>
           <option value="SERVICE_REQUEST">Requests</option>
           <option value="PROBLEM">Problems</option>
+          <option value="CHANGE">Changes</option>
         </Select>
         <Select
           aria-label="Priority"

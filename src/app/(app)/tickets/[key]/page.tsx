@@ -12,6 +12,7 @@ import { PriorityBadge, SlaBadge, StatusBadge } from "@/features/tickets/compone
 import { ApprovalSteps } from "@/features/tickets/components/approval-steps";
 import { DeleteTicketButton } from "@/features/tickets/components/delete-ticket-button";
 import { TaskChecklist } from "@/features/tickets/components/approvals";
+import { ChangePanel } from "@/features/tickets/components/change-panel";
 import { CausedByProblems, ProblemPanel } from "@/features/tickets/components/problem-panel";
 import { PropertiesPanel } from "@/features/tickets/components/properties-panel";
 import { LinksPanel, RateTicket, SplitButton, TimePanel } from "@/features/tickets/components/ticket-widgets";
@@ -24,6 +25,7 @@ import {
   listServices,
 } from "@/features/tickets/service/config";
 import { mayDecide } from "@/features/tickets/service/catalog";
+import { changeApprovalAccess, getChangeView } from "@/features/tickets/service/changes";
 import { getTicketDetail, type TicketDetail } from "@/features/tickets/service/queries";
 import { describeDue } from "@/features/tickets/service/sla";
 import { DONE, FINAL, STATUS_LABELS, TYPE_LABELS, ticketKey } from "@/features/tickets/state-machines";
@@ -31,6 +33,7 @@ import { listSites } from "@/features/admin/sites";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { can } from "@/server/authz";
+import { db } from "@/server/db";
 import { NotFoundError } from "@/server/errors";
 import { getSetting } from "@/server/settings";
 import { requireActor } from "@/server/session";
@@ -112,6 +115,13 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
   const final = FINAL.includes(t.status);
   const tz = t.slas[0]?.policy.calendar.timezone ?? "America/New_York";
   const firstPending = t.approvals.find((a) => a.status === "PENDING")?.step;
+  const change = t.type === "CHANGE" && agent ? await getChangeView(db, t.id) : null;
+  // A change's approvals: the group decides, never whoever raised or implements it.
+  const pendingRow = t.approvals.find((a) => a.status === "PENDING");
+  const decideChange =
+    t.type === "CHANGE" && pendingRow
+      ? can(actor, "approval.decide", await changeApprovalAccess(db, pendingRow, t))
+      : false;
 
   return (
     <div className="mx-auto grid max-w-screen-2xl gap-6 p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -166,6 +176,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
           </div>
         </div>
 
+        {change && <ChangePanel changeKey={t.key} status={t.status} view={change} canEdit={t.canUpdate} />}
         {t.problem && (
           <ProblemPanel
             key={t.updatedAt.toISOString()}
@@ -308,7 +319,11 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
             decidedAt: a.decidedAt,
             comment: a.comment,
             decideHref:
-              a.status === "PENDING" && a.step === firstPending && mayDecide(actor, a) ? `/approvals/${a.id}` : null,
+              a.status === "PENDING" &&
+              a.step === firstPending &&
+              (t.type === "CHANGE" ? decideChange : mayDecide(actor, a))
+                ? `/approvals/${a.id}`
+                : null,
           }))}
         />
         {agent && t.tasks.length > 0 && (
@@ -360,6 +375,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
               resolutionCodes: codes,
               openIncidents: t.problem?.incidents.filter((i) => !DONE.includes(i.status) && !FINAL.includes(i.status))
                 .length,
+              moves: change?.moves,
             }}
           />
         ) : (
