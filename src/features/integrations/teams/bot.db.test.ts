@@ -439,9 +439,10 @@ describe("the ticket card's buttons", () => {
     expect(await botCardAction(riley, { verb: "ticket.reply", data: { ticketId: t.id, reply: "  " } })).toEqual({
       message: "Write something first.",
     });
-    expect(await botCardAction(riley, { verb: "approval.approve", data: {} })).toEqual({
-      message: "That button doesn't work any more. Message me to start again.",
-    });
+    for (const verb of ["ticket.unknown", "approval.approve"])
+      expect(await botCardAction(riley, { verb, data: {} })).toEqual({
+        message: "That button doesn't work any more. Message me to start again.",
+      });
   });
 });
 

@@ -163,6 +163,8 @@ const IntakeData = z.object({
 });
 const TicketRef = z.object({ ticketId: z.uuid() });
 
+const STALE_BUTTON = "That button doesn't work any more. Message me to start again.";
+
 /** A refusal in words for the card: the service's own message, or a general one. */
 function problemText(err: unknown): string | null {
   if (err instanceof ZodError) return err.issues[0]?.message ?? "Check what you entered.";
@@ -278,7 +280,7 @@ async function act(actor: Actor, { verb, data, activityId }: CardActionInput): P
     case "approval.reject":
       return decideFromCard(actor, verb, data);
     default:
-      return { message: "That button doesn't work any more. Message me to start again." };
+      return { message: STALE_BUTTON };
   }
 }
 
@@ -295,7 +297,9 @@ const DECIDED: Record<string, string> = {
  * decision someone else made first (or one they can't make) shows on the card as it is now.
  */
 async function decideFromCard(actor: Actor, verb: string, data: Record<string, unknown>): Promise<CardActionResult> {
-  const v = z.object({ approvalId: z.uuid(), comment: text(2000) }).parse(data);
+  const ref = z.object({ approvalId: z.uuid() }).safeParse(data);
+  if (!ref.success) return { message: STALE_BUTTON };
+  const v = { approvalId: ref.data.approvalId, comment: text(2000).parse(data.comment) };
   let note: string;
   try {
     const r = await decideApproval(actor, {
