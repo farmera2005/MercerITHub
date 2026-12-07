@@ -83,7 +83,10 @@ Answers to clarifying questions and open items from `docs/SPEC.md`. When this fi
 | # | Topic | Decision | Consequences |
 |---|-------|----------|--------------|
 | 46 | Phase 3 | **Accepted** (owner, 2026-12-07), as built, together with the work added since: reaching the mailbox without Exchange PowerShell (42), "Set it up for me" (43), remote access through a Cloudflare Tunnel (44), NinjaOne tickets (45) and Admins deleting tickets (12d). Acceptance criterion 2 (the right page in the top 5 for 85% of the evaluation set) is still to be measured on the server with the real providers, once the 50 questions are reviewed. | Phase 4 can start once its plan (PLAN.md §13) is approved. |
+| 47 | Phase 4 plan | **Approved as proposed** (owner, 2026-12-07; PLAN.md §13, proposals A–L). | Built in the §13.3 checklist order. |
+| 48 | Change approval group | **A directory group** (owner's answer): an AD or Entra security group, registered in Admin → Groups and chosen in Admin → Changes. Its members, synced from the directory, approve Normal and Emergency changes (two of them for High risk, proposal H). | Membership is managed in the directory, as today. Until an Admin picks the group, changes can't be sent for approval, and Admin → Changes says so. |
+| 49 | Standard changes | **Start with none** (owner's answer). | A new install has no Standard templates; every change is Normal or Emergency until an Admin creates templates in Admin → Changes. The demo seed has a few, for trying the flow. |
 
 ## Still open (ask before the phase that needs them)
 
-- **Phase 4:** members of the change approval group; which changes are pre-approved Standard changes. (How the Teams bot endpoint is published is answered by decision 44: through the Cloudflare Tunnel, with an Access bypass for that one path.)
+- None for Phase 4 (decisions 44, 48 and 49).

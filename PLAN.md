@@ -3134,7 +3134,7 @@ Checked against: the Teams SDK for TypeScript `@microsoft/teams.apps` 2.2.1 (10 
 | K | Stand-ins for development and CI | A Teams stand-in, like the Entra, Graph, AD and NinjaOne ones: it plays the Bot Framework service (signs tokens with its own keys, which IT Hub trusts only through the SDK's cloud settings in development and tests), a Teams client (sends messages, presses card buttons, records what the bot sent, shows cards being updated) and the Teams host page for the tab (answers its single sign-on request with a token it signs). Never deployed. Playwright runs both acceptance flows against it; before the phase is done they're also run once in your tenant. | Every Teams path tested end to end in CI without a tenant. |
 | L | Outbound hosts | Added to the FortiGate allowlist (install.md §4): `login.botframework.com` (the keys that sign Bot Framework tokens) and `smba.trafficmanager.net` (where the bot sends its messages). `login.microsoftonline.com` and `graph.microsoft.com` are already allowed. Nothing inbound: Teams comes in through the tunnel. | Decision 10a said Teams hosts are added in Phase 4. |
 
-Still to ask before the change module is built (open items): the members of the change approval group, and which changes are pre-approved Standard changes.
+Open items answered: the change approval group is a directory group chosen in Admin (decision 48), and there are no Standard changes to start with (decision 49). The plan was approved as proposed (decision 47).
 
 ### 13.2 Key designs
 
