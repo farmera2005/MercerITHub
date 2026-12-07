@@ -15,7 +15,16 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,
-  serverExternalPackages: ["@prisma/adapter-pg", "bullmq", "ioredis"],
+  serverExternalPackages: [
+    "@prisma/adapter-pg",
+    "bullmq",
+    "ioredis",
+    // The Teams SDK (express, axios, msal, jsonwebtoken): loaded from node_modules, not bundled.
+    "@microsoft/teams.apps",
+    "@microsoft/teams.api",
+    "@microsoft/teams.common",
+    "@microsoft/teams.cards",
+  ],
   experimental: {
     serverActions: {
       bodySizeLimit: "2mb",

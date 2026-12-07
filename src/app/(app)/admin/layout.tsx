@@ -11,6 +11,7 @@ const NAV: Array<{ href: string; label: string; permission: SystemAction }> = [
   { href: "/admin/microsoft", label: "Microsoft sign-in", permission: "admin.settings" },
   { href: "/admin/email", label: "Email", permission: "admin.settings" },
   { href: "/admin/ninjaone", label: "NinjaOne", permission: "admin.settings" },
+  { href: "/admin/teams", label: "Teams", permission: "teams.configure" },
   { href: "/admin/ai", label: "AI", permission: "ai.configure" },
   { href: "/admin/ai/usage", label: "AI usage", permission: "ai.configure" },
   // With the docs reports, so Knowledge Managers (no Admin area) can reach it too.

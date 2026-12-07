@@ -18,6 +18,7 @@ import { embedPendingChunks, indexPage, reindexAll } from "@/features/ai/indexin
 import { onTicketCreated, onTicketResolved, onTicketSummary } from "@/features/ai/tickets";
 import { sendDigest } from "@/features/ai/digest";
 import { runEvaluation } from "@/features/ai/evaluation";
+import { sendTestMessage } from "@/features/integrations/teams/send";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -69,6 +70,9 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     ticketSummary: (job) => onTicketSummary((job.data as { ticketId: string }).ticketId),
     digest: () => sendDigest(),
     evalRun: (job) => runEvaluation((job.data as { runId: string }).runId),
+  },
+  teams: {
+    test: (job) => sendTestMessage((job.data as { userId: string }).userId),
   },
   email: {
     poll: () => pollMailbox(),

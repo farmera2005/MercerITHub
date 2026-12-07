@@ -73,6 +73,11 @@ const ConfigSchema = z.object({
   // and tests (docker/dev/graph). Never set in production.
   GRAPH_URL: z.url().default("https://graph.microsoft.com"),
   ENTRA_LOGIN_URL: z.url().default("https://login.microsoftonline.com"),
+  /**
+   * The Teams stand-in (docker/dev/teams), in development and tests only: where the Bot Framework's
+   * token keys, the bot's token endpoint and Teams' connector are. Unset: Microsoft's cloud.
+   */
+  TEAMS_CLOUD_URL: z.url().optional(),
   /** How often the worker reads the help desk mailbox (when email intake is on). */
   EMAIL_POLL_SECONDS: z.coerce.number().int().min(5).max(3600).default(60),
   // Where the AI providers are: the real APIs, or the stand-ins in development and tests

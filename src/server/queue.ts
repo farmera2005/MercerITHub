@@ -64,6 +64,12 @@ export const queues = {
       digest: z.object({}).optional(),
     },
   },
+  teams: {
+    description: "Microsoft Teams: messages and cards sent by the bot",
+    jobs: {
+      test: z.object({ userId: z.uuid() }), // Admin → Teams' "Send me a test message"
+    },
+  },
   maintenance: {
     description: "Housekeeping: purges, reports, permission checks",
     jobs: {

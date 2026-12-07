@@ -11,6 +11,7 @@ import {
   GRAPH_PORT,
   NINJAONE_PORT,
   OIDC_PORT,
+  TEAMS_PORT,
   e2eDatabaseUrl,
 } from "./tests/e2e/env";
 
@@ -76,6 +77,12 @@ export default defineConfig({
       url: `http://localhost:${NINJAONE_PORT}/healthz`,
       reuseExistingServer: !process.env.CI,
       env: { NINJAONE_PORT: String(NINJAONE_PORT) },
+    },
+    {
+      command: "node docker/dev/teams/server.mjs",
+      url: `http://localhost:${TEAMS_PORT}/healthz`,
+      reuseExistingServer: !process.env.CI,
+      env: { TEAMS_PORT: String(TEAMS_PORT), TEAMS_BOT_ENDPOINT: `${baseURL}/api/teams/messages` },
     },
     {
       command: `node tests/fake-clamd.mjs ${CLAMD_PORT}`,

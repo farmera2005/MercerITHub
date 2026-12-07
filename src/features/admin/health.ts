@@ -8,6 +8,7 @@ import { emailHealth } from "@/features/tickets/email/setup";
 import { adHealth } from "@/features/integrations/ad/setup";
 import { aiHealth } from "@/features/ai/setup";
 import { ninjaOneHealth } from "@/features/integrations/ninjaone/service";
+import { teamsHealth } from "@/features/integrations/teams/service";
 import { gotenbergHealthy } from "@/server/gotenberg";
 import { tunnelHealth } from "./tunnel";
 import { getQueue, queues, redis, WORKER_HEARTBEAT_KEY, type QueueName } from "@/server/queue";
@@ -86,6 +87,7 @@ export async function deepHealth(): Promise<HealthReport> {
     timed("ai", () => aiHealth()), // never critical: IT Hub works without AI
     timed("tunnel", () => tunnelHealth()), // remote access; inside the network IT Hub still works
     timed("ninjaone", () => ninjaOneHealth()), // pulling tickets until the switch-over; never critical
+    timed("teams", () => teamsHealth()), // degraded, never down, when sending to Teams fails
     timed("jobs", async () => {
       const failed = await Promise.all(
         (Object.keys(queues) as QueueName[]).map(async (q) => (await getQueue(q).getJobCounts("failed")).failed ?? 0),

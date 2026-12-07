@@ -3230,7 +3230,18 @@ Notes from the build:
 - New notification events: `change.approved`, `change.rejected` (to its requester and implementer), `change.moved` (in-app) and `change.finished` (to waiting incidents' agents). The approval-needed event now covers changes too.
 
 #### 13.3.4 Teams foundations
-- [ ] The SDK in the web app and the worker, the Teams stand-in, people and conversation references, Admin → Teams, the app package, the `teams` health check.
+- [x] The SDK in the web app and the worker, the Teams stand-in, people and conversation references, Admin → Teams, the app package, the `teams` health check.
+
+Notes from the build:
+- The Teams SDK (2.2.1) runs inside Next.js: it registers its messaging route on IT Hub's `NextAdapter`, and `POST /api/teams/messages` hands each request to it, so the SDK keeps the Bot Framework protocol and checks every token (issuer, the bot's app ID as audience, Teams' signing keys, the service address). The endpoint answers 503 while Teams is off, 429 over 1,200 requests a minute and 413 over 512 KB. It reads the settings again every 5 seconds, so turning Teams off or changing the bot takes effect there within 5 seconds.
+- IT Hub gets the bot's own token itself (client credentials against the tenant's token endpoint) instead of through MSAL, so **Save and check** can say what Entra didn't like (wrong or expired secret, unknown app ID, unknown tenant) and the stand-in can issue tokens. The bot is single-tenant in Microsoft sign-in's tenant; the secret is the `teams_bot_client_secret` stored secret (a Docker secret of that name wins).
+- People: matched on the Entra object ID Teams sends, else on the email or UPN from the bot's member lookup (the object ID is then linked). Someone new is added as a requester, as Microsoft sign-in would. Guests (by role, or a `#EXT#` UPN) are told no; disabled accounts are told to call IT; activities from another tenant are dropped without a reply. The first message sets `teamsUsedAt`.
+- Conversation references: one per person's chat with the bot, saved on install and on every message (refreshed if Teams moves it), removed on uninstall or when a send gets 403/404; one per channel of each team the app is in, kept in step with Teams' channel events. Each change is audited.
+- Sending is from the worker's `teams` queue: a 429 waits for Retry-After (up to 30 seconds, three times) before the job's own retries. The last send and the last send error, like the last activity, are log-style state (not audited) for Admin → Teams and the `teams` health check, which is degraded (never down) when the last send failed.
+- **Admin → Teams** has seven sections: what's needed first (remote access and Microsoft sign-in), registering the bot, the messaging endpoint and the three Cloudflare Access bypass paths, Teams single sign-on for the tab, the app package, the IT and announcements channels, and status with **Send me a test message**.
+- The app package (manifest v1.19 and two icons drawn in code) is built at `/api/teams/package` once remote access, Microsoft sign-in and the bot are set up. Its version is 1.0.N, raised whenever the manifest changes, so Teams takes a new upload as an update.
+- Until the bot's conversation is built (13.3.5), it answers a message with "Hi NAME. This is IT Hub: you're connected."
+- The Teams stand-in (`pnpm teams:dev`, port 4900, `docker/dev/teams`) plays the Bot Framework's keys and tokens, Teams' connector and a Teams client. IT Hub trusts it only when `TEAMS_CLOUD_URL` points at it (development and tests).
 
 #### 13.3.5 The bot
 - [ ] `/new` and plain text with the help articles and the confirmation card, `/status`, `/mytickets`, the ticket card updated in place, replies, rating, screenshots.
