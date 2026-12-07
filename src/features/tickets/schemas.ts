@@ -22,6 +22,8 @@ const description = z
 export const LEVELS = ["HIGH", "MEDIUM", "LOW"] as const;
 export const PRIORITIES = ["P1", "P2", "P3", "P4", "P5"] as const;
 export const TICKET_TYPES_P2 = ["INCIDENT", "SERVICE_REQUEST"] as const;
+/** Every record type (Phase 4 adds problems and changes). */
+export const TICKET_TYPES = ["INCIDENT", "SERVICE_REQUEST", "PROBLEM", "CHANGE"] as const;
 
 // ── Services and categories
 
@@ -227,7 +229,8 @@ const ids = (max: number) => z.array(z.uuid()).max(max).default([]);
 export const CHANNELS_BY_HAND = ["PORTAL", "PHONE", "WALK_UP", "EMAIL"] as const;
 
 export const CreateTicketInput = z.object({
-  type: z.enum(TICKET_TYPES_P2).default("INCIDENT"),
+  /** Problems are IT's (agents only); changes are made with the change form (createChange). */
+  type: z.enum(["INCIDENT", "SERVICE_REQUEST", "PROBLEM"]).default("INCIDENT"),
   title: z.string().trim().min(3, "Give it a short title (at least 3 characters).").max(200),
   descriptionHtml: richText.default(""),
   /** The requester's call; agents may change it. */
@@ -287,11 +290,15 @@ export const ChangeStatusInput = z.object({
     "FULFILLED",
     "REJECTED",
     "CANCELLED",
+    "INVESTIGATING",
+    "KNOWN_ERROR",
   ]),
   pendingReason: z.enum(["USER", "VENDOR", "CHANGE"]).optional(),
   /** Required to resolve an incident (spec). */
   resolutionCode: z.string().trim().max(60).optional(),
   resolutionNotes: z.string().trim().max(5000).optional(),
+  /** Resolving a problem: also resolve its open incidents, with the same notes (PLAN §13.1 G). */
+  resolveIncidents: z.boolean().default(false),
 });
 export type ChangeStatusInput = z.input<typeof ChangeStatusInput>;
 
@@ -349,7 +356,7 @@ export const TicketFilter = z.object({
   groupId: z.uuid().optional(),
   /** Open: not resolved or closed. Done: resolved or fulfilled. */
   status: z.enum(["open", "done", "closed", "any"]).default("open"),
-  type: z.enum(TICKET_TYPES_P2).optional(),
+  type: z.enum(TICKET_TYPES).optional(),
   priority: z.enum(PRIORITIES).optional(),
   assigneeId: z.uuid().optional(),
   siteId: z.uuid().optional(),
@@ -526,3 +533,29 @@ export const NotificationPrefsInput = z.object({
     .max(100),
 });
 export type NotificationPrefsInput = z.input<typeof NotificationPrefsInput>;
+
+// ── Problems (PLAN.md §13.1 G)
+
+export const CreateProblemInput = z.object({
+  /** The incidents it's raised from (the queue's bulk bar, the digest); none for a blank one. */
+  incidentIds: z.array(z.uuid()).max(50).default([]),
+  /** Default: the first incident's title. */
+  title: z.string().trim().min(3, "Give it a short title (at least 3 characters).").max(200).optional(),
+});
+export type CreateProblemInput = z.input<typeof CreateProblemInput>;
+
+export const ProblemDetailsInput = z.object({
+  id: z.uuid(),
+  /** "" clears it. */
+  rootCause: z.string().trim().max(10_000),
+  workaround: z.string().trim().max(10_000),
+});
+export type ProblemDetailsInput = z.input<typeof ProblemDetailsInput>;
+
+export const ProblemIncidentInput = z.object({
+  problemId: z.uuid(),
+  /** The incident's key ("INC-000123") or id. */
+  incident: z.string().trim().min(1, "Enter an incident number.").max(40),
+});
+export const UnlinkIncidentInput = z.object({ problemId: z.uuid(), incidentId: z.uuid() });
+export const KnownErrorInput = z.object({ id: z.uuid() });

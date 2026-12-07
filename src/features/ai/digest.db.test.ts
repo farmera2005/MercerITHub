@@ -4,6 +4,7 @@ import { testActor } from "../../../tests/actors";
 import { ensureSystemUsers, resetDb } from "../../../tests/db";
 import { bootstrap } from "../../../scripts/bootstrap";
 import { createBook, createPage } from "@/features/docs/service/structure";
+import { createProblem } from "@/features/tickets/service/problems";
 import { createTicket } from "@/features/tickets/service/tickets";
 import { systemActor, type Actor } from "@/server/actor";
 import { db } from "@/server/db";
@@ -98,6 +99,19 @@ describe("the weekly digest", () => {
     expect(
       await db.emailMessage.count({ where: { direction: "OUTBOUND", subject: { startsWith: "Docs digest" } } }),
     ).toBeGreaterThan(0);
+  });
+
+  it("leaves out recurring incidents a problem already covers (PLAN §13.1 G)", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++)
+      ids.push(
+        (await incident("Outlook keeps asking for my password", "Outlook keeps prompting for the password on my PC."))
+          .id,
+      );
+    expect((await buildDigest()).recurring).toHaveLength(1);
+    await createProblem(personActor(agentUser.id, ["AGENT"]), { incidentIds: [ids[0]!] });
+    // One of the three is on a problem: the other two aren't enough to count as recurring.
+    expect((await buildDigest()).recurring).toEqual([]);
   });
 
   it("isn't sent when the digest is turned off", async () => {

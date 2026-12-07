@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDigest } from "@/features/ai/digest";
+import { CreateProblemButton } from "@/features/tickets/components/problem-panel";
 import { formatDate } from "@/lib/format";
 import { can } from "@/server/authz";
 import { requireActor } from "@/server/session";
@@ -22,6 +23,7 @@ export default async function DigestPage() {
   const actor = await requireActor();
   if (!can(actor, "ai.docGaps")) notFound();
   const d = await getDigest(actor);
+  const agent = can(actor, "tickets.work");
   return (
     <main className="mx-auto grid w-full max-w-4xl gap-8 p-6" data-testid="digest">
       <div>
@@ -49,9 +51,9 @@ export default async function DigestPage() {
         </ul>
       </Section>
 
-      <Section title="Recurring incidents" empty={!d.recurring.length}>
+      <Section title="Recurring incidents without a problem record" empty={!d.recurring.length}>
         <p className="text-muted-foreground text-sm">
-          3 or more similar incidents in 30 days: a page or a problem record may help.
+          3 or more similar incidents in 30 days that no problem covers yet: a page or a problem record may help.
         </p>
         <ul className="grid gap-3 text-sm" data-testid="digest-recurring">
           {d.recurring.map((r) => (
@@ -66,6 +68,11 @@ export default async function DigestPage() {
                   </Link>
                 ))}
               </p>
+              {agent && (
+                <p className="mt-2">
+                  <CreateProblemButton incidentIds={r.tickets.map((t) => t.id)} />
+                </p>
+              )}
             </li>
           ))}
         </ul>

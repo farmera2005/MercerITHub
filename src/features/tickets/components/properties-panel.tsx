@@ -38,6 +38,8 @@ export interface PropertiesOptions {
   services: Ref[];
   categories: Array<Ref & { children: Ref[] }>;
   resolutionCodes: string[];
+  /** A problem: its incidents still open, which resolving it can resolve too. */
+  openIncidents?: number;
 }
 
 const LEVELS: Level[] = ["HIGH", "MEDIUM", "LOW"];
@@ -53,8 +55,10 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
   const [pendingReason, setPendingReason] = useState<"USER" | "VENDOR" | "CHANGE">("USER");
   const [code, setCode] = useState("");
   const [notes, setNotes] = useState("");
+  const [alsoIncidents, setAlsoIncidents] = useState(true);
   const [busy, setBusy] = useState(false);
-  const closed = ["CLOSED", "REJECTED", "CANCELLED"].includes(t.status);
+  const closed = ["CLOSED", "REJECTED", "CANCELLED", "FAILED", "BACKED_OUT"].includes(t.status);
+  const problem = t.type === "PROBLEM";
 
   async function update(patch: Partial<Record<keyof PropertiesData, string | boolean | null>>) {
     setLocal((x) => ({ ...x, ...patch }) as PropertiesData);
@@ -94,6 +98,7 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
       status: resolving as ChangeStatusInput["status"],
       resolutionCode: code || undefined,
       resolutionNotes: notes || undefined,
+      resolveIncidents: problem && resolving === "RESOLVED" && !!o.openIncidents && alsoIncidents,
     });
     setBusy(false);
     if (!res.ok) return setError(res.error);
@@ -175,10 +180,28 @@ export function PropertiesPanel({ t: saved, o }: { t: PropertiesData; o: Propert
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder={
-              resolving === "REJECTED" ? "Why (the requester sees this)" : "What fixed it (the requester sees this)"
+              resolving === "REJECTED"
+                ? "Why (the requester sees this)"
+                : problem
+                  ? "What fixed it for good"
+                  : "What fixed it (the requester sees this)"
             }
-            required={t.type === "INCIDENT" || resolving === "REJECTED"}
+            required={t.type === "INCIDENT" || problem || resolving === "REJECTED"}
           />
+          {problem && resolving === "RESOLVED" && !!o.openIncidents && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={alsoIncidents}
+                onChange={(e) => setAlsoIncidents(e.target.checked)}
+              />
+              <span>
+                Also resolve its {o.openIncidents === 1 ? "open incident" : `${o.openIncidents} open incidents`}, with
+                these notes (their requesters are told)
+              </span>
+            </label>
+          )}
           <div className="flex gap-2">
             <Button type="submit" size="sm" disabled={busy}>
               {STATUS_LABELS[resolving]}

@@ -28,7 +28,16 @@ import {
 import { addBusinessMinutes, scheduleFor } from "../sla/business-time";
 import { calendarDayMinutes } from "../sla/calendar-day";
 import { effectiveImpact, priorityFor, type Matrix } from "../sla/seasons";
-import { canMove, DONE, FINAL, initialStatus, PAUSES_SLA, parseTicketKey, ticketKey } from "../state-machines";
+import {
+  canMove,
+  DONE,
+  FINAL,
+  initialStatus,
+  PAUSES_SLA,
+  parseTicketKey,
+  STATUS_LABELS,
+  ticketKey,
+} from "../state-machines";
 import { htmlToText, preview } from "../text";
 import { claimAttachments } from "./files";
 import { absoluteUrl } from "../email/outgoing";
@@ -77,7 +86,7 @@ export async function findTicketId(client: Tx | typeof db, idOrKey: string): Pro
   return t?.id ?? null;
 }
 
-async function loadForUpdate(
+export async function loadForUpdate(
   tx: Tx,
   actor: Actor,
   id: string,
@@ -197,6 +206,7 @@ export async function createTicket(actor: Actor, raw: CreateTicketInput, opts: C
   if (!can(actor, "tickets.work")) {
     // Requesters raise tickets for themselves (or for someone, as on-behalf-of); the rest is IT's.
     if (input.requesterId && input.requesterId !== actor.userId) throw new ForbiddenError();
+    if (input.type === "PROBLEM") throw new ForbiddenError();
     if (input.impact || input.assigneeId || input.assignmentGroupId || input.channel || input.resolvedOnFirstContact) {
       throw new ForbiddenError();
     }
@@ -280,6 +290,7 @@ export async function createTicketTx(
     },
   });
   const key = ticketKey(t);
+  if (t.type === "PROBLEM") await tx.problemDetails.create({ data: { ticketId: t.id } });
   for (const userId of new Set(input.ccUserIds.filter((u) => u !== requesterId))) {
     await tx.ticketParticipant.create({ data: { ticketId: t.id, userId, role: "CC" } });
   }
@@ -318,7 +329,9 @@ export async function createTicketTx(
     link: link(t),
     ticketId: t.id,
   });
-  if (channel === "EMAIL" || requesterId === actor.userId) {
+  if (isInternalRecord(t.type)) {
+    // A problem is IT's own record: the agent who raised it needs no confirmation.
+  } else if (channel === "EMAIL" || requesterId === actor.userId) {
     // The requester raised it (in the portal or by email): confirm, with the key to reply on.
     if (!opts.catalog) {
       await notify(tx, {
@@ -345,8 +358,8 @@ export async function createTicketTx(
     });
   }
   // AI (Phase 3): triage, duplicates and related pages; a ticket resolved on first contact also
-  // joins the resolved-ticket corpus.
-  queueTicketCreated(t.id);
+  // joins the resolved-ticket corpus. Not for problems and changes (IT's own records).
+  if (!isInternalRecord(t.type)) queueTicketCreated(t.id);
   if (firstContact) queueTicketResolved(t.id);
   return { id: t.id, key, status: t.status, priority: t.priority };
 }
@@ -424,6 +437,16 @@ export async function updateTicket(actor: Actor, raw: UpdateTicketInput, now = n
 
 // ─────────────────────────────────────────────── Status
 
+/** Problems and changes: IT's own records, raised by an agent. No confirmation to the "requester", no AI triage. */
+export const isInternalRecord = (type: TicketType) => type === "PROBLEM" || type === "CHANGE";
+
+const TYPE_NOUN: Record<TicketType, string> = {
+  INCIDENT: "An incident",
+  SERVICE_REQUEST: "A request",
+  PROBLEM: "A problem",
+  CHANGE: "A change",
+};
+
 type StatusChange = {
   status: TicketStatus;
   pendingReason?: "USER" | "VENDOR" | "CHANGE";
@@ -448,7 +471,7 @@ export async function applyStatus(
   if (from === to && to !== "PENDING") return false;
   if (from !== to && !canMove(t.type, from, to)) {
     throw new ConflictError(
-      `A ${t.type === "INCIDENT" ? "incident" : "request"} can't go from ${from.toLowerCase()} to ${to.toLowerCase()}.`,
+      `${TYPE_NOUN[t.type]} can't go from ${STATUS_LABELS[from].toLowerCase()} to ${STATUS_LABELS[to].toLowerCase()}.`,
     );
   }
   const data: Prisma.TicketUncheckedUpdateInput = { status: to };
@@ -461,6 +484,7 @@ export async function applyStatus(
         throw new BadRequestError("Pick a resolution code.");
       if (!change.resolutionNotes) throw new BadRequestError("Say how it was resolved.");
     }
+    if (t.type === "PROBLEM" && !change.resolutionNotes) throw new BadRequestError("Say what fixed it for good.");
     Object.assign(data, {
       resolutionCode: change.resolutionCode ?? (t.type === "SERVICE_REQUEST" ? "Fulfilled" : null),
       resolutionNotes: change.resolutionNotes ?? null,
@@ -526,7 +550,9 @@ export async function applyStatus(
       ticketId: t.id,
       email,
     });
-  if (to === "RESOLVED" || to === "FULFILLED") {
+  if (isInternalRecord(t.type)) {
+    // Nobody to tell: the record is IT's own (changes notify their people from the changes service).
+  } else if (to === "RESOLVED" || to === "FULFILLED") {
     queueTicketResolved(t.id); // AI (Phase 3): the resolved-ticket corpus
     // "How did we do?": each star opens the ticket with that rating picked; sending it is a
     // click there (mail scanners open every link in a message).
@@ -558,6 +584,12 @@ export async function applyStatus(
 
 export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = new Date()) {
   const input = ChangeStatusInput.parse(raw);
+  // A problem's Known error comes with its KB page (PLAN §13.1 G): the problems service makes both.
+  if (input.status === "KNOWN_ERROR") {
+    const { markKnownError } = await import("./problems");
+    const r = await markKnownError(actor, { id: input.id }, now);
+    return { id: input.id, status: "KNOWN_ERROR" as const, knownError: r };
+  }
   return mutate(actor, async (tx) => {
     const t = await loadForUpdate(tx, actor, input.id, "ticket.update");
     // Approvals are decided by the approver on the approval page (design D), not by a status change.
@@ -569,8 +601,34 @@ export async function changeStatus(actor: Actor, raw: ChangeStatusInput, now = n
     if (!changed) {
       unchanged();
     }
+    if (changed && t.type === "PROBLEM" && input.status === "RESOLVED" && input.resolveIncidents)
+      await resolveProblemIncidents(tx, actor, t, input.resolutionNotes!, now);
     return { id: t.id, status: input.status };
   });
+}
+
+/**
+ * Resolving a problem: its open incidents are resolved too, with the problem's notes (their
+ * requesters get the usual resolved message). Code "Fixed", or the first code if that's gone.
+ */
+async function resolveProblemIncidents(tx: Tx, actor: Actor, problem: Ticket, notes: string, now: Date) {
+  const codes = await getSetting("tickets.resolutionCodes");
+  const code = codes.includes("Fixed") ? "Fixed" : codes[0]!;
+  const incidents = await tx.ticket.findMany({
+    where: {
+      type: "INCIDENT",
+      deletedAt: null,
+      status: { notIn: [...DONE, ...FINAL] },
+      linksOut: { some: { toTicketId: problem.id, kind: "CAUSED_BY" } },
+    },
+    orderBy: { number: "asc" },
+  });
+  for (const inc of incidents) {
+    await applyStatus(tx, actor, inc, { status: "RESOLVED", resolutionCode: code, resolutionNotes: notes }, now, {
+      reason: `${ticketKey(problem)} resolved`,
+    });
+  }
+  return incidents.length;
 }
 
 // ─────────────────────────────────────────────── Replies and notes
@@ -591,7 +649,13 @@ export async function addComment(
     where: { id: input.ticketId, deletedAt: null, status: { in: [...FINAL] } },
     include: ACCESS_INCLUDE,
   });
-  if (closed && !isNote && !can(actor, "tickets.work") && can(actor, "ticket.reply", accessOf(closed))) {
+  if (
+    closed &&
+    !isNote &&
+    !isInternalRecord(closed.type) &&
+    !can(actor, "tickets.work") &&
+    can(actor, "ticket.reply", accessOf(closed))
+  ) {
     const created = await createTicket(
       actor,
       {
@@ -611,6 +675,9 @@ export async function addComment(
   return mutate(actor, async (tx) => {
     const t = await loadForUpdate(tx, actor, input.ticketId, isNote ? "ticket.note" : "ticket.reply");
     if (FINAL.includes(t.status)) throw new ConflictError("This ticket is closed. Reopen it, or start a new one.");
+    // Problems and changes are IT's own records: nobody outside IT is written to from them.
+    if (!isNote && isInternalRecord(t.type))
+      throw new BadRequestError(`${t.type === "PROBLEM" ? "Problems" : "Changes"} take internal notes only.`);
     const agent = can(actor, "tickets.work");
     const comment = await tx.ticketComment.create({
       data: {

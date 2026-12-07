@@ -3204,8 +3204,15 @@ Open items answered: the change approval group is a directory group chosen in Ad
 - [x] Problem and change state machines with unit tests; settings, the stored secret, `can()` actions with authz tests.
 
 #### 13.3.2 Problems
-- [ ] Service and ticket page: root cause, workaround, linked incidents; Create problem from the queue and from the digest.
-- [ ] Known error → KB page (Claude or the template; decision 5's review); resolving linked incidents.
+- [x] Service and ticket page: root cause, workaround, linked incidents; Create problem from the queue and from the digest.
+- [x] Known error → KB page (Claude or the template; decision 5's review); resolving linked incidents.
+
+Notes from the build:
+- A problem is IT's own record (`isInternalRecord`, which covers changes too): agents raise it, the raising agent is its requester and assignee, and it gets no SLA clocks, no requester notices, no AI triage or summary panel, and **internal notes only** (the service refuses a public reply; an emailed reply to one goes to the review queue).
+- The Known error page goes in the book in `problems.knownErrorBookId`. On first use IT Hub creates a "Known errors" book that only IT can see (overrides: agents view/create/update, KM and Admin everything) and saves its ID there.
+- A page Claude writes is always sent to review and tagged `ai-generated`, whoever moved the problem. A page made from the template follows decision 5: KM and Admin publish directly, an agent's page goes to review. Moving to Known error again reuses the page, and an incident linked later cites it too.
+- Resolving a problem needs notes ("what fixed it for good"). A box, ticked by default, resolves its open incidents with the same notes and code Fixed, and their requesters are told as usual.
+- The weekly digest's recurring incidents leave out pairs a live problem already covers, and offer Create problem.
 
 #### 13.3.3 Changes
 - [ ] Service and form: types, Standard templates, risk questionnaire, plans, window, services and sites.

@@ -148,84 +148,91 @@ export async function savePage(
   input: z.output<typeof SavePageInput>,
   opts: { forReview?: boolean } = {},
 ): Promise<SaveResult> {
-  return mutate(actor, async (tx) => {
-    await assertCanOn(actor, "update", { type: "PAGE", id: input.pageId }, tx);
-    const page = await tx.page.findFirst({ where: { id: input.pageId, deletedAt: null } });
-    if (!page) throw new NotFoundError();
-    // Someone published since this editor opened: don't silently overwrite their work.
-    if (
-      input.baseRevisionId !== undefined &&
-      page.publishedRevisionId &&
-      input.baseRevisionId !== page.publishedRevisionId
-    ) {
-      const pendingBase = input.baseRevisionId && input.baseRevisionId === page.pendingRevisionId;
-      if (!pendingBase) {
-        throw new ConflictError(
-          "This page was published by someone else while you were editing. Reload to see their changes; your draft is kept.",
-          {
-            code: "stale_base",
-          },
-        );
-      }
+  return mutate(actor, (tx) => savePageTx(tx, actor, input, opts));
+}
+
+/** savePage inside the caller's mutate() (a problem's Known error page is saved with its status change). */
+export async function savePageTx(
+  tx: Tx,
+  actor: Actor,
+  input: z.output<typeof SavePageInput>,
+  opts: { forReview?: boolean } = {},
+): Promise<SaveResult> {
+  await assertCanOn(actor, "update", { type: "PAGE", id: input.pageId }, tx);
+  const page = await tx.page.findFirst({ where: { id: input.pageId, deletedAt: null } });
+  if (!page) throw new NotFoundError();
+  // Someone published since this editor opened: don't silently overwrite their work.
+  if (
+    input.baseRevisionId !== undefined &&
+    page.publishedRevisionId &&
+    input.baseRevisionId !== page.publishedRevisionId
+  ) {
+    const pendingBase = input.baseRevisionId && input.baseRevisionId === page.pendingRevisionId;
+    if (!pendingBase) {
+      throw new ConflictError(
+        "This page was published by someone else while you were editing. Reload to see their changes; your draft is kept.",
+        {
+          code: "stale_base",
+        },
+      );
     }
+  }
 
-    const doc = ensureBlockIds(input.content);
-    const html = await renderDocHtml(doc);
-    const direct = !opts.forReview && can(actor, "docs.publishDirectly");
-    const neverPublished = !page.publishedRevisionId;
-    const state: RevisionState = direct
-      ? "PUBLISHED"
-      : neverPublished
-        ? input.submit
-          ? "IN_REVIEW"
-          : "DRAFT"
-        : "IN_REVIEW";
-    const version = page.currentVersion + 1;
+  const doc = ensureBlockIds(input.content);
+  const html = await renderDocHtml(doc);
+  const direct = !opts.forReview && can(actor, "docs.publishDirectly");
+  const neverPublished = !page.publishedRevisionId;
+  const state: RevisionState = direct
+    ? "PUBLISHED"
+    : neverPublished
+      ? input.submit
+        ? "IN_REVIEW"
+        : "DRAFT"
+      : "IN_REVIEW";
+  const version = page.currentVersion + 1;
 
-    await supersedePending(tx, page.id);
-    const revision = await tx.pageRevision.create({
+  await supersedePending(tx, page.id);
+  const revision = await tx.pageRevision.create({
+    data: {
+      pageId: page.id,
+      version,
+      state: state === "PUBLISHED" ? "IN_REVIEW" : state, // goLive() flips it
+      title: input.title,
+      contentJson: doc as object,
+      html,
+      text: docText(doc),
+      contentHash: contentHash(input.title, doc),
+      editorMode: input.editorMode,
+      summary: input.summary || null,
+      authorId: actor.userId,
+      baseRevisionId: input.baseRevisionId ?? page.publishedRevisionId,
+      submittedAt: state === "IN_REVIEW" ? new Date() : null,
+      ...(state === "PUBLISHED" ? { reviewedById: actor.userId, reviewedAt: new Date() } : {}),
+    },
+  });
+  await tx.page.update({ where: { id: page.id }, data: { currentVersion: version, updatedById: actor.userId } });
+
+  if (state === "PUBLISHED") {
+    await goLive(tx, actor, page, revision);
+  } else {
+    await tx.page.update({
+      where: { id: page.id },
       data: {
-        pageId: page.id,
-        version,
-        state: state === "PUBLISHED" ? "IN_REVIEW" : state, // goLive() flips it
-        title: input.title,
-        contentJson: doc as object,
-        html,
-        text: docText(doc),
-        contentHash: contentHash(input.title, doc),
-        editorMode: input.editorMode,
-        summary: input.summary || null,
-        authorId: actor.userId,
-        baseRevisionId: input.baseRevisionId ?? page.publishedRevisionId,
-        submittedAt: state === "IN_REVIEW" ? new Date() : null,
-        ...(state === "PUBLISHED" ? { reviewedById: actor.userId, reviewedAt: new Date() } : {}),
+        pendingRevisionId: revision.id,
+        ...(neverPublished ? { status: state === "IN_REVIEW" ? "IN_REVIEW" : "DRAFT", title: input.title } : {}),
       },
     });
-    await tx.page.update({ where: { id: page.id }, data: { currentVersion: version, updatedById: actor.userId } });
-
-    if (state === "PUBLISHED") {
-      await goLive(tx, actor, page, revision);
-    } else {
-      await tx.page.update({
-        where: { id: page.id },
-        data: {
-          pendingRevisionId: revision.id,
-          ...(neverPublished ? { status: state === "IN_REVIEW" ? "IN_REVIEW" : "DRAFT", title: input.title } : {}),
-        },
-      });
-      if (neverPublished && input.title !== page.title)
-        await renamePage(actor, { id: page.id, title: input.title }, tx);
-    }
-    await tx.pageDraft.deleteMany({ where: { pageId: page.id, userId: actor.userId } });
-    await audit(tx, {
-      action: state === "PUBLISHED" ? "page.publish" : state === "IN_REVIEW" ? "page.submit" : "page.save_draft",
-      entityType: "page",
-      entityId: page.id,
-      summary: `${input.title} v${version}${input.summary ? `: ${input.summary}` : ""}`,
-      after: { revisionId: revision.id, version, state },
-    });
-    return { revisionId: revision.id, version, state, live: state === "PUBLISHED" };
+    if (neverPublished && input.title !== page.title) await renamePage(actor, { id: page.id, title: input.title }, tx);
+  }
+  await tx.pageDraft.deleteMany({ where: { pageId: page.id, userId: actor.userId } });
+  await audit(tx, {
+    action: state === "PUBLISHED" ? "page.publish" : state === "IN_REVIEW" ? "page.submit" : "page.save_draft",
+    entityType: "page",
+    entityId: page.id,
+    summary: `${input.title} v${version}${input.summary ? `: ${input.summary}` : ""}`,
+    after: { revisionId: revision.id, version, state },
   });
+  return { revisionId: revision.id, version, state, live: state === "PUBLISHED" };
 }
 
 /** Knowledge Manager approves an in-review revision: it becomes the live version. */

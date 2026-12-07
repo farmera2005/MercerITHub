@@ -117,7 +117,7 @@ export async function kbDraftOptions(actor: Actor, ticketId: string) {
 }
 export type KbDraftOptions = NonNullable<Awaited<ReturnType<typeof kbDraftOptions>>>;
 
-const kbSchema = z.object({
+export const kbSchema = z.object({
   title: z.string().max(120),
   symptoms: z.string().max(2000),
   cause: z.string().max(2000),
@@ -136,8 +136,8 @@ const paras = (s: string) => {
   return parts.length ? parts.map(para) : [para("")];
 };
 
-/** The Known Error template's layout, filled in. */
-export function knownErrorDoc(a: KbArticle, ticketKeyText: string): PMDoc {
+/** The Known Error template's layout, filled in. `ai: false`: filled from a problem's own fields. */
+export function knownErrorDoc(a: KbArticle, ticketKeyText: string, opts: { ai?: boolean } = {}): PMDoc {
   const cell = (type: "tableHeader" | "tableCell", s: string): PMNode => ({ type, content: [para(s)] });
   return {
     type: "doc",
@@ -147,7 +147,9 @@ export function knownErrorDoc(a: KbArticle, ticketKeyText: string): PMDoc {
         attrs: { variant: "info" },
         content: [
           para(
-            `AI-generated draft from ticket ${ticketKeyText}. Check every step and remove anything that doesn't belong before approving.`,
+            opts.ai === false
+              ? `Known error from problem ${ticketKeyText}. Update the resolution when the problem is fixed.`
+              : `AI-generated draft from ticket ${ticketKeyText}. Check every step and remove anything that doesn't belong before approving.`,
           ),
         ],
       },

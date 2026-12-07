@@ -4,6 +4,7 @@ import type { Actor } from "@/server/actor";
 import { can, rolesWith, ticketScope, visibleIds } from "@/server/authz";
 import { db } from "@/server/db";
 import { NotFoundError } from "@/server/errors";
+import { pageUrl } from "@/features/docs/urls";
 import { redis } from "@/server/queue";
 import { logger } from "@/server/logger";
 import { TicketFilter } from "../schemas";
@@ -155,6 +156,16 @@ export function listSavedFilters(actor: Actor) {
 const USER = { select: { id: true, name: true, email: true, jobTitle: true, phone: true } } as const;
 const TICKET_REF = { select: { id: true, type: true, number: true, title: true, status: true } } as const;
 const LIVE_REF = { select: { ...TICKET_REF.select, deletedAt: true } } as const;
+const KNOWN_ERROR_PAGE = {
+  select: {
+    id: true,
+    title: true,
+    slug: true,
+    deletedAt: true,
+    publishedRevisionId: true,
+    book: { select: { slug: true } },
+  },
+} as const;
 
 export async function getTicketDetail(actor: Actor, idOrKey: string) {
   const id = await findTicketId(db, idOrKey);
@@ -201,6 +212,7 @@ export async function getTicketDetail(actor: Actor, idOrKey: string) {
       slaEvents: { orderBy: { occurredAt: "asc" } },
       timeEntries: { orderBy: { workedOn: "desc" }, include: { user: { select: { id: true, name: true } } } },
       taggings: { include: { tag: true } },
+      problemDetails: { include: { knownErrorPage: KNOWN_ERROR_PAGE } },
     },
   });
   if (!t) throw new NotFoundError("Ticket not found.");
@@ -229,6 +241,45 @@ export async function getTicketDetail(actor: Actor, idOrKey: string) {
       })
     : [];
 
+  // Problems (PLAN §13.1 G): an incident shows the problems behind it, with their workarounds;
+  // a problem shows its incidents. Agents only.
+  const causedBy =
+    internal && t.type === "INCIDENT"
+      ? await db.ticket.findMany({
+          where: {
+            type: "PROBLEM",
+            deletedAt: null,
+            linksIn: { some: { fromTicketId: t.id, kind: "CAUSED_BY" } },
+          },
+          orderBy: { number: "asc" },
+          select: {
+            ...TICKET_REF.select,
+            problemDetails: { select: { rootCause: true, workaround: true, knownErrorPage: KNOWN_ERROR_PAGE } },
+          },
+        })
+      : [];
+  const knownErrorPages = [
+    t.problemDetails?.knownErrorPage,
+    ...causedBy.map((p) => p.problemDetails?.knownErrorPage),
+  ].filter((x): x is NonNullable<typeof x> => !!x && !x.deletedAt);
+  const visiblePages = knownErrorPages.length ? await visibleIds(actor, "PAGE") : new Set<string>();
+  const pageRef = (p: (typeof knownErrorPages)[number] | null | undefined) =>
+    p && !p.deletedAt && visiblePages.has(p.id)
+      ? { id: p.id, title: p.title, url: pageUrl(p.book.slug, p.slug), live: !!p.publishedRevisionId }
+      : null;
+  const problem =
+    internal && t.type === "PROBLEM"
+      ? {
+          rootCause: t.problemDetails?.rootCause ?? null,
+          workaround: t.problemDetails?.workaround ?? null,
+          knownErrorAt: t.problemDetails?.knownErrorAt ?? null,
+          knownErrorPage: pageRef(t.problemDetails?.knownErrorPage),
+          incidents: t.linksIn
+            .filter((l) => l.kind === "CAUSED_BY" && l.from.type === "INCIDENT")
+            .map((l) => ({ id: l.from.id, key: ticketKey(l.from), title: l.from.title, status: l.from.status })),
+        }
+      : null;
+
   // Emails whose reply had quoted history or a signature cut: agents can open the full original.
   const originals = internal
     ? await db.emailMessage.findMany({
@@ -255,6 +306,16 @@ export async function getTicketDetail(actor: Actor, idOrKey: string) {
     timeEntries: internal ? t.timeEntries : [],
     activity,
     timeline,
+    problem,
+    causedBy: causedBy.map((p) => ({
+      id: p.id,
+      key: ticketKey(p),
+      title: p.title,
+      status: p.status,
+      rootCause: p.problemDetails?.rootCause ?? null,
+      workaround: p.problemDetails?.workaround ?? null,
+      knownErrorPage: pageRef(p.problemDetails?.knownErrorPage),
+    })),
   };
 }
 

@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Priority, TicketStatus } from "@/generated/prisma/enums";
 import { cn } from "@/lib/utils";
-import { bulkUpdateAction, deleteTicketsAction, mergeTicketsAction, saveFilterAction } from "../ticket-actions";
+import {
+  bulkUpdateAction,
+  createProblemAction,
+  deleteTicketsAction,
+  mergeTicketsAction,
+  saveFilterAction,
+} from "../ticket-actions";
 import { currentClock, PriorityBadge, SlaBadge, StatusBadge } from "./badges";
 import { Select } from "./admin/ui";
 
@@ -116,6 +122,7 @@ export function QueueFilters({ canShare }: { canShare: boolean }) {
           <option value="">All types</option>
           <option value="INCIDENT">Incidents</option>
           <option value="SERVICE_REQUEST">Requests</option>
+          <option value="PROBLEM">Problems</option>
         </Select>
         <Select
           aria-label="Priority"
@@ -263,6 +270,18 @@ export function QueueTable({
     router.refresh();
   }
 
+  /** A problem behind the selected incidents (PLAN §13.1 G): opened for the agent to edit. */
+  async function raiseProblem() {
+    setPending(true);
+    setMessage(undefined);
+    const chosen = rows.filter((r) => selected.has(r.id));
+    const res = await createProblemAction({ incidentIds: chosen.map((r) => r.id) });
+    setPending(false);
+    if (!res.ok) return setMessage({ ok: false, text: res.error });
+    router.push(res.data.url);
+  }
+  const allIncidents = rows.filter((r) => selected.has(r.id)).every((r) => r.key.startsWith("INC-"));
+
   async function remove() {
     const keys = rows.filter((r) => selected.has(r.id)).map((r) => r.key);
     const what = keys.length === 1 ? keys[0] : `these ${keys.length} tickets`;
@@ -344,6 +363,11 @@ export function QueueTable({
           {selected.size > 1 && (
             <Button type="button" size="sm" variant="outline" className="h-8" onClick={merge} disabled={pending}>
               Merge into the first
+            </Button>
+          )}
+          {allIncidents && (
+            <Button type="button" size="sm" variant="outline" className="h-8" onClick={raiseProblem} disabled={pending}>
+              Create problem
             </Button>
           )}
           {canDelete && (

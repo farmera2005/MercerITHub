@@ -12,6 +12,7 @@ import { PriorityBadge, SlaBadge, StatusBadge } from "@/features/tickets/compone
 import { ApprovalSteps } from "@/features/tickets/components/approval-steps";
 import { DeleteTicketButton } from "@/features/tickets/components/delete-ticket-button";
 import { TaskChecklist } from "@/features/tickets/components/approvals";
+import { CausedByProblems, ProblemPanel } from "@/features/tickets/components/problem-panel";
 import { PropertiesPanel } from "@/features/tickets/components/properties-panel";
 import { LinksPanel, RateTicket, SplitButton, TimePanel } from "@/features/tickets/components/ticket-widgets";
 import { WorkArea } from "@/features/tickets/components/work-area";
@@ -99,10 +100,15 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
         listCannedResponses(actor),
       ])
     : [[], [], [], [], [], [], []];
-  const ai = agent && can(actor, "ai.ticketPanel") ? await getTicketAiPanel(actor, t.id) : null;
+  // Triage and the rest are for employees' tickets, not IT's own problems and changes.
+  const ai =
+    agent && (t.type === "INCIDENT" || t.type === "SERVICE_REQUEST") && can(actor, "ai.ticketPanel")
+      ? await getTicketAiPanel(actor, t.id)
+      : null;
   const kb = agent && can(actor, "ai.kbDraft") ? await kbDraftOptions(actor, t.id) : null;
   const ninjaOne = t.channel === "IMPORT" ? await ninjaOneSourceOf(actor, t.id) : undefined;
   const done = DONE.includes(t.status);
+  const internalRecord = t.type === "PROBLEM" || t.type === "CHANGE";
   const final = FINAL.includes(t.status);
   const tz = t.slas[0]?.policy.calendar.timezone ?? "America/New_York";
   const firstPending = t.approvals.find((a) => a.status === "PENDING")?.step;
@@ -159,6 +165,19 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
             )}
           </div>
         </div>
+
+        {t.problem && (
+          <ProblemPanel
+            key={t.updatedAt.toISOString()}
+            problemId={t.id}
+            editable={t.canUpdate && !final}
+            rootCause={t.problem.rootCause}
+            workaround={t.problem.workaround}
+            knownErrorPage={t.problem.knownErrorPage}
+            incidents={t.problem.incidents}
+          />
+        )}
+        <CausedByProblems problems={t.causedBy} />
 
         {ai?.features.summaries && ai.summary && (
           <section className="bg-muted/40 rounded-lg border p-3 text-sm" aria-label="Summary" data-testid="ai-summary">
@@ -246,6 +265,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
             agents={agents.filter((a) => a.id !== actor.userId)}
             canned={canned.map((c) => ({ id: c.id, title: c.title, shortcut: c.shortcut, bodyHtml: c.bodyHtml }))}
             placeholder={done ? "Still not working? Reply and it reopens." : undefined}
+            notesOnly={internalRecord}
           />
         )}
       </main>
@@ -259,7 +279,9 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
           />
         )}
         <section className="grid gap-1 text-sm">
-          <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">Requester</h3>
+          <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+            {internalRecord ? "Raised by" : "Requester"}
+          </h3>
           <p className="font-medium">{t.requester.name}</p>
           <p className="text-muted-foreground text-xs">
             {[t.requester.jobTitle, t.requester.department, t.requester.site?.name].filter(Boolean).join(" · ")}
@@ -336,6 +358,8 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
                     .map((x) => ({ id: x.id, name: x.name })),
                 })),
               resolutionCodes: codes,
+              openIncidents: t.problem?.incidents.filter((i) => !DONE.includes(i.status) && !FINAL.includes(i.status))
+                .length,
             }}
           />
         ) : (

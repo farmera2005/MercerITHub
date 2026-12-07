@@ -17,7 +17,7 @@ import { getSetting } from "@/server/settings";
 import type { EmailStatus } from "@/generated/prisma/enums";
 import { uploadTicketFile } from "../service/files";
 import { createMailClient } from "./connection";
-import { accessOf, addComment, createTicket } from "../service/tickets";
+import { accessOf, addComment, createTicket, isInternalRecord } from "../service/tickets";
 import { parseTicketKey } from "../state-machines";
 import { htmlToText } from "../text";
 import {
@@ -251,6 +251,8 @@ async function decide(
   if (ticket) {
     if (!actor) return { status: "REVIEW_QUEUE", reason: "A reply from someone who isn't in IT Hub." };
     if (!mayReply) return { status: "REVIEW_QUEUE", reason: "A reply from someone who isn't on the ticket." };
+    if (isInternalRecord(ticket.type))
+      return { status: "REVIEW_QUEUE", reason: "A reply to a problem or change, which take internal notes only." };
     const r = await addComment(
       actor,
       { ticketId: ticket.id, bodyHtml: body || "<p>(empty reply)</p>", visibility: "PUBLIC", attachmentIds },

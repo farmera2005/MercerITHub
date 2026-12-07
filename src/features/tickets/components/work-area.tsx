@@ -12,6 +12,7 @@ export function WorkArea({
   agents,
   showPresence,
   placeholder,
+  notesOnly,
 }: {
   ticketId: string;
   canNote: boolean;
@@ -19,6 +20,7 @@ export function WorkArea({
   agents: Array<{ id: string; name: string }>;
   showPresence: boolean;
   placeholder?: string;
+  notesOnly?: boolean;
 }) {
   const [replying, setReplying] = useState(false);
   return (
@@ -31,6 +33,7 @@ export function WorkArea({
         agents={agents}
         onReplyingChange={setReplying}
         placeholder={placeholder}
+        notesOnly={notesOnly}
       />
     </div>
   );

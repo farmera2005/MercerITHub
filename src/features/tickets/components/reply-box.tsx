@@ -30,9 +30,12 @@ export function ReplyBox({
   agents = [],
   onReplyingChange,
   placeholder,
+  notesOnly = false,
 }: {
   ticketId: string;
   canNote: boolean;
+  /** Problems and changes are IT's own records: nobody to reply to, internal notes only. */
+  notesOnly?: boolean;
   canned?: CannedOption[];
   agents?: Array<{ id: string; name: string }>;
   onReplyingChange?: (replying: boolean) => void;
@@ -40,7 +43,7 @@ export function ReplyBox({
 }) {
   const router = useRouter();
   const editor = useRef<RichTextEditorHandle>(null);
-  const [mode, setMode] = useState<"PUBLIC" | "INTERNAL">("PUBLIC");
+  const [mode, setMode] = useState<"PUBLIC" | "INTERNAL">(notesOnly && canNote ? "INTERNAL" : "PUBLIC");
   const [html, setHtml] = useState("");
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -59,19 +62,19 @@ export function ReplyBox({
   useEffect(() => {
     const onDraft = (e: Event) => {
       const draft = (e as CustomEvent<{ ticketId: string; html: string }>).detail;
-      if (draft.ticketId !== ticketId) return;
+      if (draft.ticketId !== ticketId || notesOnly) return;
       setMode("PUBLIC");
       editor.current?.insertHtml(draft.html);
       editor.current?.focus();
     };
     window.addEventListener("ithub:draft-reply", onDraft);
     return () => window.removeEventListener("ithub:draft-reply", onDraft);
-  }, [ticketId]);
+  }, [ticketId, notesOnly]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
-      if (e.key === "r" || (e.key === "n" && canNote)) {
+      if ((e.key === "r" && !notesOnly) || (e.key === "n" && canNote)) {
         e.preventDefault();
         setMode(e.key === "n" ? "INTERNAL" : "PUBLIC");
         editor.current?.focus();
@@ -79,7 +82,7 @@ export function ReplyBox({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canNote]);
+  }, [canNote, notesOnly]);
 
   async function attach(list: FileList | null) {
     if (!list?.length) return;
@@ -131,7 +134,7 @@ export function ReplyBox({
       className={cn("grid gap-2 rounded-lg border p-3", note && "border-warning/50 bg-warning-muted/40")}
       data-testid="reply-box"
     >
-      {canNote && (
+      {canNote && !notesOnly && (
         <div className="flex gap-1" role="tablist" aria-label="Reply or note">
           <Button
             type="button"

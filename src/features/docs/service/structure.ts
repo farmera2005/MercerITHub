@@ -328,50 +328,52 @@ export async function moveChapter(actor: Actor, input: In<typeof MoveChapterInpu
 // ── pages (structure only; content and revisions are in revisions.ts)
 
 export async function createPage(actor: Actor, input: In<typeof CreatePageInput>) {
-  return mutate(actor, async (tx) => {
-    const parent = input.chapterId
-      ? ({ type: "CHAPTER", id: input.chapterId } as const)
-      : ({ type: "BOOK", id: input.bookId } as const);
-    await assertCanOn(actor, "create", parent, tx);
-    if (input.chapterId) {
-      const ch = await tx.chapter.findFirst({ where: { id: input.chapterId, bookId: input.bookId, deletedAt: null } });
-      if (!ch) throw new BadRequestError("That chapter isn't in this book.");
-    }
-    const page = await tx.page.create({
-      data: {
-        bookId: input.bookId,
-        chapterId: input.chapterId ?? null,
-        title: input.title,
-        slug: await pageSlug(tx, input.bookId, input.title),
-        sortOrder: input.chapterId
-          ? await nextChapterPosition(tx, input.chapterId)
-          : await nextBookPosition(tx, input.bookId),
-        status: "DRAFT",
-        ownerId: actor.kind === "user" ? actor.userId : null,
-        createdById: actor.userId,
-        updatedById: actor.userId,
-      },
-    });
-    const templateId =
-      input.templateId ??
-      (await tx.book.findUnique({ where: { id: input.bookId }, select: { defaultTemplateId: true } }))
-        ?.defaultTemplateId;
-    if (templateId) {
-      const { content } = await templateContent(templateId);
-      await tx.pageDraft.create({
-        data: { pageId: page.id, userId: actor.userId, title: page.title, contentJson: content as object },
-      });
-    }
-    await recomputeResolvedPermissions(tx);
-    await audit(tx, {
-      action: "page.create",
-      entityType: "page",
-      entityId: page.id,
-      summary: page.title,
-      after: { ...page, templateId },
-    });
-    return page;
+  return mutate(actor, (tx) => createPageTx(tx, actor, input));
+}
+
+/** createPage inside the caller's mutate(). */
+export async function createPageTx(tx: Tx, actor: Actor, input: In<typeof CreatePageInput>) {
+  const parent = input.chapterId
+    ? ({ type: "CHAPTER", id: input.chapterId } as const)
+    : ({ type: "BOOK", id: input.bookId } as const);
+  await assertCanOn(actor, "create", parent, tx);
+  if (input.chapterId) {
+    const ch = await tx.chapter.findFirst({ where: { id: input.chapterId, bookId: input.bookId, deletedAt: null } });
+    if (!ch) throw new BadRequestError("That chapter isn't in this book.");
+  }
+  const page = await tx.page.create({
+    data: {
+      bookId: input.bookId,
+      chapterId: input.chapterId ?? null,
+      title: input.title,
+      slug: await pageSlug(tx, input.bookId, input.title),
+      sortOrder: input.chapterId
+        ? await nextChapterPosition(tx, input.chapterId)
+        : await nextBookPosition(tx, input.bookId),
+      status: "DRAFT",
+      ownerId: actor.kind === "user" ? actor.userId : null,
+      createdById: actor.userId,
+      updatedById: actor.userId,
+    },
   });
+  const templateId =
+    input.templateId ??
+    (await tx.book.findUnique({ where: { id: input.bookId }, select: { defaultTemplateId: true } }))?.defaultTemplateId;
+  if (templateId) {
+    const { content } = await templateContent(templateId);
+    await tx.pageDraft.create({
+      data: { pageId: page.id, userId: actor.userId, title: page.title, contentJson: content as object },
+    });
+  }
+  await recomputeResolvedPermissions(tx);
+  await audit(tx, {
+    action: "page.create",
+    entityType: "page",
+    entityId: page.id,
+    summary: page.title,
+    after: { ...page, templateId },
+  });
+  return page;
 }
 
 export async function renamePage(actor: Actor, input: In<typeof RenamePageInput>, client?: Tx) {

@@ -8,6 +8,7 @@ import {
   BulkDeleteInput,
   BulkInput,
   ChangeStatusInput,
+  CreateProblemInput,
   CreateTicketInput,
   DeleteByIdInput,
   LinkTicketsInput,
@@ -20,6 +21,9 @@ import {
   UnlinkTicketsInput,
   UpdateTicketInput,
   ReviewInput,
+  ProblemDetailsInput,
+  ProblemIncidentInput,
+  UnlinkIncidentInput,
 } from "./schemas";
 import { DecideInput, decideApproval, setTaskDone, submitRequest, SubmitRequestInput } from "./service/catalog";
 import { DeflectionInput, recordDeflection } from "./service/portal";
@@ -40,6 +44,7 @@ import {
   updateTicket,
 } from "./service/tickets";
 import { deleteTicket, deleteTickets, restoreTicket } from "./service/recycle";
+import { createProblem, linkIncident, unlinkIncident, updateProblemDetails } from "./service/problems";
 import { bulkUpdate, deleteFilter, saveFilter } from "./service/workspace";
 import { reviewEmail } from "./email/review";
 
@@ -280,4 +285,46 @@ export const reviewEmailAction = serverAction(
     return r;
   },
   { permission: "tickets.reviewEmail" },
+);
+
+// ── Problems (PLAN.md §13.1 G)
+
+/** From incidents (the queue's bulk bar, the digest) or blank. Returns where to go. */
+export const createProblemAction = serverAction(
+  CreateProblemInput,
+  async (actor, input) => {
+    const p = await createProblem(actor, input);
+    refresh(p.key);
+    revalidatePath("/reports/digest");
+    return { key: p.key, url: `/tickets/${p.key}` };
+  },
+  agent,
+);
+
+export const updateProblemAction = serverAction(
+  ProblemDetailsInput,
+  async (actor, input) => {
+    await updateProblemDetails(actor, input);
+    refresh();
+  },
+  agent,
+);
+
+export const linkIncidentAction = serverAction(
+  ProblemIncidentInput,
+  async (actor, input) => {
+    const r = await linkIncident(actor, input);
+    refresh();
+    return r;
+  },
+  agent,
+);
+
+export const unlinkIncidentAction = serverAction(
+  UnlinkIncidentInput,
+  async (actor, input) => {
+    await unlinkIncident(actor, input);
+    refresh();
+  },
+  agent,
 );

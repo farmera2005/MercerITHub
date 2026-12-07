@@ -34,7 +34,10 @@ export interface Digest {
 
 export const digestIsEmpty = (d: Digest) => !d.questions.groups.length && !d.recurring.length && !d.stalePages.length;
 
-/** Incidents in the last 30 days, grouped where they're similar (union of similar pairs). */
+/**
+ * Incidents in the last 30 days, grouped where they're similar (union of similar pairs), that no
+ * problem record covers yet (PLAN §13.1 G): each group offers "Create problem".
+ */
 async function recurringIncidents(model: string, now: Date): Promise<Digest["recurring"]> {
   const since = new Date(now.getTime() - 30 * DAY_MS);
   const pairs = await db.$queryRaw<Array<{ a: string; b: string }>>`
@@ -48,6 +51,9 @@ async function recurringIncidents(model: string, now: Date): Promise<Digest["rec
       AND ta.deleted_at IS NULL AND tb.deleted_at IS NULL
       AND ta.merged_into_id IS NULL AND tb.merged_into_id IS NULL
       AND ta.created_at >= ${since} AND tb.created_at >= ${since}
+      AND NOT EXISTS (SELECT 1 FROM ticket_links l JOIN tickets p ON p.id = l.to_ticket_id
+                      WHERE l.from_ticket_id IN (ta.id, tb.id) AND l.kind = 'CAUSED_BY'
+                        AND p.type = 'PROBLEM' AND p.deleted_at IS NULL)
       AND 1 - (a.embedding <=> b.embedding) >= ${DUPLICATE_MIN_SIMILARITY}`;
   const parent = new Map<string, string>();
   const find = (x: string): string => {
@@ -175,7 +181,7 @@ async function digestEmail(d: Digest) {
           ).join(", ")})</li>`,
       ),
     );
-    parts.push(`<h3>Recurring incidents</h3><ul>${items.join("")}</ul>`);
+    parts.push(`<h3>Recurring incidents without a problem record</h3><ul>${items.join("")}</ul>`);
   }
   if (d.stalePages.length) {
     const items = await Promise.all(

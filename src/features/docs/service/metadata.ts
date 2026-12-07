@@ -22,7 +22,7 @@ const TAG_FK: Record<EntityType, "shelfId" | "bookId" | "chapterId" | "pageId"> 
   PAGE: "pageId",
 };
 
-async function applyTags(
+export async function applyTags(
   tx: Tx,
   actor: Actor,
   ref: { type: EntityType; id: string },

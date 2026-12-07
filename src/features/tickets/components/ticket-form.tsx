@@ -120,7 +120,9 @@ export function TicketForm({
 }) {
   const router = useRouter();
   const agent = mode === "agent";
-  const [type, setType] = useState<"INCIDENT" | "SERVICE_REQUEST">("INCIDENT");
+  const [type, setType] = useState<"INCIDENT" | "SERVICE_REQUEST" | "PROBLEM">("INCIDENT");
+  // A problem is IT's own record (PLAN §13.1 G): nobody it's "from", no channel.
+  const problem = type === "PROBLEM";
   const [requester, setRequester] = useState<Person | null>(null);
   const [channel, setChannel] = useState<"PHONE" | "WALK_UP" | "EMAIL" | "PORTAL">("PHONE");
   const [title, setTitle] = useState(initialTitle);
@@ -166,7 +168,7 @@ export function TicketForm({
   }
 
   async function submit() {
-    if (agent && !requester) return setError("Pick who it's from.");
+    if (agent && !problem && !requester) return setError("Pick who it's from.");
     setPending(true);
     setError(undefined);
     const res = await createTicketAction({
@@ -178,15 +180,14 @@ export function TicketForm({
       attachmentIds: files.map((f) => f.id),
       ...(agent
         ? {
-            requesterId: requester!.id,
-            channel,
+            ...(problem ? {} : { requesterId: requester!.id, channel }),
             impact,
             serviceId: serviceId || null,
             categoryId: categoryId || null,
             subcategoryId: subcategoryId || null,
             assignmentGroupId: groupId || null,
             assigneeId: assigneeId || null,
-            resolvedOnFirstContact: solved ? { code, notes } : undefined,
+            resolvedOnFirstContact: solved && !problem ? { code, notes } : undefined,
           }
         : {}),
     });
@@ -207,24 +208,34 @@ export function TicketForm({
       }}
     >
       {agent && (
-        <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr]">
-          <Field id="tf-requester" label="From">
-            <PeoplePicker id="tf-requester" value={requester} onChange={pickRequester} />
-          </Field>
-          <Field id="tf-channel" label="Came in by">
-            <Select id="tf-channel" value={channel} onChange={(e) => setChannel(e.target.value as typeof channel)}>
-              <option value="PHONE">Phone</option>
-              <option value="WALK_UP">Walk-up</option>
-              <option value="EMAIL">Email</option>
-              <option value="PORTAL">Other</option>
-            </Select>
-          </Field>
+        <div className={cn("grid gap-3", problem ? "sm:grid-cols-[1fr_2fr]" : "sm:grid-cols-[2fr_1fr_1fr]")}>
+          {!problem && (
+            <Field id="tf-requester" label="From">
+              <PeoplePicker id="tf-requester" value={requester} onChange={pickRequester} />
+            </Field>
+          )}
+          {!problem && (
+            <Field id="tf-channel" label="Came in by">
+              <Select id="tf-channel" value={channel} onChange={(e) => setChannel(e.target.value as typeof channel)}>
+                <option value="PHONE">Phone</option>
+                <option value="WALK_UP">Walk-up</option>
+                <option value="EMAIL">Email</option>
+                <option value="PORTAL">Other</option>
+              </Select>
+            </Field>
+          )}
           <Field id="tf-type" label="Type">
             <Select id="tf-type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
               <option value="INCIDENT">Incident</option>
               <option value="SERVICE_REQUEST">Service request</option>
+              <option value="PROBLEM">Problem</option>
             </Select>
           </Field>
+          {problem && (
+            <p className="text-muted-foreground self-end text-sm">
+              The cause behind one or more incidents. Link the incidents on the problem once it&apos;s created.
+            </p>
+          )}
         </div>
       )}
       <Field
@@ -352,7 +363,7 @@ export function TicketForm({
               </Select>
             </Field>
           </div>
-          <div className="grid gap-2 rounded-md border p-3">
+          <div className={cn("grid gap-2 rounded-md border p-3", problem && "hidden")}>
             <Check
               id="tf-solved"
               label="Solved while they were on the phone (resolved on first contact)"
