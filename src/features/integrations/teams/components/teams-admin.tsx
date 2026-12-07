@@ -14,12 +14,10 @@ import { formatDateTime } from "@/lib/format";
 import type { ActionResult } from "@/server/actions";
 import { saveTeamsBotAction, saveTeamsChannelsAction, sendTeamsTestAction, setTeamsEnabledAction } from "../actions";
 import type { TeamsAdminView } from "../service";
+import { TAB_SCOPE, TEAMS_CLIENT_IDS } from "../sign-on";
 
 const selectClass =
   "border-input bg-background h-9 w-full rounded-md border px-3 text-sm shadow-xs focus-visible:ring-[3px] focus-visible:outline-none";
-
-/** Teams' own apps, pre-authorized for the tab's single sign-on (desktop and mobile; web). */
-const TEAMS_CLIENT_IDS = ["1fec8e78-bce4-4aaf-ab1b-5451cc387264", "5e3ce6c0-2b1f-4285-8d4b-75ee78787346"];
 
 const errorOf = (r: Extract<ActionResult<unknown>, { ok: false }>) =>
   r.fieldErrors ? Object.values(r.fieldErrors).join(" ") : r.error;
@@ -243,8 +241,13 @@ function SignOnStep({ v }: { v: TeamsAdminView }) {
       {v.signOn ? (
         <>
           <p className="text-sm">
-            The tab signs people in with Teams, no prompt. In the Microsoft Entra admin center, open IT Hub&apos;s
-            sign-in app registration (<CopyValue value={v.signOn.clientId} />) and:
+            The tab signs people in with Teams, no prompt. <strong>Set it up for me</strong> on{" "}
+            <Link href="/admin/microsoft" className="underline">
+              Admin → Microsoft sign-in
+            </Link>{" "}
+            does this for you (run it again if you set Microsoft sign-in up before turning remote access on). Or, in the
+            Microsoft Entra admin center, open IT Hub&apos;s sign-in app registration (
+            <CopyValue value={v.signOn.clientId} />) and:
           </p>
           <ol className="grid list-decimal gap-1 pl-5 text-sm">
             <li>
@@ -252,7 +255,7 @@ function SignOnStep({ v }: { v: TeamsAdminView }) {
               <CopyValue value={v.signOn.applicationIdUri} label="app-id-uri" />.
             </li>
             <li>
-              <strong>Add a scope</strong> named <CopyValue value="access_as_user" />, who can consent:{" "}
+              <strong>Add a scope</strong> named <CopyValue value={TAB_SCOPE} />, who can consent:{" "}
               <strong>Admins and users</strong>.
             </li>
             <li>
@@ -269,6 +272,18 @@ function SignOnStep({ v }: { v: TeamsAdminView }) {
           The steps appear here once remote access and Microsoft sign-in are set up.
         </p>
       )}
+      <p className="text-sm" data-testid="teams-tab-sign-in">
+        {v.tabSignIn.lastError ? (
+          <span className="text-danger">
+            The last sign-in to the tab was refused ({formatDateTime(v.tabSignIn.lastError.at)}):{" "}
+            {v.tabSignIn.lastError.error}.
+          </span>
+        ) : v.tabSignIn.lastSignInAt ? (
+          <>Last sign-in to the tab: {formatDateTime(v.tabSignIn.lastSignInAt)}.</>
+        ) : (
+          <span className="text-muted-foreground">Nobody has opened the tab yet.</span>
+        )}
+      </p>
     </Section>
   );
 }

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { addCommentAction } from "../ticket-actions";
 import { uploadTicketFile, type UploadedFile } from "../upload-client";
 import { Select } from "./admin/ui";
+import { usePortalLinks } from "./portal-links";
 
 export interface CannedOption {
   id: string;
@@ -42,6 +43,7 @@ export function ReplyBox({
   placeholder?: string;
 }) {
   const router = useRouter();
+  const links = usePortalLinks();
   const editor = useRef<RichTextEditorHandle>(null);
   const [mode, setMode] = useState<"PUBLIC" | "INTERNAL">(notesOnly && canNote ? "INTERNAL" : "PUBLIC");
   const [html, setHtml] = useState("");
@@ -90,7 +92,7 @@ export function ReplyBox({
     setError(undefined);
     try {
       for (const f of Array.from(list)) {
-        const up = await uploadTicketFile(f);
+        const up = await uploadTicketFile(f, undefined, links.files);
         setFiles((x) => [...x, up]);
       }
     } catch (err) {
@@ -122,7 +124,7 @@ export function ReplyBox({
     setNoAi(false);
     if (res.data.newTicket) {
       setNotice(`This ticket was closed, so your message started a new one: ${res.data.newTicket.key}.`);
-      router.push(`/tickets/${res.data.newTicket.key}`);
+      router.push(links.ticket(res.data.newTicket.key));
       return;
     }
     router.refresh();

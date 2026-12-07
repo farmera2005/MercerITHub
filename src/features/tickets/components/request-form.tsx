@@ -11,6 +11,7 @@ import { isShown, type FieldDef } from "../catalog/forms";
 import { submitRequestAction } from "../ticket-actions";
 import { uploadTicketFile, type UploadedFile } from "../upload-client";
 import { Check, Field, FormError, Select } from "./admin/ui";
+import { usePortalLinks } from "./portal-links";
 import { PeoplePicker } from "./ticket-form";
 
 type Person = { id: string; name: string; email: string };
@@ -26,6 +27,7 @@ export function RequestForm({
   sites: Array<{ id: string; name: string }>;
 }) {
   const router = useRouter();
+  const links = usePortalLinks();
   const [data, setData] = useState<Record<string, unknown>>({});
   const [people, setPeople] = useState<Record<string, Person | null>>({});
   const [files, setFiles] = useState<Record<string, UploadedFile[]>>({});
@@ -39,7 +41,7 @@ export function RequestForm({
     setUploading(true);
     try {
       for (const f of Array.from(list)) {
-        const up = await uploadTicketFile(f);
+        const up = await uploadTicketFile(f, undefined, links.files);
         setFiles((x) => ({ ...x, [key]: [...(x[key] ?? []), up] }));
       }
     } catch (err) {
@@ -56,7 +58,7 @@ export function RequestForm({
     const res = await submitRequestAction({ item: item.slug, formData });
     setPending(false);
     if (!res.ok) return setError(res.error);
-    router.push(`/tickets/${res.data.key}?created=1`);
+    router.push(`${links.ticket(res.data.key)}?created=1`);
   }
 
   const control = (f: FieldDef) => {

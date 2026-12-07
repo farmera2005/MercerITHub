@@ -326,7 +326,21 @@ async function entraAdmin(req, res, url, p, account) {
       return noContent();
     }
     if (req.method === "PATCH") {
-      Object.assign(app, body);
+      // As Entra: a pre-authorization only for a scope the app already has (not one in this PATCH).
+      const scopeIds = new Set((app.api?.oauth2PermissionScopes ?? []).map((x) => x.id));
+      const missing = (body.api?.preAuthorizedApplications ?? [])
+        .flatMap((p) => p.delegatedPermissionIds ?? [])
+        .filter((id) => !scopeIds.has(id));
+      if (missing.length)
+        return graphError(
+          res,
+          400,
+          "Request_BadRequest",
+          `Property preAuthorizedApplications references permissions that don't exist: ${missing.join(", ")}`,
+        );
+      const { api, ...rest } = body;
+      Object.assign(app, rest);
+      if (api) app.api = { ...(app.api ?? {}), ...api };
       return noContent();
     }
     return json(res, 200, app);

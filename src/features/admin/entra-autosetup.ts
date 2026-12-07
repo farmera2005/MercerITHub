@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { APP_ROLE_MAP } from "@/features/integrations/entra/claims";
+import { applicationIdUri, TAB_SCOPE, TEAMS_CLIENT_IDS } from "@/features/integrations/teams/sign-on";
 import { CONNECT_CALLBACK_PATH, MAIL_SCOPES } from "@/features/tickets/email/connection";
 import type { Actor } from "@/server/actor";
 import { audit } from "@/server/audit";
@@ -359,8 +360,61 @@ const App = z.object({
     )
     .default([]),
   tags: z.array(z.string()).nullish(),
+  identifierUris: z.array(z.string()).nullish(),
+  api: z
+    .object({
+      oauth2PermissionScopes: z
+        .array(z.object({ id: z.string(), value: z.string().nullish() }).passthrough())
+        .nullish(),
+      preAuthorizedApplications: z
+        .array(z.object({ appId: z.string(), delegatedPermissionIds: z.array(z.string()) }))
+        .nullish(),
+    })
+    .passthrough()
+    .nullish(),
 });
 type App = z.infer<typeof App>;
+
+/**
+ * Teams single sign-on for the tab (PLAN.md §13.1 C): the Application ID URI at the internet
+ * address, the access_as_user scope, and Teams' apps pre-authorized for it. Two calls: Entra takes
+ * a pre-authorization only for a scope the app already has.
+ */
+async function setUpTabSignOn(g: ReturnType<typeof graph>, appObjectId: string, appId: string, internetUrl: string) {
+  const app = App.parse(await g.get(`/applications/${appObjectId}`));
+  const uri = applicationIdUri(internetUrl, appId);
+  const scopes = app.api?.oauth2PermissionScopes ?? [];
+  // An existing scope is left as it is: Entra won't change an enabled one.
+  const scope = scopes.find((x) => x.value === TAB_SCOPE) ?? {
+    id: randomUUID(),
+    value: TAB_SCOPE,
+    type: "User",
+    isEnabled: true,
+    adminConsentDisplayName: "Use IT Hub in Teams",
+    adminConsentDescription: "Lets Teams sign people in to IT Hub's tab as themselves.",
+    userConsentDisplayName: "Use IT Hub in Teams",
+    userConsentDescription: "Lets Teams sign you in to IT Hub's tab.",
+  };
+  const api = {
+    requestedAccessTokenVersion: 2,
+    oauth2PermissionScopes: [...scopes.filter((x) => x.value !== TAB_SCOPE), scope],
+  };
+  await g.patch(`/applications/${appObjectId}`, {
+    identifierUris: [...new Set([...(app.identifierUris ?? []), uri])],
+    api,
+  });
+  const others = (app.api?.preAuthorizedApplications ?? []).filter((p) => !TEAMS_CLIENT_IDS.includes(p.appId));
+  await g.patch(`/applications/${appObjectId}`, {
+    api: {
+      ...api,
+      preAuthorizedApplications: [
+        ...others,
+        ...TEAMS_CLIENT_IDS.map((id) => ({ appId: id, delegatedPermissionIds: [scope.id] })),
+      ],
+    },
+  });
+  return uri;
+}
 
 /**
  * Does the app registration steps with the signed-in admin's token, creating the app or bringing
@@ -479,6 +533,9 @@ export async function applyEntraAutoSetup(actor: Actor): Promise<{ steps: AutoSe
     step("Optional claims (acct, email)", "ok");
     const appId = app.appId;
     const appObjectId = app.id;
+    if (internetUrl) step("Teams sign-on for the tab", "ok", await setUpTabSignOn(g, appObjectId, appId, internetUrl));
+    else
+      step("Teams sign-on for the tab", "skipped", "Needs remote access: Teams opens the tab at the internet address.");
 
     // Its service principal (the enterprise application).
     let sp = await eventually(async () => g.get<{ id: string }>(`/servicePrincipals(appId='${appId}')?$select=id`));

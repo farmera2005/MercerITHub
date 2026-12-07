@@ -246,7 +246,8 @@ export async function createTicketTx(
   );
   const assignmentGroupId =
     input.assignmentGroupId ?? opts.catalog?.assignmentGroupId ?? (await defaultGroup(tx, { ...input, categoryId }));
-  const channel = opts.channel ?? input.channel ?? "PORTAL";
+  // The Teams tab is the portal inside Teams: what comes in through it came in through Teams.
+  const channel = opts.channel ?? input.channel ?? (actor.via === "teams" ? "TEAMS" : "PORTAL");
   const firstContact = input.resolvedOnFirstContact;
   let status: TicketStatus = initialStatus(input.type);
   if (input.assigneeId && input.type === "INCIDENT") status = "ASSIGNED";
@@ -720,7 +721,7 @@ export async function addComment(
         ticketId: t.id,
         authorId: actor.kind === "system" ? null : actor.userId,
         visibility: input.visibility,
-        channel: opts.channel ?? "PORTAL",
+        channel: opts.channel ?? (actor.via === "teams" ? "TEAMS" : "PORTAL"),
         bodyHtml: html,
         bodyText: text,
         doNotSendToAi: agent && input.doNotSendToAi,

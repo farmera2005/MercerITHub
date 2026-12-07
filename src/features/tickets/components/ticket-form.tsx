@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { createTicketAction, searchPeopleAction } from "../ticket-actions";
 import { uploadTicketFile, type UploadedFile } from "../upload-client";
 import { Check, Field, FormError, Select } from "./admin/ui";
+import { usePortalLinks } from "./portal-links";
 
 type Ref = { id: string; name: string };
 type Person = { id: string; name: string; email: string; jobTitle?: string | null; site?: { name: string } | null };
@@ -120,6 +121,7 @@ export function TicketForm({
   onCreated?: (t: { id: string; key: string }) => void;
 }) {
   const router = useRouter();
+  const links = usePortalLinks();
   const agent = mode === "agent";
   const [type, setType] = useState<"INCIDENT" | "SERVICE_REQUEST" | "PROBLEM">("INCIDENT");
   // A problem is IT's own record (PLAN §13.1 G): nobody it's "from", no channel.
@@ -159,7 +161,7 @@ export function TicketForm({
     setError(undefined);
     try {
       for (const f of Array.from(list)) {
-        const up = await uploadTicketFile(f);
+        const up = await uploadTicketFile(f, undefined, links.files);
         setFiles((x) => [...x, up]);
       }
     } catch (err) {
@@ -195,7 +197,7 @@ export function TicketForm({
     setPending(false);
     if (!res.ok) return setError(res.fieldErrors ? Object.values(res.fieldErrors).join(" ") : res.error);
     onCreated?.(res.data);
-    router.push(`/tickets/${res.data.key}${agent ? "" : "?created=1"}`);
+    router.push(`${links.ticket(res.data.key)}${agent ? "" : "?created=1"}`);
   }
 
   return (

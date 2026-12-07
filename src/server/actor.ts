@@ -17,6 +17,11 @@ export interface Actor {
   isBreakGlass?: boolean;
   apiTokenId?: string;
   scopes?: string[];
+  /**
+   * Signed in through the Teams tab's single sign-on (PLAN.md §13.2 "The tab"): a requester there,
+   * whatever roles the person has, and what they do comes in through Teams.
+   */
+  via?: "teams";
 }
 
 /** Well-known SYSTEM users, created by the bootstrap script. */

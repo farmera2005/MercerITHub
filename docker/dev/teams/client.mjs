@@ -115,3 +115,33 @@ draw();
 setInterval(draw, 2000);
 `;
 }
+
+/**
+ * Teams' host page for IT Hub's personal tab: the tab in a frame, answering TeamsJS as Teams does
+ * (postMessage): initialize, getContext and single sign-on (getAuthToken) with `token`, a token the
+ * stand-in signed for the person. `sub` is the deep link's sub-page (a ticket key).
+ */
+export function tabPage(email, name, { contentUrl, token, sub, context }) {
+  return page(
+    `${name}: IT Hub tab`,
+    `<header><a href="/">People</a> · <b>${esc(name)}</b> · IT Hub (tab)</header>
+    <iframe id="tab" title="IT Hub" src="${esc(contentUrl)}" style="border:0;width:100%;height:calc(100vh - 40px);background:#fff"></iframe>
+    <script type="module">
+const frame = document.getElementById("tab");
+const TOKEN = ${JSON.stringify(token ?? null)};
+const CONTEXT = ${JSON.stringify({ ...context, subEntityId: sub ?? undefined })};
+const RUNTIME = { apiVersion: 4, isLegacyTeams: false, supports: { app: {}, appEntity: {}, pages: { appButton: {}, tabs: {}, config: {}, backStack: {}, fullTrust: {} }, teams: { fullTrust: {} } } };
+window.calls = [];
+window.addEventListener("message", (ev) => {
+  if (ev.source !== frame.contentWindow) return;
+  const m = ev.data;
+  if (!m || typeof m.func !== "string") return;
+  window.calls.push(m.func);
+  const reply = (args) => frame.contentWindow.postMessage({ id: m.id, uuidAsString: m.uuidAsString, args }, ev.origin);
+  if (m.func === "initialize") reply(["content", "web", JSON.stringify(RUNTIME), "2.59.0"]);
+  else if (m.func === "getContext") reply([CONTEXT]);
+  else if (m.func === "authentication.getAuthToken") reply(TOKEN ? [true, TOKEN] : [false, "resourceDisabled"]);
+});
+    </script>`,
+  );
+}

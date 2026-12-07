@@ -38,12 +38,17 @@
 //   GET  /_test/sent?user=… | ?conversation=…            what the bot sent there (each with its versions)
 //   GET  /_test/requests                                calls made to the connector, by route
 //
+// Teams' host page for IT Hub's tab: GET /tab?user=…[&sub=INC-000001][&token=none|wrong-scope|wrong-audience|wrong-key]
+// frames TEAMS_TAB_URL (default http://localhost:3000/teams/tab) and answers TeamsJS, single sign-on
+// included: a token for TEAMS_SSO_CLIENT_ID (default ithub-dev, the Entra stand-in's client), signed
+// with the keys at /login/{tenant}/discovery/v2.0/keys.
+//
 // A small Teams client for trying the bot by hand: open the stand-in's address in a browser.
 import { createServer } from "node:http";
 import { generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { TENANT_ID, USERS } from "../oidc/users.mjs";
-import { chatPage, homePage } from "./client.mjs";
+import { chatPage, homePage, tabPage } from "./client.mjs";
 
 const PORT = Number(process.env.TEAMS_PORT ?? 4900);
 const BASE = (process.env.TEAMS_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/$/, "");
@@ -51,6 +56,10 @@ const BOT_APP_ID = process.env.TEAMS_BOT_APP_ID ?? "b0b0b0b0-0000-4000-8000-0000
 const BOT_SECRET = process.env.TEAMS_BOT_SECRET ?? "teams-dev-secret";
 const BOT_ENDPOINT = process.env.TEAMS_BOT_ENDPOINT ?? "http://localhost:3000/api/teams/messages";
 const SERVICE_URL = `${BASE}/teams/`;
+/** IT Hub's tab (the app package's contentUrl) and Microsoft sign-in's client ID, which its tokens are for. */
+const TAB_URL = process.env.TEAMS_TAB_URL ?? "http://localhost:3000/teams/tab";
+const SSO_CLIENT_ID = process.env.TEAMS_SSO_CLIENT_ID ?? "ithub-dev";
+const TEAMS_WEB_CLIENT_ID = "5e3ce6c0-2b1f-4285-8d4b-75ee78787346";
 const ISSUER = `${BASE}/botframework`;
 const BOT_ID = `28:${BOT_APP_ID}`;
 
@@ -191,6 +200,29 @@ function readJwt(token) {
 }
 
 const now = () => Math.floor(Date.now() / 1000);
+
+/**
+ * Teams single sign-on for the tab: Entra's access token for the person, for Microsoft sign-in's
+ * app with the access_as_user scope. kind: "ok" | "wrong-scope" | "wrong-audience" | "wrong-key".
+ */
+function ssoToken(p, kind = "ok") {
+  const claims = {
+    iss: `${BASE}/login/${p.tenantId}/v2.0`,
+    aud: kind === "wrong-audience" ? "00000000-0000-4000-8000-0000000000ee" : SSO_CLIENT_ID,
+    tid: p.tenantId,
+    oid: p.oid,
+    name: p.name,
+    preferred_username: p.upn,
+    scp: kind === "wrong-scope" ? "User.Read" : "access_as_user",
+    azp: TEAMS_WEB_CLIENT_ID,
+    ver: "2.0",
+    iat: now(),
+    nbf: now() - 60,
+    exp: now() + 3600,
+    ...(p.guest ? { acct: 1, idp: "https://sts.windows.net/99999999-8888-4777-8666-555555555555/" } : {}),
+  };
+  return jwt(claims, kind === "wrong-key" ? wrongKeys.privateKey : keys.privateKey);
+}
 
 /** What Teams' Bot Connector signs every activity to the bot with. */
 function inboundToken(kind = "ok") {
@@ -340,6 +372,30 @@ const server = createServer(async (req, res) => {
   const path = url.pathname;
   try {
     if (path === "/healthz") return send(res, 200, { ok: true });
+    if (req.method === "GET" && path === "/tab") {
+      const p = person(url.searchParams.get("user"));
+      if (!p) return send(res, 404, { error: "unknown user" });
+      const kind = url.searchParams.get("token") ?? "ok";
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      return res.end(
+        tabPage(p.email, p.name, {
+          contentUrl: TAB_URL,
+          token: kind === "none" ? null : ssoToken(p, kind),
+          sub: url.searchParams.get("sub"),
+          context: {
+            entityId: "ithub",
+            tid: p.tenantId,
+            userObjectId: p.oid,
+            userPrincipalName: p.upn,
+            loginHint: p.upn,
+            locale: "en-us",
+            theme: "default",
+            hostClientType: "web",
+            frameContext: "content",
+          },
+        }),
+      );
+    }
     if (req.method === "GET" && (path === "/" || path === "/chat")) {
       const p = path === "/chat" ? person(url.searchParams.get("user")) : null;
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -356,6 +412,12 @@ const server = createServer(async (req, res) => {
     if (path === "/botframework/v1/.well-known/keys") {
       const jwk = keys.publicKey.export({ format: "jwk" });
       return send(res, 200, { keys: [{ ...jwk, kid: KID, use: "sig", alg: "RS256", endorsements: ["msteams"] }] });
+    }
+
+    // ── Entra: the keys its tokens are signed with (the tab's single sign-on is checked with them)
+    if (/^\/login\/[^/]+\/discovery\/v2\.0\/keys$/.test(path)) {
+      const jwk = keys.publicKey.export({ format: "jwk" });
+      return send(res, 200, { keys: [{ ...jwk, kid: KID, use: "sig", alg: "RS256" }] });
     }
 
     // ── Entra: the bot's own token

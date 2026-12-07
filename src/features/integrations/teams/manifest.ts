@@ -1,5 +1,8 @@
 import { strToU8, zipSync } from "fflate";
 import { ACCENT, colorIcon, outlineIcon } from "./icons";
+import { applicationIdUri } from "./sign-on";
+
+export { applicationIdUri };
 
 /**
  * The Teams app package (PLAN.md §13.2 "The tab" and "Admin → Teams"): manifest.json and the two
@@ -29,11 +32,6 @@ export const BOT_COMMANDS = [
 ] as const;
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
-/** The Application ID URI Teams single sign-on needs on the sign-in app (proposal C). */
-export function applicationIdUri(internetUrl: string, signInClientId: string): string {
-  return `api://${new URL(internetUrl).host}/${signInClientId}`;
-}
 
 export function teamsManifest(m: ManifestInput) {
   const url = m.internetUrl.replace(/\/$/, "");

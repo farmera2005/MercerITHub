@@ -100,6 +100,19 @@ export async function deleteAttachment(actor: Actor, id: string) {
   });
 }
 
+/** Response headers for a download: images from the allowlist display inline; everything else downloads. */
+export function downloadHeaders(a: Awaited<ReturnType<typeof checkDownload>>): Record<string, string> {
+  const inline = a.kind === "IMAGE" && INLINE_IMAGE_TYPES.has(a.contentType);
+  return {
+    "content-type": inline || a.kind === "EXPORT" ? a.contentType : "application/octet-stream",
+    "content-length": String(a.sizeBytes),
+    "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(a.filename)}`,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+    "cache-control": "private, max-age=300",
+  };
+}
+
 /**
  * Everything a download needs, after the checks: the viewer can see the page (or the ticket); the
  * file is not deleted and has been scanned clean. Exports are only for whoever requested them.

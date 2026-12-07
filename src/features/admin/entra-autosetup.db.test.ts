@@ -35,6 +35,12 @@ type StandinApp = {
   optionalClaims: { idToken: Array<{ name: string }> };
   requiredResourceAccess: Array<{ resourceAppId: string; resourceAccess: Array<{ id: string; type: string }> }>;
   passwordCredentials: Array<{ keyId: string }>;
+  identifierUris?: string[];
+  api?: {
+    requestedAccessTokenVersion?: number;
+    oauth2PermissionScopes?: Array<{ id: string; value: string; isEnabled: boolean }>;
+    preAuthorizedApplications?: Array<{ appId: string; delegatedPermissionIds: string[] }>;
+  };
 };
 const entra = async () =>
   (await (await fetch(`${URL_}/_test/entra`)).json()) as {
@@ -113,7 +119,8 @@ describe("Set it up for me", () => {
   it("registers the app, consents, makes a secret and saves it all, from one admin sign-in", async () => {
     expect(await signIn()).toEqual({ state: "signed-in", account: "admin@ithub.test", tenantId: TENANT });
     const r = await applyEntraAutoSetup(admin);
-    expect(r.steps.every((s) => s.status === "ok")).toBe(true);
+    // Teams sign-on waits for remote access (its own test below).
+    expect(r.steps.filter((s) => s.status !== "ok").map((s) => s.name)).toEqual(["Teams sign-on for the tab"]);
     expect(r.steps.map((s) => s.name)).toContain("Register the app");
 
     const e = await entra();
@@ -185,6 +192,41 @@ describe("Set it up for me", () => {
       "https://hub.example.net/api/auth/callback/entra",
       "https://hub.example.net/api/email/connect/callback",
     ]);
+  });
+
+  it("with remote access on, sets up Teams sign-on for the tab; run again, it changes nothing there", async () => {
+    for (const [key, value] of Object.entries({ "tunnel.enabled": true, "tunnel.host": "hub.example.net" }))
+      await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    invalidateSiteSettings();
+    await signIn();
+    const r = await applyEntraAutoSetup(admin);
+    expect(r.steps).toContainEqual({
+      name: "Teams sign-on for the tab",
+      status: "ok",
+      detail: `api://hub.example.net/${r.appId}`,
+    });
+    const app = (await entra()).apps.find((a) => a.appId === r.appId)!;
+    expect(app.identifierUris).toEqual([`api://hub.example.net/${r.appId}`]);
+    expect(app.api?.requestedAccessTokenVersion).toBe(2);
+    const scope = app.api!.oauth2PermissionScopes!.find((x) => x.value === "access_as_user")!;
+    expect(scope.isEnabled).toBe(true);
+    expect(app.api!.preAuthorizedApplications).toEqual([
+      { appId: "1fec8e78-bce4-4aaf-ab1b-5451cc387264", delegatedPermissionIds: [scope.id] },
+      { appId: "5e3ce6c0-2b1f-4285-8d4b-75ee78787346", delegatedPermissionIds: [scope.id] },
+    ]);
+
+    await signIn();
+    await applyEntraAutoSetup(admin);
+    const again = (await entra()).apps.find((a) => a.appId === r.appId)!;
+    expect(again.identifierUris).toEqual(app.identifierUris);
+    expect(again.api).toEqual(app.api);
+  });
+
+  it("without remote access, leaves Teams sign-on for later", async () => {
+    await signIn();
+    const r = await applyEntraAutoSetup(admin);
+    expect(r.steps.find((x) => x.name === "Teams sign-on for the tab")).toMatchObject({ status: "skipped" });
+    expect((await entra()).apps.find((a) => a.appId === r.appId)!.identifierUris).toBeUndefined();
   });
 
   it("works from a plain-http office address once remote access is on: sign-in happens at the internet address", async () => {

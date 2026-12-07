@@ -1,5 +1,5 @@
 import "server-only";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Actor } from "./actor";
@@ -7,6 +7,8 @@ import { getAuth } from "./auth";
 import { sha256Hex, constantTimeEqual } from "./crypto";
 import { db } from "./db";
 import { loadActor } from "./load-actor";
+import { TEAMS_COOKIE, teamsActorFromCookie } from "./teams-session";
+import { PATH_HEADER, SURFACE_HEADER } from "@/lib/surface";
 
 export { loadActor };
 import { UnauthorizedError } from "./errors";
@@ -39,12 +41,29 @@ export async function resolveActor(request: Request): Promise<Actor | null> {
   return session ? loadActor(session.user.id) : null;
 }
 
-/** The signed-in Actor for server components and server actions (memoised per request). */
+/**
+ * The signed-in Actor for server components and server actions (memoised per request).
+ *
+ * Pages under /teams (the Teams tab) and the server actions they call go by the tab's own session
+ * only, as a requester; every other page goes by the browser session only and ignores the tab's.
+ * The proxy decides which (src/lib/surface.ts). It doesn't run for /api, so there a request could
+ * claim the tab itself, but that only ever swaps a session for the same person's narrower one.
+ */
 export const getActor = cache(async (): Promise<Actor | null> => {
   const requestHeaders = await headers(); // read first: marks the render as dynamic
+  if (requestHeaders.get(SURFACE_HEADER) === "teams")
+    return teamsActorFromCookie((await cookies()).get(TEAMS_COOKIE)?.value);
   const session = await (await getAuth()).api.getSession({ headers: requestHeaders });
   return session ? loadActor(session.user.id) : null;
 });
+
+/** Pages under /teams: the tab's person, or its sign-in page, which comes back here afterwards. */
+export async function requireTeamsActor(): Promise<Actor> {
+  const actor = await getActor();
+  if (actor?.via === "teams") return actor;
+  const back = (await headers()).get(PATH_HEADER) ?? "/teams";
+  redirect(`/teams/tab?next=${encodeURIComponent(back)}`);
+}
 
 /** Like getActor(), but sends anonymous visitors to the sign-in page. */
 export async function requireActor(): Promise<Actor> {

@@ -17,6 +17,7 @@ import { LAST_ACTIVITY_KEY } from "./handlers";
 import { applicationIdUri, teamsManifest, teamsPackage } from "./manifest";
 import { SaveTeamsBotInput, SaveTeamsChannelsInput, SetTeamsEnabledInput } from "./schemas";
 import { LAST_SEND_ERROR_KEY, LAST_SEND_KEY } from "./send";
+import { LAST_TAB_ERROR_KEY, LAST_TAB_SIGN_IN_KEY } from "./tab-sign-in";
 import { loadTeamsSettings } from "./settings";
 import { BotTokenError, requestBotToken } from "./token";
 
@@ -47,7 +48,12 @@ export interface TeamsAdminView {
   messagingEndpoint?: string;
   bypassPaths: readonly string[];
   /** Teams single sign-on for the tab: the sign-in app's Application ID URI (proposal C). */
-  signOn?: { clientId: string; applicationIdUri: string };
+  signOn?: {
+    clientId: string;
+    applicationIdUri: string;
+  };
+  /** The tab's last sign-in, and the last one refused (with why, if since), for checking the setup. */
+  tabSignIn: { lastSignInAt?: string; lastError?: { at: string; error: string } };
   /** Why the package can't be built yet, or undefined when it can. */
   packageBlocked?: string;
   channels: Array<{ key: string; team: string; channel: string }>;
@@ -66,17 +72,20 @@ export interface TeamsAdminView {
 
 export async function getTeamsAdminView(actor: Actor): Promise<TeamsAdminView> {
   assertCan(actor, "teams.configure");
-  const [s, site, entra, channels, personal, lastActivity, lastSend, lastSendError, mine] = await Promise.all([
-    loadTeamsSettings(),
-    loadSiteSettings(),
-    loadEntraSettings(),
-    listChannels(),
-    db.teamsConversationRef.count({ where: { userId: { not: null } } }),
-    readState<{ at: string }>(LAST_ACTIVITY_KEY),
-    readState<{ at: string }>(LAST_SEND_KEY),
-    readState<{ at: string; error: string }>(LAST_SEND_ERROR_KEY),
-    db.teamsConversationRef.findFirst({ where: { userId: actor.userId }, select: { id: true } }),
-  ]);
+  const [s, site, entra, channels, personal, lastActivity, lastSend, lastSendError, mine, lastTab, lastTabError] =
+    await Promise.all([
+      loadTeamsSettings(),
+      loadSiteSettings(),
+      loadEntraSettings(),
+      listChannels(),
+      db.teamsConversationRef.count({ where: { userId: { not: null } } }),
+      readState<{ at: string }>(LAST_ACTIVITY_KEY),
+      readState<{ at: string }>(LAST_SEND_KEY),
+      readState<{ at: string; error: string }>(LAST_SEND_ERROR_KEY),
+      db.teamsConversationRef.findFirst({ where: { userId: actor.userId }, select: { id: true } }),
+      readState<{ at: string }>(LAST_TAB_SIGN_IN_KEY),
+      readState<{ at: string; error: string }>(LAST_TAB_ERROR_KEY),
+    ]);
   const teamRows = await db.teamsConversationRef.findMany({
     where: { channelKey: { not: null } },
     select: { reference: true },
@@ -86,7 +95,10 @@ export async function getTeamsAdminView(actor: Actor): Promise<TeamsAdminView> {
   const microsoftSignIn = entraReady(entra);
   const signOn =
     internetUrl && entra.clientId
-      ? { clientId: entra.clientId, applicationIdUri: applicationIdUri(internetUrl, entra.clientId) }
+      ? {
+          clientId: entra.clientId,
+          applicationIdUri: applicationIdUri(internetUrl, entra.clientId),
+        }
       : undefined;
   return {
     enabled: s.enabled,
@@ -102,6 +114,10 @@ export async function getTeamsAdminView(actor: Actor): Promise<TeamsAdminView> {
     messagingEndpoint: internetUrl ? `${internetUrl}${TEAMS_MESSAGES_PATH}` : undefined,
     bypassPaths: ACCESS_BYPASS_PATHS,
     signOn,
+    tabSignIn: {
+      lastSignInAt: lastTab?.at,
+      lastError: lastTabError && (!lastTab || lastTabError.at > lastTab.at) ? lastTabError : undefined,
+    },
     packageBlocked: !internetUrl
       ? "Turn remote access on first (Admin → Remote access): Teams reaches IT Hub at the internet address."
       : !entra.clientId

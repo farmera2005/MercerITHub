@@ -1,5 +1,13 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import { readSecret } from "./config";
 
 const ALGO = "aes-256-gcm";
@@ -28,6 +36,15 @@ export function decrypt(payload: string, key: Buffer = appKey()): string {
   const decipher = createDecipheriv(ALGO, key, Buffer.from(iv, "base64url"));
   decipher.setAuthTag(Buffer.from(tag, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(ct, "base64url")), decipher.final()]).toString("utf8");
+}
+
+/**
+ * A MAC over a value IT Hub hands out and reads back (the Teams tab's session cookie), with a key
+ * derived from the app key for that purpose only.
+ */
+export function mac(purpose: string, data: string, key: Buffer = appKey()): string {
+  const derived = Buffer.from(hkdfSync("sha256", key, Buffer.alloc(0), `ithub:${purpose}`, 32));
+  return createHmac("sha256", derived).update(data).digest("base64url");
 }
 
 export function sha256Hex(input: string | Buffer): string {
