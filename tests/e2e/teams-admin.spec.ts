@@ -71,8 +71,13 @@ test("an Admin registers the bot: a wrong secret is explained, the right one tur
   await expect(page.getByTestId("teams-package-blocked")).toHaveText(/Turn remote access on first/);
   await expect(page.getByTestId("teams-state")).toHaveText("Off");
 
-  // While Teams is off, the messaging endpoint turns everything away.
-  expect((await control("message", { user: "admin@ithub.test", text: "hello?" })).status).toBe(503);
+  // While Teams is off, the messaging endpoint turns everything away. It reads the settings again
+  // within a few seconds, and the spec before this one may have only just turned Teams off.
+  await expect
+    .poll(async () => (await control("message", { user: "admin@ithub.test", text: "hello?" })).status, {
+      timeout: 15_000,
+    })
+    .toBe(503);
 
   const bot = page.getByRole("form", { name: "Teams bot" });
   await bot.getByLabel("Bot app ID").fill(BOT_APP_ID);

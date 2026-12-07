@@ -123,6 +123,12 @@ test.describe.serial("Phase 4 acceptance 1: a ticket entirely in Teams", () => {
 
   test.afterAll(async () => {
     await query("update settings set value = 'false'::jsonb where key = 'teams.enabled'");
+    // The endpoint reads the settings again within a few seconds: leave once it has, for the next spec.
+    await expect
+      .poll(async () => (await control("message", { user: RILEY, text: "still there?" })).status, {
+        timeout: 15_000,
+      })
+      .toBe(503);
     await control("reset");
     await alex.context().close();
   });
