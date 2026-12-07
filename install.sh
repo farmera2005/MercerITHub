@@ -446,7 +446,7 @@ EOF
     cat <<EOF
 
 ${G}${B}IT Hub is running${N} at ${B}${url:-http://$address/}${N}
-  Settings are under Admin in the app (Address and HTTPS, Active Directory, Microsoft sign-in, Email, AI, Sites, Settings).
+  Settings are under Admin in the app (Address and HTTPS, Remote access, Active Directory, Microsoft sign-in, Email, AI, Teams, NinjaOne, Sites, Settings).
 EOF
     [[ -n $signin_problem ]] && echo "  ${Y}Microsoft sign-in isn't working:${N} $signin_problem"
   fi
