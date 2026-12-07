@@ -258,7 +258,10 @@ export const submitRequestAction = serverAction(SubmitRequestInput, async (actor
   return r;
 });
 
-export const decideApprovalAction = serverAction(DecideInput, async (actor, input) => {
+/** From the browser: the portal or the email's link (only the bot records a decision as made in Teams). */
+const BrowserDecideInput = DecideInput.extend({ via: z.enum(["PORTAL", "EMAIL"]).default("PORTAL") });
+
+export const decideApprovalAction = serverAction(BrowserDecideInput, async (actor, input) => {
   const r = await decideApproval(actor, input);
   refresh();
   revalidatePath("/approvals");

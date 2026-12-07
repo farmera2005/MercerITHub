@@ -13,6 +13,9 @@ import { requireActor } from "@/server/session";
 
 export const metadata: Metadata = { title: "Approval" };
 
+/** Where the decision was made, after "Approved by …" (a portal decision needs no words). */
+const DECIDED_VIA = { PORTAL: "", EMAIL: " (from the email)", TEAMS: " in Teams" } as const;
+
 /**
  * One approval. The approval email links here (`?via=email`), behind Microsoft sign-in; the
  * decision is made on this page, never by the link itself (proposal C).
@@ -129,7 +132,9 @@ export default async function ApprovalPage({ params, searchParams }: PageProps<"
               : "An earlier step has to be decided first."
             : `${a.status === "APPROVED" ? "Approved" : a.status === "REJECTED" ? "Rejected" : "Cancelled"}${
                 a.decidedBy ? ` by ${a.decidedBy.name}` : ""
-              }${a.decidedAt ? `, ${formatDateTime(a.decidedAt)}` : ""}.`}
+              }${a.decidedVia ? DECIDED_VIA[a.decidedVia] : ""}${
+                a.decidedAt ? `, ${formatDateTime(a.decidedAt)}` : ""
+              }.`}
         </p>
       )}
     </main>

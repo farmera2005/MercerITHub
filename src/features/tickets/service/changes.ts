@@ -516,6 +516,7 @@ async function submitForApproval(tx: Tx, actor: Actor, t: Ticket, d: DetailsWith
     title: `Approval needed: ${key} ${t.title}`,
     link: `/approvals/${rows[0]!.id}`,
     ticketId: t.id,
+    approvalId: rows[0]!.id,
     email: {
       intro: `This ${CHANGE_TYPE_LABELS[d.changeType]} change needs ${n === 2 ? "two approvals (High risk)" : "approving"}:`,
       html: summaryHtml(d),

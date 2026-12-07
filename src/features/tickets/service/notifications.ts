@@ -5,12 +5,15 @@ import { can } from "@/server/authz";
 import { db } from "@/server/db";
 import { BadRequestError } from "@/server/errors";
 import { mutate, unchanged } from "@/server/mutate";
+import { getSetting } from "@/server/settings";
 import {
   AUDIENCES,
+  defaultFor,
   isNotificationEvent,
   NOTIFICATION_EVENTS,
   type NotificationEvent,
   type NotifyChannel,
+  type TeamsReach,
 } from "../notifications/events";
 import { MarkReadInput, NotificationPrefsInput } from "../schemas";
 
@@ -49,17 +52,42 @@ export function audiencesFor(actor: Actor) {
   );
 }
 
+/** Whether the person has used Teams, and whether the bot can message them (their Teams defaults). */
+export async function teamsReachOf(userId: string): Promise<TeamsReach> {
+  const [user, chat] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { teamsUsedAt: true } }),
+    db.teamsConversationRef.findFirst({ where: { userId }, select: { id: true } }),
+  ]);
+  return { usedTeams: !!user?.teamsUsedAt, reachable: !!chat };
+}
+
+/**
+ * The person's settings: in the app, by email, and in Teams (shown once Teams is on in IT Hub;
+ * `teams` says so, and whether the bot can reach them yet).
+ */
 export async function getPreferences(actor: Actor) {
-  const rows = await db.notificationPreference.findMany({ where: { userId: actor.userId } });
+  const [rows, reach, teamsOn] = await Promise.all([
+    db.notificationPreference.findMany({ where: { userId: actor.userId } }),
+    teamsReachOf(actor.userId),
+    getSetting("teams.enabled"),
+  ]);
   const shown = new Set(audiencesFor(actor).map((a) => a.id));
-  return (Object.keys(NOTIFICATION_EVENTS) as NotificationEvent[])
+  const prefs = (Object.keys(NOTIFICATION_EVENTS) as NotificationEvent[])
     .filter((e) => shown.has(NOTIFICATION_EVENTS[e].audience))
     .map((event) => {
       const def = NOTIFICATION_EVENTS[event];
       const pick = (channel: NotifyChannel) =>
-        rows.find((r) => r.event === event && r.channel === channel)?.enabled ?? def.defaults[channel];
-      return { event, label: def.label, audience: def.audience, IN_APP: pick("IN_APP"), EMAIL: pick("EMAIL") };
+        rows.find((r) => r.event === event && r.channel === channel)?.enabled ?? defaultFor(event, channel, reach);
+      return {
+        event,
+        label: def.label,
+        audience: def.audience,
+        IN_APP: pick("IN_APP"),
+        EMAIL: pick("EMAIL"),
+        TEAMS: pick("TEAMS"),
+      };
     });
+  return { prefs, teams: teamsOn ? { reachable: reach.reachable } : null };
 }
 
 /** Saves the choices that differ from the defaults (and forgets the ones back at the default). */
@@ -67,11 +95,14 @@ export async function savePreferences(actor: Actor, raw: NotificationPrefsInput)
   const input = NotificationPrefsInput.parse(raw);
   for (const p of input.prefs)
     if (!isNotificationEvent(p.event)) throw new BadRequestError(`Unknown event ${p.event}.`);
+  const reach = await teamsReachOf(actor.userId);
   return mutate(actor, async (tx) => {
     const before = await tx.notificationPreference.findMany({ where: { userId: actor.userId } });
     let changed = 0;
     for (const p of input.prefs) {
-      const def = NOTIFICATION_EVENTS[p.event as NotificationEvent].defaults[p.channel];
+      // A choice that matches today's default isn't stored, so Teams' default can still follow
+      // the person (on once they start using the bot or the tab).
+      const def = defaultFor(p.event, p.channel, reach);
       const row = before.find((r) => r.event === p.event && r.channel === p.channel);
       if (p.enabled === def) {
         if (row) {

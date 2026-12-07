@@ -538,7 +538,7 @@ export type MarkReadInput = z.input<typeof MarkReadInput>;
 
 export const NotificationPrefsInput = z.object({
   prefs: z
-    .array(z.object({ event: z.string().max(60), channel: z.enum(["IN_APP", "EMAIL"]), enabled: z.boolean() }))
+    .array(z.object({ event: z.string().max(60), channel: z.enum(["IN_APP", "EMAIL", "TEAMS"]), enabled: z.boolean() }))
     .max(100),
 });
 export type NotificationPrefsInput = z.input<typeof NotificationPrefsInput>;

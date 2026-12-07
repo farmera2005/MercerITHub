@@ -6,6 +6,7 @@ import { z, ZodError } from "zod";
 import { textToHtml } from "@/features/tickets/email/parse";
 import { LEVELS } from "@/features/tickets/schemas";
 import { recordDeflection } from "@/features/tickets/service/portal";
+import { decideApproval } from "@/features/tickets/service/catalog";
 import { addComment, confirmFixed, createTicket, findTicketId, rateTicket } from "@/features/tickets/service/tickets";
 import { parseTicketKey, ticketKey } from "@/features/tickets/state-machines";
 import type { Actor } from "@/server/actor";
@@ -14,7 +15,9 @@ import { AppError } from "@/server/errors";
 import { loadActor } from "@/server/load-actor";
 import { logger } from "@/server/logger";
 import { imageAttachments, saveScreenshots } from "./attachments";
+import { approvalCardView } from "./approval-cards";
 import {
+  approvalCard,
   CARD_CONTENT_TYPE,
   cardActivity,
   intakeCard,
@@ -271,9 +274,45 @@ async function act(actor: Actor, { verb, data, activityId }: CardActionInput): P
       if (view.gone) return { message: "That ticket isn't available any more." };
       return { card: await myTicketsCard(actor), send: [{ card: ticketCard(view), ticketId }] };
     }
+    case "approval.approve":
+    case "approval.reject":
+      return decideFromCard(actor, verb, data);
     default:
       return { message: "That button doesn't work any more. Message me to start again." };
   }
+}
+
+const DECIDED: Record<string, string> = {
+  SCHEDULED: "You approved it. The change is scheduled.",
+  AWAITING_APPROVAL: "You approved it. It's waiting for the next approval.",
+  FULFILLING: "You approved it. IT is on it.",
+  REJECTED: "You rejected it. They'll see your note.",
+};
+
+/**
+ * Approve or Reject on an approval card (proposal F): decided as the person, through the same
+ * service as the approval page, recorded as made in Teams. The card then shows the decision; a
+ * decision someone else made first (or one they can't make) shows on the card as it is now.
+ */
+async function decideFromCard(actor: Actor, verb: string, data: Record<string, unknown>): Promise<CardActionResult> {
+  const v = z.object({ approvalId: z.uuid(), comment: text(2000) }).parse(data);
+  let note: string;
+  try {
+    const r = await decideApproval(actor, {
+      approvalId: v.approvalId,
+      decision: verb === "approval.approve" ? "APPROVED" : "REJECTED",
+      comment: v.comment || null,
+      via: "TEAMS",
+    });
+    note = DECIDED[r.status] ?? "Done.";
+  } catch (err) {
+    // A note to add (rejecting says why) stays a message on the card as it was.
+    if (!(err instanceof AppError) || err.status === 400) throw err;
+    note = err.message;
+  }
+  const view = await approvalCardView(v.approvalId, actor.userId, note);
+  if (!view) return { message: "That approval isn't available any more." };
+  return { card: approvalCard(view) };
 }
 
 // ─────────────────────────────────────────────── Teams

@@ -28,6 +28,8 @@ export const VERBS = [
   "ticket.fixed",
   "ticket.rate",
   "ticket.show",
+  "approval.approve",
+  "approval.reject",
 ] as const;
 export type Verb = (typeof VERBS)[number];
 
@@ -215,8 +217,9 @@ const STARS = [5, 4, 3, 2, 1].map((n) => ({
 }));
 
 /** Formats an ISO time for the card: Teams shows it in the person's own time zone. */
-const when = (iso: string) =>
+export const cardTime = (iso: string) =>
   `{{DATE(${iso.replace(/\.\d{3}Z$/, "Z")}, SHORT)}} {{TIME(${iso.replace(/\.\d{3}Z$/, "Z")})}}`;
+const when = cardTime;
 
 /** The ticket's one card in the chat, updated in place as it moves (proposal D). */
 export function ticketCard(v: TicketCardView): AdaptiveCardJson {
@@ -341,6 +344,183 @@ export function ticketListCard(
       })),
     ],
     [openUrl("All my tickets", url)],
+  );
+}
+
+// ─────────────────────────────────────────────── Notifications (§13.1 F)
+
+export interface NotificationCardView {
+  title: string;
+  body?: string;
+  /** "Open in Teams" (the tab, at the ticket) and "Open in browser". */
+  links: Array<{ title: string; url: string }>;
+}
+
+/** A notification in the person's chat with the bot: what happened, and where to see it. */
+export function notificationCard(v: NotificationCardView): AdaptiveCardJson {
+  return card(
+    [text(plain(cut(v.title, 300)), { weight: "Bolder" }), ...(v.body ? [text(plain(cut(v.body, 500)))] : [])],
+    v.links.map((l) => openUrl(l.title, l.url)),
+  );
+}
+
+// ─────────────────────────────────────────────── Approvals (§13.2 "Cards")
+
+export interface ApprovalCardView {
+  /** The approval the card's buttons decide (a High-risk change's two share one card). */
+  approvalId: string;
+  key: string;
+  title: string;
+  /** "Software request", "Normal change". */
+  typeLabel: string;
+  requestedBy: string;
+  /** A change's risk, window (ISO times) and implementer. */
+  risk?: string;
+  window?: { start: string; end: string };
+  implementer?: string;
+  /** The request's or the change's own words. */
+  summary?: string;
+  /** "Approved by Avery Approver (1 of 2)". */
+  progress?: string;
+  state:
+    | { kind: "open" }
+    | { kind: "waiting"; line: string }
+    | { kind: "decided"; decision: "APPROVED" | "REJECTED"; by: string; at: string; comment?: string }
+    | { kind: "closed"; line: string };
+  /** The approval page in the browser. */
+  url: string;
+  /** What just happened ("You approved it. The change is scheduled."). */
+  note?: string;
+}
+
+/**
+ * An approval card (proposal F): the request or change, and Approve and Reject for the person it
+ * was sent to while it's theirs to decide. Once decided, everyone it was sent to sees who decided.
+ */
+export function approvalCard(v: ApprovalCardView): AdaptiveCardJson {
+  const body: CardElement[] = [
+    small(`${v.key} · ${v.typeLabel} · needs approval`),
+    text(plain(v.title), { size: "Medium", weight: "Bolder", spacing: "None" }),
+    {
+      type: "FactSet",
+      facts: [
+        { title: "Asked by", value: plain(v.requestedBy) },
+        ...(v.risk ? [{ title: "Risk", value: v.risk }] : []),
+        ...(v.window ? [{ title: "Window", value: `${when(v.window.start)} to ${when(v.window.end)}` }] : []),
+        ...(v.implementer ? [{ title: "Implementer", value: plain(v.implementer) }] : []),
+      ],
+    },
+  ];
+  if (v.summary) body.push({ type: "Container", style: "emphasis", items: [text(cut(plain(v.summary), 600))] });
+  if (v.progress) body.push(text(plain(v.progress), { spacing: "Medium" }));
+  const st = v.state;
+  if (st.kind === "decided") {
+    body.push(
+      text(`${st.decision === "APPROVED" ? "Approved" : "Rejected"} by ${plain(st.by)}, ${when(st.at)}`, {
+        weight: "Bolder",
+        color: st.decision === "APPROVED" ? "Good" : "Attention",
+        spacing: "Medium",
+      }),
+    );
+    if (st.comment) body.push(small(`"${cut(plain(st.comment), 400)}"`, { spacing: "None" }));
+  } else if (st.kind === "waiting" || st.kind === "closed") {
+    body.push(text(plain(st.line), { spacing: "Medium", isSubtle: st.kind === "closed" }));
+  }
+  if (v.note) body.push(text(plain(v.note), { color: "Good", spacing: "Small" }));
+  const actions: CardElement[] = [];
+  if (st.kind === "open") {
+    body.push({
+      type: "Input.Text",
+      id: "comment",
+      label: "A note (needed if you reject it)",
+      placeholder: "Why, or anything they should know",
+      isMultiline: true,
+      maxLength: 2000,
+    });
+    actions.push(
+      execute("Approve", "approval.approve", { approvalId: v.approvalId }, { style: "positive" }),
+      execute("Reject", "approval.reject", { approvalId: v.approvalId }, { style: "destructive" }),
+    );
+  }
+  actions.push(openUrl("Open in browser", v.url));
+  return card(body, actions);
+}
+
+// ─────────────────────────────────────────────── Channel posts (§13.1 F)
+
+export interface IncidentPostView {
+  key: string;
+  title: string;
+  priority: string;
+  statusLabel: string;
+  done: boolean;
+  major: boolean;
+  withIt?: string;
+  site?: string;
+  service?: string;
+  createdAt: string;
+  updatedAt: string;
+  resolution?: string;
+  /** Deleted, or no longer something IT works. */
+  gone?: boolean;
+  url: string;
+}
+
+/** A P1/P2 incident's post in the IT channel, updated as it moves. */
+export function itChannelCard(v: IncidentPostView): AdaptiveCardJson {
+  if (v.gone) return noticeCard([`${v.key}: ${plain(v.title)}`, "This ticket was deleted."]);
+  const body: CardElement[] = [
+    small(`${v.priority} incident · ${v.key}${v.major ? " · major incident" : ""}`, {
+      color: v.done ? "Default" : "Attention",
+      isSubtle: v.done,
+    }),
+    text(plain(v.title), { size: "Medium", weight: "Bolder", spacing: "None" }),
+    {
+      type: "FactSet",
+      facts: [
+        { title: "Status", value: v.statusLabel },
+        { title: "With", value: v.withIt ? plain(v.withIt) : "Nobody yet" },
+        ...(v.site ? [{ title: "Site", value: plain(v.site) }] : []),
+        ...(v.service ? [{ title: "Service", value: plain(v.service) }] : []),
+        { title: "Opened", value: when(v.createdAt) },
+        { title: "Updated", value: when(v.updatedAt) },
+      ],
+    },
+  ];
+  if (v.done && v.resolution)
+    body.push({
+      type: "Container",
+      style: "emphasis",
+      items: [small("Resolution:"), text(cut(plain(v.resolution), 600))],
+    });
+  return card(body, [openUrl("Open in IT Hub", v.url)]);
+}
+
+/**
+ * The major-incident broadcast in the announcements channel: posted when the flag is set,
+ * updated when it's cleared or the incident is resolved. Titles only, as the portal's banner.
+ */
+export function majorIncidentCard(v: Omit<IncidentPostView, "url"> & { helpUrl: string }): AdaptiveCardJson {
+  const live = v.major && !v.done && !v.gone;
+  return card(
+    live
+      ? [
+          text("Major incident", { weight: "Bolder", color: "Attention" }),
+          text(plain(v.title), { size: "Medium", weight: "Bolder", spacing: "None" }),
+          text("IT is working on it. No need to report it again: we'll update this post."),
+          small(`Since ${when(v.createdAt)}`),
+        ]
+      : [
+          text(v.done || v.gone ? "Resolved" : "Update", { weight: "Bolder", color: "Good" }),
+          text(plain(v.title), { size: "Medium", weight: "Bolder", spacing: "None" }),
+          text(
+            v.done || v.gone
+              ? "IT has fixed this. If something still isn't working for you, tell IT."
+              : "IT no longer treats this as a major incident. If it still affects you, tell IT.",
+          ),
+          small(`Updated ${when(v.updatedAt)}`),
+        ],
+    [openUrl("Get help from IT", v.helpUrl)],
   );
 }
 

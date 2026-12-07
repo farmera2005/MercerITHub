@@ -20,6 +20,9 @@ import { sendDigest } from "@/features/ai/digest";
 import { runEvaluation } from "@/features/ai/evaluation";
 import { sendTestMessage } from "@/features/integrations/teams/send";
 import { sendItReply, updateTicketCards } from "@/features/integrations/teams/ticket-cards";
+import { sendApprovalCard } from "@/features/integrations/teams/approval-cards";
+import { sendTeamsNotification } from "@/features/integrations/teams/notifications";
+import type { TeamsNotification } from "@/features/integrations/teams/ticket-hooks";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -76,6 +79,11 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
     test: (job) => sendTestMessage((job.data as { userId: string }).userId),
     ticketCard: (job) => updateTicketCards((job.data as { ticketId: string }).ticketId),
     ticketReply: (job) => sendItReply((job.data as { commentId: string }).commentId),
+    notify: (job) => sendTeamsNotification(job.data as TeamsNotification),
+    approvalCard: (job) => {
+      const d = job.data as { approvalId: string; userId: string };
+      return sendApprovalCard(d.approvalId, d.userId);
+    },
   },
   email: {
     poll: () => pollMailbox(),

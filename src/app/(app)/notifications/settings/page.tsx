@@ -7,10 +7,10 @@ import { requireActor } from "@/server/session";
 
 export const metadata: Metadata = { title: "Notification settings" };
 
-/** What each person hears about, in the app and by email (PLAN.md §10.2, proposal H). */
+/** What each person hears about, in the app, by email and in Teams (PLAN.md §10.2 H, §13.1 F). */
 export default async function NotificationSettingsPage() {
   const actor = await requireActor();
-  const [prefs, mailbox] = await Promise.all([getPreferences(actor), emailOn()]);
+  const [{ prefs, teams }, mailbox] = await Promise.all([getPreferences(actor), emailOn()]);
   return (
     <main className="mx-auto grid max-w-3xl gap-6 p-6">
       <div>
@@ -23,7 +23,7 @@ export default async function NotificationSettingsPage() {
         <h1 className="text-2xl font-semibold">Notification settings</h1>
         <p className="text-muted-foreground mt-1 text-sm">What IT Hub tells you about, and how.</p>
       </div>
-      <NotificationSettings prefs={prefs} audiences={audiencesFor(actor)} emailOn={!!mailbox} />
+      <NotificationSettings prefs={prefs} audiences={audiencesFor(actor)} emailOn={!!mailbox} teams={teams} />
     </main>
   );
 }

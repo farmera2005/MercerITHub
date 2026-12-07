@@ -70,6 +70,16 @@ export const queues = {
       test: z.object({ userId: z.uuid() }), // Admin → Teams' "Send me a test message"
       ticketCard: z.object({ ticketId: z.uuid() }), // a ticket's cards, updated in place
       ticketReply: z.object({ commentId: z.uuid() }), // IT's public reply, as a message
+      // notify()'s Teams channel: a short card in the person's chat
+      notify: z.object({
+        userId: z.uuid(),
+        event: z.string().max(60),
+        title: z.string().max(300),
+        body: z.string().max(500).optional(),
+        link: z.string().max(500).optional(),
+        ticketId: z.uuid().optional(),
+      }),
+      approvalCard: z.object({ approvalId: z.uuid(), userId: z.uuid() }), // an approval, to decide in Teams
     },
   },
   maintenance: {

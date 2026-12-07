@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import { ACCENT, colorIcon, outlineIcon } from "./icons";
 import { applicationIdUri } from "./sign-on";
+import { TAB_ENTITY_ID } from "./links";
 
 export { applicationIdUri };
 
@@ -70,7 +71,7 @@ export function teamsManifest(m: ManifestInput) {
     ],
     staticTabs: [
       {
-        entityId: "ithub",
+        entityId: TAB_ENTITY_ID,
         name: "IT Hub",
         contentUrl: `${url}/teams/tab`,
         websiteUrl: `${url}/`,

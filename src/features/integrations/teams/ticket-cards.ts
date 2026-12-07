@@ -4,7 +4,9 @@ import { ticketKey } from "@/features/tickets/state-machines";
 import { rolesWith } from "@/server/authz";
 import { db } from "@/server/db";
 import { logger } from "@/server/logger";
+import { updateApprovalCards } from "./approval-cards";
 import { cardActivity, noticeCard, plain, ticketCard } from "./cards";
+import { updateChannelPosts } from "./channel-posts";
 import { deliver, targetOf, TeamsOffError } from "./send";
 import { ticketCardView } from "./ticket-view";
 
@@ -61,8 +63,25 @@ export async function ticketOfCard(userId: string, activityId: string): Promise<
   return row?.ticketId ?? null;
 }
 
-/** Worker (`teams:ticketCard`): every card the ticket has, redrawn for the person whose chat it's in. */
+/**
+ * Worker (`teams:ticketCard`): every card the ticket has, redrawn for the person whose chat it's
+ * in, then its approval cards and channel posts (posted when it becomes a P1/P2 or major incident).
+ */
 export async function updateTicketCards(ticketId: string): Promise<void> {
+  let failure: unknown;
+  for (const step of [updateRequesterCards, updateApprovalCards, updateChannelPosts]) {
+    try {
+      await step(ticketId);
+    } catch (err) {
+      if (err instanceof TeamsOffError) return; // turned off since the change: nothing to update
+      failure ??= err;
+    }
+  }
+  if (failure) throw failure;
+}
+
+/** The requester's (and anyone else's) ticket card in their chat with the bot. */
+async function updateRequesterCards(ticketId: string): Promise<void> {
   const cards = await db.teamsCard.findMany({
     where: { ticketId, kind: "TICKET" },
     include: { conversation: { select: { userId: true } } },

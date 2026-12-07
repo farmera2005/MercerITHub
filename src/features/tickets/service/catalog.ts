@@ -1,4 +1,5 @@
 import "server-only";
+import { queueTeamsTicketCard } from "@/features/integrations/teams/ticket-hooks";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import type { DecisionChannel } from "@/generated/prisma/enums";
@@ -185,6 +186,7 @@ async function notifyCurrentStep(tx: Tx, ticketId: string) {
       title: `Approval needed: ${ticketKey(t)} ${t.title}`,
       link: `/approvals/${a.id}`,
       ticketId,
+      approvalId: a.id,
       email: {
         intro: "This request needs your approval:",
         html: t.descriptionHtml ?? "",
@@ -302,8 +304,11 @@ export const DecideInput = z.object({
   approvalId: z.uuid(),
   decision: z.enum(["APPROVED", "REJECTED"]),
   comment: z.string().trim().max(2000).nullish(),
-  /** How the approver got here: the portal, or the link in the approval email (proposal C). */
-  via: z.enum(["PORTAL", "EMAIL"]).default("PORTAL"),
+  /**
+   * How the approver got here: the portal, the link in the approval email (proposal C), or the
+   * approval card in Teams (§13.1 F; only the bot says so: the browser's action takes the first two).
+   */
+  via: z.enum(["PORTAL", "EMAIL", "TEAMS"]).default("PORTAL"),
 });
 
 /** Whether the actor may decide this approval (named, a member of its group, or an override). */
@@ -317,6 +322,8 @@ export async function decideApproval(actor: Actor, raw: z.input<typeof DecideInp
   return mutate(actor, async (tx) => {
     const a = await tx.approval.findUnique({ where: { id: input.approvalId }, include: { ticket: true } });
     if (!a || a.ticket.deletedAt) throw new NotFoundError("Approval not found.");
+    // Its approval cards in Teams show the decision (a High-risk change's first approval moves no status).
+    queueTeamsTicketCard(a.ticketId);
     // A change's approval: the group, two people for High risk, never its own (PLAN §13.1 H).
     if (a.ticket.type === "CHANGE") {
       const { decideChangeTx } = await import("./changes");

@@ -73,24 +73,35 @@ export function NotificationList({ items }: { items: Item[] }) {
   );
 }
 
-type Pref = { event: string; label: string; audience: string; IN_APP: boolean; EMAIL: boolean };
+type Channel = "IN_APP" | "EMAIL" | "TEAMS";
+type Pref = { event: string; label: string; audience: string } & Record<Channel, boolean>;
 
-/** Notification settings: per event, in the app and by email. */
+const CHANNEL_NAMES: Record<Channel, { column: string; label: string }> = {
+  IN_APP: { column: "In IT Hub", label: "in IT Hub" },
+  EMAIL: { column: "Email", label: "email" },
+  TEAMS: { column: "Teams", label: "Teams" },
+};
+
+/** Notification settings: per event, in the app, by email and (once it's on) in Teams. */
 export function NotificationSettings({
   prefs,
   audiences,
   emailOn,
+  teams,
 }: {
   prefs: Pref[];
   audiences: Array<{ id: string; title: string }>;
   emailOn: boolean;
+  /** Teams is on in IT Hub; reachable: the app is installed for this person. */
+  teams: { reachable: boolean } | null;
 }) {
+  const channels: Channel[] = teams ? ["IN_APP", "EMAIL", "TEAMS"] : ["IN_APP", "EMAIL"];
   const router = useRouter();
   const [state, setState] = useState(prefs);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string>();
-  const toggle = (event: string, channel: "IN_APP" | "EMAIL") => {
+  const toggle = (event: string, channel: Channel) => {
     setSaved(false);
     setState((s) => s.map((p) => (p.event === event ? { ...p, [channel]: !p[channel] } : p)));
   };
@@ -104,10 +115,7 @@ export function NotificationSettings({
         setPending(true);
         setError(undefined);
         const res = await savePreferencesAction({
-          prefs: state.flatMap((p) => [
-            { event: p.event, channel: "IN_APP" as const, enabled: p.IN_APP },
-            { event: p.event, channel: "EMAIL" as const, enabled: p.EMAIL },
-          ]),
+          prefs: state.flatMap((p) => channels.map((channel) => ({ event: p.event, channel, enabled: p[channel] }))),
         });
         setPending(false);
         if (!res.ok) return setError(res.error);
@@ -120,6 +128,12 @@ export function NotificationSettings({
           IT Hub isn&apos;t sending email yet; your email choices apply once it does.
         </p>
       )}
+      {teams && !teams.reachable && (
+        <p className="text-muted-foreground text-sm" data-testid="teams-not-installed">
+          Teams messages come from IT Hub&apos;s app in Teams: open it there once (or ask IT to add it for you), and
+          your Teams choices apply from then on.
+        </p>
+      )}
       {audiences.map((a) => {
         const rows = state.filter((p) => p.audience === a.id);
         if (!rows.length) return null;
@@ -130,20 +144,23 @@ export function NotificationSettings({
               <thead>
                 <tr className="text-muted-foreground text-xs">
                   <th className="py-1 text-left font-normal">When</th>
-                  <th className="w-20 py-1 font-normal">In IT Hub</th>
-                  <th className="w-20 py-1 font-normal">Email</th>
+                  {channels.map((c) => (
+                    <th key={c} className="w-20 py-1 font-normal">
+                      {CHANNEL_NAMES[c].column}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.event} className="border-t">
                     <td className="py-1.5">{p.label}</td>
-                    {(["IN_APP", "EMAIL"] as const).map((c) => (
+                    {channels.map((c) => (
                       <td key={c} className="text-center">
                         <input
                           type="checkbox"
                           className="accent-primary size-4"
-                          aria-label={`${p.label}: ${c === "EMAIL" ? "email" : "in IT Hub"}`}
+                          aria-label={`${p.label}: ${CHANNEL_NAMES[c].label}`}
                           checked={p[c]}
                           onChange={() => toggle(p.event, c)}
                         />

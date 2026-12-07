@@ -1,16 +1,16 @@
 /**
  * What IT Hub tells people about (PLAN.md §10.2 "Notifications", proposal H), and how by default.
- * Each person can change the channels per event (Notification settings). Teams comes in Phase 4.
- * Shared by notify() on the server and the settings page.
+ * Each person can change the channels per event (Notification settings). Teams joined in Phase 4
+ * (§13.1 F), with defaults of its own (teamsDefault()). Shared by notify() and the settings page.
  */
 
-export type NotifyChannel = "IN_APP" | "EMAIL";
+export type NotifyChannel = "IN_APP" | "EMAIL" | "TEAMS";
 
 export interface EventDef {
   label: string;
   /** Who it's for: shown as the settings page's sections. */
   audience: "requester" | "approver" | "agent" | "docs" | "admin";
-  defaults: Record<NotifyChannel, boolean>;
+  defaults: Record<"IN_APP" | "EMAIL", boolean>;
 }
 
 export const NOTIFICATION_EVENTS = {
@@ -147,3 +147,25 @@ export const AUDIENCES: Array<{ id: EventDef["audience"]; title: string }> = [
 ];
 
 export const isNotificationEvent = (e: string): e is NotificationEvent => e in NOTIFICATION_EVENTS;
+
+/** What a person's Teams default depends on. */
+export interface TeamsReach {
+  /** They've used the bot or the tab (users.teams_used_at). */
+  usedTeams: boolean;
+  /** The bot can message them: the app is installed for them (a chat with the bot is saved). */
+  reachable: boolean;
+}
+
+/**
+ * Teams' default for an event (PLAN.md §13.1 F): on for people who've used the bot or the tab;
+ * approval cards for every approver the bot can reach. Everyone can change it.
+ */
+export function teamsDefault(event: string, p: TeamsReach): boolean {
+  return event === "approval.needed" ? p.reachable : p.usedTeams;
+}
+
+/** An event's default on a channel. */
+export function defaultFor(event: string, channel: NotifyChannel, teams: TeamsReach): boolean {
+  if (channel === "TEAMS") return teamsDefault(event, teams);
+  return isNotificationEvent(event) ? NOTIFICATION_EVENTS[event].defaults[channel] : channel === "IN_APP";
+}

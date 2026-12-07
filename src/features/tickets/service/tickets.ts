@@ -364,6 +364,8 @@ export async function createTicketTx(
   // joins the resolved-ticket corpus. Not for problems and changes (IT's own records).
   if (!isInternalRecord(t.type)) queueTicketCreated(t.id);
   if (firstContact) queueTicketResolved(t.id);
+  // Phase 4: a new P1/P2 incident is posted to the IT channel in Teams (only those are queued).
+  if (t.type === "INCIDENT") queueTeamsTicketCard(t.id);
   return { id: t.id, key, status: t.status, priority: t.priority };
 }
 

@@ -83,13 +83,13 @@ describe("notifications follow each person's settings", () => {
     expect(await db.notificationPreference.findMany({ where: { userId: riley.userId } })).toMatchObject([
       { event: "ticket.replied", channel: "EMAIL", enabled: false },
     ]);
-    expect((await getPreferences(riley)).find((p) => p.event === "ticket.replied")).toMatchObject({
+    expect((await getPreferences(riley)).prefs.find((p) => p.event === "ticket.replied")).toMatchObject({
       IN_APP: true,
       EMAIL: false,
     });
     // Requesters don't see the agents' events.
-    expect((await getPreferences(riley)).some((p) => p.audience === "agent")).toBe(false);
-    expect((await getPreferences(alex)).some((p) => p.event === "ticket.assigned")).toBe(true);
+    expect((await getPreferences(riley)).prefs.some((p) => p.audience === "agent")).toBe(false);
+    expect((await getPreferences(alex)).prefs.some((p) => p.event === "ticket.assigned")).toBe(true);
 
     const t = await createTicket(alex, { title: "VPN", requesterId: riley.userId });
     await db.emailMessage.deleteMany();
