@@ -14,7 +14,7 @@ Secrets are files in `/srv/ithub/secrets` (on the encrypted data disk), mounted 
 
 A custom certificate and its key are entered in Admin → Address and HTTPS; the app gives Caddy its own copy in `/srv/ithub/data/caddy-config` (readable only by root and the app).
 
-Later phases add: Graph mail credentials (Phase 2), `anthropic_api_key` and `voyage_api_key` (Phase 3), Teams bot credentials (Phase 4).
+The other outside services' secrets are entered in Admin, stored encrypted the same way and never shown again: the mailbox's (Admin → Email), the AI keys (Admin → AI), the Cloudflare Tunnel token (Admin → Remote access), NinjaOne's client secret (Admin → NinjaOne) and the Teams bot's client secret (Admin → Teams, [teams.md](teams.md)).
 
 ## Editing a secret by hand
 

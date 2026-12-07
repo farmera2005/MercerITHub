@@ -58,6 +58,51 @@ describe("seedGuidesOnce", () => {
     expect(await marked()).toBe(false);
   });
 
+  it("adds guides written since to an install that has the others, once", async () => {
+    await seedGuidesOnce();
+    const [book] = await guidesBooks();
+    // As an install from before Phase 4: its pages, without the new ones, and no marker for them.
+    const later = GUIDE_PAGES.filter((g) => g.set);
+    expect(later.map((g) => g.title)).toEqual(["IT Hub in Microsoft Teams", "Problems and changes (for IT)"]);
+    await db.page.updateMany({
+      where: { bookId: book!.id, title: { in: later.map((g) => g.title) } },
+      data: { deletedAt: new Date(), deletedById: SYSTEM_USERS.system.id },
+    });
+    await db.systemState.delete({ where: { key: "bootstrap.guides.phase4" } });
+    // A Knowledge Manager already wrote a page with one of the titles: it's left alone.
+    await db.page.create({
+      data: {
+        bookId: book!.id,
+        title: "IT Hub in Microsoft Teams",
+        slug: "our-own-teams-guide",
+        createdById: SYSTEM_USERS.system.id,
+        updatedById: SYSTEM_USERS.system.id,
+      },
+    });
+
+    expect(await seedGuidesOnce()).toBe(true);
+    const live = { bookId: book!.id, deletedAt: null };
+    const titles = (await db.page.findMany({ where: live, select: { title: true } })).map((x) => x.title);
+    expect(titles.sort()).toEqual(GUIDE_PAGES.map((g) => g.title).sort());
+    expect(await seedGuidesOnce()).toBe(false);
+    expect(await db.page.count({ where: live })).toBe(GUIDE_PAGES.length);
+  });
+
+  it("doesn't bring the guides book back for the new guides once it's deleted for good", async () => {
+    await seedGuidesOnce();
+    const [book] = await guidesBooks();
+    await db.systemState.delete({ where: { key: "bootstrap.guides.phase4" } });
+    // The marker points at a book that's no longer there (emptied from the recycle bin).
+    await db.systemState.update({
+      where: { key: "bootstrap.guides" },
+      data: { value: { bookId: "0190a000-0000-7000-8000-000000000000" } },
+    });
+    expect(await seedGuidesOnce()).toBe(false);
+    expect(await guidesBooks()).toHaveLength(1); // the old one, untouched
+    expect(await db.page.count({ where: { bookId: book!.id, deletedAt: null } })).toBe(GUIDE_PAGES.length);
+    expect(await db.systemState.findUnique({ where: { key: "bootstrap.guides.phase4" } })).not.toBeNull();
+  });
+
   it("keeps the book a run that stopped part-way left, instead of adding a second", async () => {
     await db.book.create({
       data: {

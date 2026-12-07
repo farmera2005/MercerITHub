@@ -16,6 +16,7 @@ The setup wizard's **Microsoft sign-in** step (and Admin → Microsoft sign-in) 
    - adds both redirect addresses (sign-in, and signing in to the help desk mailbox), the four app roles and the `acct` and `email` ID-token claims;
    - adds the API permissions (section 5 and section 9a) and grants admin consent;
    - creates a client secret valid for 24 months and stores it encrypted (unless the server provides one), then fills in the tenant ID and client ID;
+   - with remote access on, sets up Teams sign-on for IT Hub's Teams tab: the Application ID URI (`api://<internet address>/<client ID>`), the `access_as_user` scope, and Teams' own apps as pre-authorized ([teams.md](teams.md#4-teams-sign-on-for-the-tab)). Without remote access this is skipped and says why; run it again after turning remote access on;
    - checks it all works. A new app can take Microsoft a minute or two to apply, so the check tries again by itself.
 5. Without Active Directory sign-in, it then asks **who gets each role**: pick your security groups (section 6). With AD sign-in on, roles come from the AD groups instead, so this is skipped.
 

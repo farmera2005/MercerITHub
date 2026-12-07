@@ -69,7 +69,7 @@ docker compose version     # needs Compose v2.24 or later
 | AI (Phase 3) | `api.anthropic.com`, `api.voyageai.com` |
 | NinjaOne tickets, while bringing them over (decision 45) | Your NinjaOne address, such as `app.ninjarmm.com`, `us2.ninjarmm.com`, `eu.ninjarmm.com` or `ca.ninjarmm.com` ([ninjaone.md](ninjaone.md)) |
 | Remote access (Cloudflare Tunnel), if used | TCP and UDP **7844** to Cloudflare (`region1.v2.argotunnel.com`, `region2.v2.argotunnel.com`), without SSL inspection. Optional: HTTPS to `api.cloudflare.com` (without it the connector logs an error but works). |
-| Teams (Phase 4) | added in Phase 4 |
+| Teams, if used (Phase 4) | `login.botframework.com`, `smba.trafficmanager.net`, with `login.microsoftonline.com` above ([teams.md](teams.md)) |
 
 Caddy comes ready-made from Docker Hub (the official `caddy:2` image); only IT Hub's own images are built on the VM, from npm and Prisma downloads.
 

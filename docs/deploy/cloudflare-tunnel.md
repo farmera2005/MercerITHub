@@ -108,6 +108,6 @@ Browser ──HTTPS──▶ Cloudflare (Access sign-in) ◀──tunnel (outbou
 | Microsoft says the redirect URI doesn't match (AADSTS50011) | The internet address's redirect URI isn't in the app registration: run **Set it up for me** again (Admin → Microsoft sign-in), or add it by hand. |
 | **Sign in with Microsoft** inside the office goes to the internet address, which doesn't open | Remote access works from outside, but not from inside: the office firewall or DNS blocks the internet address. Allow it, or turn remote access off to bring Microsoft sign-in back to the office address. |
 
-## Phase 4: the Teams bot
+## Teams
 
-Microsoft's Bot Framework must reach IT Hub's bot address (`/api/teams/messages`) without a Cloudflare Access sign-in. When Phase 4 adds the bot, Admin → Remote access will show one more step: a second Access application for that path with a **Bypass** policy. IT Hub checks Microsoft's own token on that path.
+Teams can't sign in to Cloudflare Access, so IT Hub's Teams app needs three paths that skip it: the bot's messaging endpoint (`/api/teams/messages`), the tab (`/teams/`) and the app's static files (`/_next/static/`). Each is an Access application for that path with a **Bypass** policy; IT Hub checks Microsoft's token on the first two. Admin → Teams, step 3, lists them, and [teams.md](teams.md#3-let-teams-past-cloudflare-access) explains why each is safe.
