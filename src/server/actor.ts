@@ -27,6 +27,8 @@ export const SYSTEM_USERS = {
     name: "BookStack Import",
     email: "bookstack-import@ithub.invalid",
   },
+  // NinjaOne tickets (decision 45): what it writes, and the requester of tickets that had none.
+  ninjaone: { id: "00000000-0000-7000-8000-000000000003", name: "NinjaOne", email: "ninjaone@ithub.invalid" },
 } as const;
 
 export function principalKeysFor(roles: readonly Role[], groupIds: readonly string[]): string[] {

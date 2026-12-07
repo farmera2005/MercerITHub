@@ -6,6 +6,7 @@ import { purgeDeletedFiles } from "@/features/docs/service/attachments";
 import { sendReviewReminders } from "@/features/docs/service/reminders";
 import { purgeExpiredExports } from "@/features/docs/export/jobs";
 import { runBookStackImportJob } from "@/features/integrations/bookstack/jobs";
+import { pullNinjaOne, runNinjaOneImportJob } from "@/features/integrations/ninjaone/service";
 import { render } from "./jobs/exports";
 import { rescanPending, scan } from "./jobs/files";
 import { sweepSlaClocks } from "@/features/tickets/service/sla";
@@ -44,6 +45,8 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
   },
   imports: {
     bookstack: (job) => runBookStackImportJob((job.data as { importJobId: string }).importJobId),
+    ninjaone: (job) => runNinjaOneImportJob((job.data as { importJobId: string }).importJobId),
+    ninjaonePull: () => pullNinjaOne(),
   },
   files: {
     scan: (job) => scan(job as never),

@@ -25,6 +25,8 @@ export const STORED_SECRET_NAMES = [
   "email_refresh_token",
   // The Cloudflare Tunnel token (decision 44): the connector container runs the tunnel with it.
   "cloudflare_tunnel_token",
+  // NinjaOne's API app (decision 45): the client secret of the machine-to-machine app.
+  "ninjaone_client_secret",
 ] as const;
 export type StoredSecretName = (typeof STORED_SECRET_NAMES)[number];
 

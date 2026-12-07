@@ -44,6 +44,15 @@ export const schedules: Schedule[] = [
     description: "Read new mail in the help desk mailbox (when email is on)",
   },
   {
+    // Every minute; the job itself waits for the interval set in Admin → NinjaOne, so changing it
+    // needs no worker restart.
+    id: "ninjaone-pull",
+    queue: "imports",
+    job: "ninjaonePull",
+    cron: "* * * * *",
+    description: "Pull new and changed NinjaOne tickets (when keep pulling is on, at its interval)",
+  },
+  {
     id: "review-reminders",
     queue: "maintenance",
     job: "reviewReminders",

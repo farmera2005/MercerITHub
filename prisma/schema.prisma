@@ -142,6 +142,7 @@ enum ImportKind {
   MARKDOWN_ZIP
   TICKET_CSV
   TICKET_JSON
+  NINJAONE // tickets through NinjaOne's API (decision 45)
 }
 
 enum JobStatus {
@@ -520,7 +521,7 @@ model SystemState {
 // so imports and integrations update instead of duplicating.
 model ExternalRef {
   id           String   @id @default(uuid(7)) @db.Uuid
-  system       String // "bookstack", "adp", "csv:<import id>"...
+  system       String // "bookstack", "ninjaone", "adp", "csv:<import id>"...
   externalType String   @map("external_type") // "page", "book", "image", "job"...
   externalId   String   @map("external_id")
   entityType   String   @map("entity_type")

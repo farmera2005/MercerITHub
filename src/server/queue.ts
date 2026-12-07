@@ -17,9 +17,11 @@ export const queues = {
     },
   },
   imports: {
-    description: "BookStack and other imports",
+    description: "BookStack and NinjaOne imports, and pulling NinjaOne tickets",
     jobs: {
       bookstack: z.object({ importJobId: z.uuid() }),
+      ninjaone: z.object({ importJobId: z.uuid() }),
+      ninjaonePull: z.object({}).optional(),
     },
   },
   exports: {

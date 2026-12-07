@@ -31,6 +31,18 @@ const dnsName = z
     /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
     "Enter a host name like ithub.example.com (no https://, no path).",
   );
+/**
+ * A NinjaOne instance: an https:// origin, or plain http on this machine for the development
+ * stand-in (docker/dev/ninjaone).
+ */
+export const ninjaOneUrl = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^(?:https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}|http:\/\/(?:localhost|127\.0\.0\.1))(?::\d{1,5})?$/,
+    "Enter the address you sign in to NinjaOne at, like https://app.ninjarmm.com.",
+  );
 const cidr = z
   .string()
   .trim()
@@ -47,6 +59,18 @@ export const settingDefinitions = {
   "tunnel.host": { schema: z.union([z.literal(""), dnsName]), default: "" },
   /** Links in emails and notifications use the internet address, which works from anywhere. */
   "tunnel.linksUseInternet": { schema: z.boolean(), default: true },
+  // NinjaOne tickets (decision 45, Admin → NinjaOne). The client secret is a stored secret.
+  /** The NinjaOne instance's address, e.g. https://app.ninjarmm.com ("" until set). */
+  "ninjaone.url": { schema: z.union([z.literal(""), ninjaOneUrl]), default: "" },
+  /** The client ID of the API Services (machine-to-machine) app. */
+  "ninjaone.clientId": { schema: z.string().trim().max(200), default: "" },
+  /** The NinjaOne board whose tickets come over (0 until one is chosen). */
+  "ninjaone.boardId": { schema: z.number().int().min(0), default: 0 },
+  /** Only tickets created on or after this day; "" brings everything. */
+  "ninjaone.since": { schema: z.union([z.literal(""), z.iso.date()]), default: "" },
+  /** Keep pulling new and changed tickets, every so many minutes, until the switch-over. */
+  "ninjaone.pull.enabled": { schema: z.boolean(), default: false },
+  "ninjaone.pull.minutes": { schema: z.number().int().min(5).max(60), default: 5 },
   // Where the break-glass admin may sign in from (decision 8; BREAKGLASS_ALLOWED_CIDRS wins).
   "breakglass.allowedCidrs": { schema: z.array(cidr).max(50), default: [] as string[] },
   // Microsoft sign-in, when the installer didn't set them (.env wins; see server/entra.ts).
