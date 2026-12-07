@@ -10,6 +10,7 @@ import type { AdSetupView } from "@/features/integrations/ad/setup";
 import { CheckList, type CheckRow } from "./check-list";
 import { isPlainLdap, oneScheme, ONE_SCHEME_MESSAGE } from "@/features/integrations/ad/schemas";
 import { formatDateTime } from "@/lib/format";
+import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 import {
   checkAdAction,
@@ -33,6 +34,8 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
   const save = useAction();
   const roles = useAction();
   const toggle = useAction();
+  // Until React runs, the fields are read-only: text typed earlier would be merged with the saved values.
+  const locked = !useHydrated();
   const [urls, setUrls] = useState(view.urls.join("\n"));
   const [baseDn, setBaseDn] = useState(view.baseDn);
   const [bindDn, setBindDn] = useState(view.bindDn);
@@ -127,7 +130,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
           label="Domain controllers"
           hint="One per line: ldaps://dc1.corp.mercerlandmark.com:636. Tried in order. For testing, ldap://…:389 also works, unencrypted."
         >
-          <Textarea id="ad-urls" rows={2} value={urls} onChange={(e) => setUrls(e.target.value)} />
+          <Textarea id="ad-urls" rows={2} value={urls} readOnly={locked} onChange={(e) => setUrls(e.target.value)} />
         </Field>
         {!oneScheme(urlList) && <p className="text-danger text-sm">{ONE_SCHEME_MESSAGE}</p>}
         {plain && (
@@ -158,7 +161,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
           label="Base DN"
           hint="Where people and groups are searched, e.g. DC=corp,DC=mercerlandmark,DC=com."
         >
-          <Input id="ad-base" value={baseDn} onChange={(e) => setBaseDn(e.target.value)} />
+          <Input id="ad-base" value={baseDn} readOnly={locked} onChange={(e) => setBaseDn(e.target.value)} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
@@ -166,7 +169,13 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
             label="Service account"
             hint="Its DN, or svc-ithub@corp.mercerlandmark.com. Read-only access is enough."
           >
-            <Input id="ad-bind" value={bindDn} onChange={(e) => setBindDn(e.target.value)} autoComplete="off" />
+            <Input
+              id="ad-bind"
+              value={bindDn}
+              readOnly={locked}
+              onChange={(e) => setBindDn(e.target.value)}
+              autoComplete="off"
+            />
           </Field>
           <Field
             id="ad-password"
@@ -184,6 +193,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
               type="password"
               autoComplete="new-password"
               value={password}
+              readOnly={locked}
               onChange={(e) => setPassword(e.target.value)}
             />
           </Field>
@@ -199,6 +209,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
             className="font-mono text-xs"
             placeholder="-----BEGIN CERTIFICATE-----"
             value={ca}
+            readOnly={locked}
             onChange={(e) => setCa(e.target.value)}
           />
         </Field>
@@ -209,7 +220,7 @@ export function AdSetupForm({ view }: { view: AdSetupView }) {
         )}
         <FormError error={save.error} />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={save.pending} data-testid="save-ad">
+          <Button type="submit" disabled={locked || save.pending} data-testid="save-ad">
             {save.pending ? "Saving…" : "Save"}
           </Button>
           <Button
