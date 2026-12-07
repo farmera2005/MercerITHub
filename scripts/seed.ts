@@ -2,7 +2,8 @@
  * Demo data (`pnpm db:seed`, also `prisma db seed`): bootstrap, placeholder sites, the dev users
  * from the Entra stand-in, the IT-Security group, and 13 books / ~60 realistic pages with owners,
  * review dates (some overdue), tags, Sensitive pages, a restricted book, an include, an image and
- * a file attachment, feedback, and one edit waiting for review.
+ * a file attachment, feedback, and one edit waiting for review. Then the demo tickets, AI data,
+ * problems and changes, and the Teams stand-in's people and channels (scripts/lib/demo-*.ts).
  *
  * Runs once (system_state "seed.demo"); refuses to run with NODE_ENV=production unless --force.
  * Uploaded files are queued for the virus scanner, so run the worker to see them.
@@ -26,6 +27,7 @@ import { logger } from "@/server/logger";
 import { mutate } from "@/server/mutate";
 import { closeQueues } from "@/server/queue";
 import { bootstrap } from "./bootstrap";
+import { seedDemoItil } from "./lib/demo-itil";
 import { seedDemoTickets } from "./lib/demo-tickets";
 import { seedGuidesOnce } from "./lib/guides";
 import { seedDemoAi } from "./lib/demo-ai";
@@ -99,9 +101,10 @@ export async function seedDemo() {
   await bootstrap();
   if (await db.systemState.findUnique({ where: { key: MARKER } })) {
     logger.info("demo docs already loaded");
-    // An install seeded before Phase 2 gets the guides and demo tickets now.
+    // An install seeded before Phase 2 (or 4) gets the guides, demo tickets, problems and changes now.
     await seedGuidesOnce();
     await seedDemoTickets();
+    await seedDemoItil();
     return;
   }
 
@@ -291,6 +294,8 @@ export async function seedDemo() {
   logger.info({ books: DEMO_BOOKS.length, pages: pageIds.size }, "demo data loaded");
   await seedGuidesOnce();
   await seedDemoTickets();
+  // Before the AI demo turns AI on: the Known error page is made from the problem's fields.
+  await seedDemoItil();
   await seedDemoAi(pageIds, owners);
 }
 

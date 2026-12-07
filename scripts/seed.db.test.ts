@@ -34,9 +34,9 @@ describe("pnpm db:seed (demo data)", () => {
   it("loads 13 books and about 60 published pages across the 7 shelves", async () => {
     expect(DEMO_BOOKS).toHaveLength(13);
     expect(DEMO_PAGE_COUNT).toBeGreaterThanOrEqual(55);
-    // Plus the "Using IT Hub" guides every install gets.
-    expect(await db.book.count()).toBe(13 + 1);
-    expect(await db.page.count({ where: { status: "PUBLISHED" } })).toBe(DEMO_PAGE_COUNT + GUIDE_PAGES.length);
+    // Plus the "Using IT Hub" guides every install gets, and the demo problem's Known error page.
+    expect(await db.book.count()).toBe(13 + 2);
+    expect(await db.page.count({ where: { status: "PUBLISHED" } })).toBe(DEMO_PAGE_COUNT + GUIDE_PAGES.length + 1);
     expect(await db.shelf.count({ where: { books: { some: {} } } })).toBe(7);
     expect(await db.site.count()).toBe(6);
   });
@@ -100,7 +100,45 @@ describe("pnpm db:seed (demo data)", () => {
     expect(await db.ticketTask.count({ where: { isDone: true } })).toBeGreaterThan(0);
     expect(await db.ticketTask.count({ where: { isDone: false } })).toBeGreaterThan(0);
     expect(await db.ticket.count({ where: { mergedIntoId: { not: null } } })).toBe(1);
-    expect(await db.ticketPageLink.count()).toBe(1);
+    expect(
+      await db.ticketPageLink.count({ where: { ticket: { type: { in: ["INCIDENT", "SERVICE_REQUEST"] } } } }),
+    ).toBe(
+      2, // the cited KB page, and the VPN incident's Known error page
+    );
+  });
+
+  it("has problems, changes across the calendar, Standard templates, a blackout window and Teams' people", async () => {
+    const problems = await db.ticket.findMany({ where: { type: "PROBLEM" }, include: { problemDetails: true } });
+    expect(problems.map((p) => p.status).sort()).toEqual(["INVESTIGATING", "KNOWN_ERROR", "RESOLVED"]);
+    const known = problems.find((p) => p.status === "KNOWN_ERROR")!;
+    const page = await db.page.findUniqueOrThrow({
+      where: { id: known.problemDetails!.knownErrorPageId! },
+      include: { book: true },
+    });
+    expect(page).toMatchObject({ status: "PUBLISHED", book: { name: "Known errors" } });
+
+    const changes = await db.ticket.findMany({ where: { type: "CHANGE" }, include: { changeDetails: true } });
+    expect(new Set(changes.map((c) => c.status))).toEqual(
+      new Set(["CLOSED", "BACKED_OUT", "REVIEW", "SCHEDULED", "AWAITING_APPROVAL", "DRAFT"]),
+    );
+    expect(new Set(changes.map((c) => c.changeDetails!.changeType))).toEqual(
+      new Set(["NORMAL", "STANDARD", "EMERGENCY"]),
+    );
+    const starts = changes.flatMap((c) => (c.changeDetails!.plannedStart ? [c.changeDetails!.plannedStart] : []));
+    expect(starts.some((d) => d.getTime() < Date.now())).toBe(true);
+    expect(starts.some((d) => d.getTime() > Date.now())).toBe(true);
+    expect(await db.approval.count({ where: { ticket: { type: "CHANGE" }, decidedVia: "PORTAL" } })).toBe(5);
+    expect(await db.standardChangeTemplate.count()).toBe(3);
+    expect(await db.blackoutWindow.count({ where: { blocking: true } })).toBe(1);
+    expect(await db.ticket.count({ where: { type: "INCIDENT", status: "PENDING", pendingReason: "CHANGE" } })).toBe(1);
+
+    // Teams stays off; the stand-in's people and channels are there for when it's turned on.
+    expect(await db.teamsConversationRef.count({ where: { userId: { not: null } } })).toBe(4);
+    expect(await db.teamsConversationRef.count({ where: { channelKey: { not: null } } })).toBe(4);
+    expect(await db.setting.findUnique({ where: { key: "teams.enabled" } })).toBeNull();
+    expect((await db.setting.findUniqueOrThrow({ where: { key: "teams.itChannel" } })).value).toBe(
+      "19:it-alerts@thread.tacv2",
+    );
   });
 
   it("loads the tickets once, also into a demo install from before Phase 2", async () => {
