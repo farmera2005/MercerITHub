@@ -83,15 +83,13 @@ test.describe.serial("revisions: diff, restore, review (acceptance criterion 3)"
     const ctx = await browser.newContext();
     const km = await ctx.newPage();
     await signInAs(km, "km@ithub.test");
-    // Every page waiting for review, this one among them (other specs leave theirs, e.g. a Known error page).
-    const [waiting] = await query<{ n: number }>(
-      `select count(*)::int as n from page_revisions r join pages p on p.id = r.page_id
-       where r.state = 'IN_REVIEW' and p.deleted_at is null`,
-    );
-    expect(waiting!.n).toBeGreaterThanOrEqual(1);
-    await expect(km.getByTestId("review-count")).toHaveText(String(waiting!.n));
+    await expect(km.getByTestId("review-count")).toBeVisible();
     await km.getByRole("link", { name: /Reviews/ }).click();
-    await km.getByTestId("review-queue").getByRole("link", { name: "Veeam restore" }).click();
+    const queue = km.getByTestId("review-queue");
+    await expect(queue.getByRole("link", { name: "Veeam restore" })).toBeVisible();
+    // The badge counts what's waiting for this reviewer: this edit, and what other specs left (a Known error page).
+    await expect(km.getByTestId("review-count")).toHaveText(String(await queue.getByRole("listitem").count()));
+    await queue.getByRole("link", { name: "Veeam restore" }).click();
     await expect(km.getByTestId("diff").locator("ins")).toContainText("yesterday's");
     await km.getByRole("button", { name: "Approve and publish" }).click();
     await expect(km).toHaveURL(/veeam-restore$/);
