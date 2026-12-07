@@ -1,5 +1,11 @@
 import "server-only";
-import type { Activity, ConversationReference } from "@microsoft/teams.api";
+import type {
+  Activity,
+  AdaptiveCardActionResponse,
+  ConversationReference,
+  IAdaptiveCardActionInvokeActivity,
+  IMessageActivity,
+} from "@microsoft/teams.api";
 import type { App, IActivityContext } from "@microsoft/teams.apps";
 import { db } from "@/server/db";
 import { logger } from "@/server/logger";
@@ -105,10 +111,30 @@ export const REFUSALS: Record<Exclude<TeamsPerson, { ok: true }>["reason"], stri
   unknown: "Sorry: I couldn't tell who you are. Please try again, or use IT Hub in your browser.",
 };
 
-/** The bot's conversation (bot.ts): what to do with a message from a known person. */
-export type MessageHandler = (ctx: Ctx, person: { userId: string; name: string }) => Promise<void>;
+/** What the bot's conversation needs from the app it runs in. */
+export interface BotEnv {
+  /** The bot's own token for Teams' connector (screenshots are downloaded with it). */
+  botToken: () => Promise<string>;
+}
 
-export function registerTeamsHandlers(app: App, s: TeamsSettings, onMessage: MessageHandler): void {
+type Person = { userId: string; name: string };
+type CardCtx = IActivityContext<IAdaptiveCardActionInvokeActivity>;
+
+/** The bot's conversation (bot.ts): a message from a known person, and a button they clicked. */
+export type MessageHandler = (ctx: IActivityContext<IMessageActivity>, person: Person, env: BotEnv) => Promise<void>;
+export type CardActionHandler = (ctx: CardCtx, person: Person, env: BotEnv) => Promise<AdaptiveCardActionResponse>;
+export interface TeamsBot {
+  onMessage: MessageHandler;
+  onCardAction: CardActionHandler;
+}
+
+const cardMessage = (value: string): AdaptiveCardActionResponse => ({
+  statusCode: 200,
+  type: "application/vnd.microsoft.activity.message",
+  value,
+});
+
+export function registerTeamsHandlers(app: App, s: TeamsSettings, bot: TeamsBot, env: BotEnv): void {
   // Your tenant only (PLAN.md §13.2 "People"); the SDK has already checked the token is Teams'.
   app.use(async (ctx) => {
     const a = ctx.activity;
@@ -174,7 +200,16 @@ export function registerTeamsHandlers(app: App, s: TeamsSettings, onMessage: Mes
     }
     await rememberChat(ctx, p.userId);
     await noteTeamsUse(p.userId);
-    await onMessage(ctx, p);
+    await bot.onMessage(ctx, p, env);
+  });
+
+  // A button on one of the bot's cards (Universal Actions): the person's identity comes with it.
+  app.on("card.action", async (ctx) => {
+    if (!isPersonal(ctx.activity)) return cardMessage("Open this in your chat with IT Hub.");
+    const p = await personFor(ctx, s);
+    if (!p.ok) return cardMessage(REFUSALS[p.reason]);
+    await rememberChat(ctx, p.userId);
+    return bot.onCardAction(ctx, p, env);
   });
 }
 

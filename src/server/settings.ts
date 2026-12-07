@@ -303,6 +303,8 @@ export const settingDefinitions = {
       ticketPanel: z.boolean().default(true),
       kbDrafts: z.boolean().default(true),
       digest: z.boolean().default(true),
+      /** Teams (Phase 4): the bot suggests a new ticket's title, category and urgency. */
+      teamsIntake: z.boolean().default(true),
     }),
     default: {
       ask: true,
@@ -312,6 +314,7 @@ export const settingDefinitions = {
       ticketPanel: true,
       kbDrafts: true,
       digest: true,
+      teamsIntake: true,
     },
   },
   /** Models (proposal B): answers and drafts; triage and summaries; embeddings. */

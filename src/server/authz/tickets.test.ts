@@ -44,6 +44,7 @@ describe("can() on tickets", () => {
       expect(can(a, "ticket.view", ticket)).toBe(true);
       expect(can(a, "ticket.reply", ticket)).toBe(true);
       expect(can(a, "ticket.rate", ticket)).toBe(true);
+      expect(can(a, "ticket.confirm", ticket)).toBe(true);
       expect(can(a, "ticket.note", ticket)).toBe(false);
       expect(can(a, "ticket.viewInternal", ticket)).toBe(false);
       expect(can(a, "ticket.update", ticket)).toBe(false);
@@ -55,6 +56,7 @@ describe("can() on tickets", () => {
     expect(can(pat, "ticket.view", ticket)).toBe(true);
     expect(can(pat, "ticket.reply", ticket)).toBe(true);
     expect(can(pat, "ticket.rate", ticket)).toBe(false);
+    expect(can(pat, "ticket.confirm", ticket)).toBe(false);
   });
 
   it("lets approvers (named or by group) view, not reply", () => {

@@ -12,6 +12,7 @@ export type TicketAction =
   | "ticket.note" // internal note
   | "ticket.update" // fields, status, assignment
   | "ticket.rate" // CSAT, by the requester
+  | "ticket.confirm" // "It's fixed": the requester closes a resolved ticket (Teams)
   | "ticket.viewInternal"; // see internal notes, SLA details, audit history
 
 /** What the check needs to know about the ticket. */
@@ -39,6 +40,7 @@ export function ticketAllows(actor: Actor | null | undefined, action: TicketActi
     case "ticket.reply":
       return isParticipant;
     case "ticket.rate":
+    case "ticket.confirm":
       return isRequester;
     default:
       return false;

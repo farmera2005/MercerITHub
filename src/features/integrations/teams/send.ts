@@ -84,7 +84,7 @@ export async function targetOf(refId: string): Promise<SendTarget | null> {
 
 /**
  * Sends `activity` to a saved conversation, or replaces activity `updateId` there. Returns the
- * message's ID, or null when the conversation is gone.
+ * message's ID, or null when the conversation (or, for an update, the message) is gone.
  */
 export async function deliver(
   target: SendTarget,
@@ -112,8 +112,9 @@ export async function deliver(
           : f.status
             ? `Teams refused the message (HTTP ${f.status}${f.code ? `, ${f.code}` : ""}).`
             : `Couldn't send to Teams: ${(err as Error).message}`;
+      if ((f.status === 403 || f.status === 404) && opts.updateId) return null; // that message is gone: the caller forgets it
       await noteState(LAST_SEND_ERROR_KEY, { at: new Date().toISOString(), error: message });
-      if ((f.status === 403 || f.status === 404) && !opts.updateId) {
+      if (f.status === 403 || f.status === 404) {
         await forget(target.id);
         return null;
       }

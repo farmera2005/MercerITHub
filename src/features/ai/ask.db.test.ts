@@ -219,6 +219,7 @@ describe("Ask the docs", () => {
         ticketPanel: true,
         kbDrafts: true,
         digest: true,
+        teamsIntake: true,
       });
     });
     clearSettingsCache();

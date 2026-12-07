@@ -32,6 +32,7 @@ export const AiSettingsInput = z.object({
     ticketPanel: z.boolean(),
     kbDrafts: z.boolean(),
     digest: z.boolean(),
+    teamsIntake: z.boolean().default(true),
   }),
   models: z.object({ answer: modelId, fast: modelId, embedding: modelId }),
   prices: z.record(modelId, price),

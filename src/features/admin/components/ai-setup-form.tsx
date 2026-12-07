@@ -27,6 +27,11 @@ const FEATURES: Array<{ key: keyof Features; name: string; hint: string }> = [
   },
   { key: "kbDrafts", name: "KB drafts", hint: "“Draft KB article” on resolved tickets, for review." },
   { key: "digest", name: "Weekly digest", hint: "Monday email to Knowledge Managers: gaps, repeats, overdue pages." },
+  {
+    key: "teamsIntake",
+    name: "Teams: new tickets",
+    hint: "The Teams bot suggests a title, category and urgency for the person to confirm.",
+  },
 ];
 
 const money = (n: number) => `$${n.toFixed(2)}`;

@@ -24,16 +24,26 @@
 //   POST /_test/uninstall      {user}
 //   POST /_test/install-team   {team, user?}            the app is added to a team ("IT Department", "Mercer Landmark")
 //   POST /_test/remove-team    {team, user?}
-//   POST /_test/message        {user, text}             the person messages the bot
+//   POST /_test/message        {user, text, images?}    the person messages the bot; images: ["png" | "not-image" | "elsewhere"]
 //   POST /_test/invoke         {user, value, replyToId?} a card button (adaptiveCard/action)
+//   POST /_test/press          {user, verb, inputs?, title?, match?, messageId?}
+//                                                       clicks the button with that verb on the bot's latest card that has
+//                                                       one (or message messageId; `match`: the button's data has these),
+//                                                       with the card's inputs as filled in
+//                                                       plus `inputs`, as the Teams client does; the card IT Hub answers
+//                                                       with replaces it (a new version of that message)
 //   POST /_test/raw            {user, text, token}      token: "none" | "wrong-key" | "wrong-audience"
 //   POST /_test/gone           {user}                   the bot was removed without IT Hub hearing (403s)
 //   POST /_test/throttle       {count}                  the next connector calls get 429 (Retry-After: 1)
 //   GET  /_test/sent?user=… | ?conversation=…            what the bot sent there (each with its versions)
 //   GET  /_test/requests                                calls made to the connector, by route
+//
+// A small Teams client for trying the bot by hand: open the stand-in's address in a browser.
 import { createServer } from "node:http";
 import { generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
+import { deflateSync } from "node:zlib";
 import { TENANT_ID, USERS } from "../oidc/users.mjs";
+import { chatPage, homePage } from "./client.mjs";
 
 const PORT = Number(process.env.TEAMS_PORT ?? 4900);
 const BASE = (process.env.TEAMS_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/$/, "");
@@ -65,17 +75,78 @@ const TEAMS = [
 ];
 
 // ─────────────────────────────────────────────── state
-let sent = []; // { id, conversationId, replyToId?, versions: [activity], at }
+let sent = []; // { id, conversationId, replyToId?, versions: [activity], at, from: "bot" | "person", text? }
 let gone = new Set(); // conversation IDs the bot was removed from
 let throttle = 0;
 let requests = {};
 let seq = 0;
+let files = new Map(); // attachment ID → { bytes, contentType }
 
 function reset() {
   sent = [];
   gone = new Set();
   throttle = 0;
   requests = {};
+  files = new Map();
+}
+
+/** A small grey PNG, as Teams would hand over a pasted screenshot. */
+function makePng(w, h) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([len, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const rows = Buffer.concat(
+    Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(w * 3, 0xb0)])),
+  );
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+const PNG = makePng(64, 40);
+
+/** Attachments for a message with pasted pictures, as Teams sends them (plus the HTML version). */
+function imageAttachments(kinds, text) {
+  const out = [];
+  let html = `<p>${String(text).replace(/</g, "&lt;")}</p>`;
+  for (const kind of kinds ?? []) {
+    const id = `att-${++seq}`;
+    files.set(
+      id,
+      kind === "not-image"
+        ? { bytes: Buffer.from("not a picture"), contentType: "image/png" }
+        : { bytes: PNG, contentType: "image/png" },
+    );
+    // "elsewhere": an address on another host, which the bot must not send its token to.
+    const base = kind === "elsewhere" ? `http://127.0.0.1:${PORT}/teams/` : SERVICE_URL;
+    const contentUrl = `${base}v3/attachments/${id}/views/original`;
+    out.push({ contentType: "image/*", contentUrl });
+    html += `<p><img src="${contentUrl}" itemtype="http://schema.skype.com/AMSImage"></p>`;
+  }
+  if (out.length) out.push({ contentType: "text/html", content: html });
+  return out;
 }
 
 // ─────────────────────────────────────────────── people
@@ -178,6 +249,62 @@ async function post(activity, token = "ok") {
   return { status: res.status, body };
 }
 
+// ─────────────────────────────────────────────── card buttons
+const cardOf = (activity) =>
+  activity?.attachments?.find((a) => a.contentType === "application/vnd.microsoft.card.adaptive")?.content ?? null;
+
+/** Every Action.Execute and input in a card, nested ShowCards, containers and columns included. */
+function walk(card, found = { actions: [], inputs: {} }) {
+  const visit = (el) => {
+    if (!el || typeof el !== "object") return;
+    if (Array.isArray(el)) return el.forEach(visit);
+    if (typeof el.type === "string" && el.type.startsWith("Input.") && el.id) found.inputs[el.id] = el.value ?? "";
+    if (el.type === "Action.Execute") found.actions.push(el);
+    if (el.type === "Action.ShowCard") visit(el.card);
+    for (const key of ["body", "actions", "items", "columns", "card"]) if (el[key] && key !== "card") visit(el[key]);
+  };
+  visit(card);
+  return found;
+}
+
+/** IT Hub's answer to a click: a card replaces the one clicked, as in Teams. */
+function answered(p, messageId, r) {
+  const msg = sent.find((m) => m.id === messageId && m.conversationId === p.chat);
+  const body = r.body;
+  if (msg && r.status === 200 && body?.type === "application/vnd.microsoft.card.adaptive")
+    msg.versions.push({
+      type: "message",
+      attachments: [{ contentType: "application/vnd.microsoft.card.adaptive", content: body.value }],
+      fromInvoke: true,
+    });
+}
+
+async function press(p, b) {
+  const mine = sent.filter((m) => m.conversationId === p.chat && m.from === "bot");
+  const match = (a) =>
+    a.verb === b.verb &&
+    (!b.title || a.title === b.title) &&
+    Object.entries(b.match ?? {}).every(([k, v]) => a.data?.[k] === v);
+  const msg = b.messageId
+    ? mine.find((m) => m.id === b.messageId)
+    : [...mine].reverse().find((m) => walk(cardOf(m.versions.at(-1))).actions.some(match));
+  if (!msg) return { status: 404, body: { error: `No card with a "${b.verb}" button in ${p.email}'s chat` } };
+  const found = walk(cardOf(msg.versions.at(-1)));
+  const action = found.actions.find(match);
+  if (!action) return { status: 404, body: { error: `That card has no "${b.verb}" button` } };
+  const data = { ...found.inputs, ...(b.inputs ?? {}), ...(action.data ?? {}) };
+  const r = await post(
+    baseActivity(p, personalConversation(p), {
+      type: "invoke",
+      name: "adaptiveCard/action",
+      replyToId: msg.id,
+      value: { action: { type: "Action.Execute", verb: action.verb, data }, trigger: "manual" },
+    }),
+  );
+  answered(p, msg.id, r);
+  return { ...r, messageId: msg.id };
+}
+
 // ─────────────────────────────────────────────── HTTP
 async function readBody(req) {
   const chunks = [];
@@ -213,6 +340,11 @@ const server = createServer(async (req, res) => {
   const path = url.pathname;
   try {
     if (path === "/healthz") return send(res, 200, { ok: true });
+    if (req.method === "GET" && (path === "/" || path === "/chat")) {
+      const p = path === "/chat" ? person(url.searchParams.get("user")) : null;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      return res.end(p ? chatPage(p.email, p.name) : homePage(USERS));
+    }
 
     // ── Bot Framework signing keys
     if (path === "/botframework/v1/.well-known/openidconfiguration")
@@ -284,11 +416,30 @@ const server = createServer(async (req, res) => {
           return send(res, 200, { id: activityId });
         }
         if (req.method === "POST") {
+          if (activity.type === "typing") {
+            count("typing");
+            return send(res, 201, { id: `typing-${++seq}` });
+          }
           count(activityId ? "reply" : "create");
           const id = `msg-${++seq}`;
-          sent.push({ id, conversationId, replyToId: activityId, versions: [activity], at: new Date().toISOString() });
+          sent.push({
+            id,
+            conversationId,
+            replyToId: activityId,
+            versions: [activity],
+            at: new Date().toISOString(),
+            from: "bot",
+          });
           return send(res, 201, { id });
         }
+      }
+      m = /^\/teams\/v3\/attachments\/([^/]+)\/views\/original$/.exec(path);
+      if (m && req.method === "GET") {
+        count(req.headers.host === new URL(BASE).host ? "attachment" : "attachment-elsewhere");
+        const f = files.get(decodeURIComponent(m[1]));
+        if (!f) return send(res, 404, { error: { code: "NotFound" } });
+        res.writeHead(200, { "content-type": f.contentType, "content-length": f.bytes.length });
+        return res.end(f.bytes);
       }
       m = /^\/teams\/v3\/conversations\/([^/]+)\/members\/([^/]+)$/.exec(path);
       if (m && req.method === "GET") {
@@ -331,10 +482,11 @@ const server = createServer(async (req, res) => {
     if (path === "/_test/sent") {
       const p = url.searchParams.get("user") ? person(url.searchParams.get("user")) : null;
       const conversation = p?.chat ?? url.searchParams.get("conversation");
+      const all = url.searchParams.get("all") === "1"; // the person's own messages too (the chat page)
       return send(
         res,
         200,
-        sent.filter((s) => !conversation || s.conversationId === conversation),
+        sent.filter((s) => (!conversation || s.conversationId === conversation) && (all || s.from === "bot")),
       );
     }
     if (path === "/_test/throttle" && req.method === "POST") {
@@ -391,18 +543,20 @@ const server = createServer(async (req, res) => {
           );
           return send(res, 200, { install, update });
         }
-        case "/_test/message":
-          return send(
-            res,
-            200,
-            await post(
-              baseActivity(p, personalConversation(p), {
-                type: "message",
-                text: String(b.text ?? ""),
-                textFormat: "plain",
-              }),
-            ),
-          );
+        case "/_test/message": {
+          const text = String(b.text ?? "");
+          const attachments = imageAttachments(b.images, text);
+          const a = baseActivity(p, personalConversation(p), {
+            type: "message",
+            text,
+            textFormat: "plain",
+            ...(attachments.length ? { attachments } : {}),
+          });
+          sent.push({ id: a.id, conversationId: p.chat, versions: [a], at: a.timestamp, from: "person" });
+          return send(res, 200, await post(a));
+        }
+        case "/_test/press":
+          return send(res, 200, await press(p, b));
         case "/_test/raw":
           return send(
             res,
@@ -412,19 +566,18 @@ const server = createServer(async (req, res) => {
               b.token ?? "ok",
             ),
           );
-        case "/_test/invoke":
-          return send(
-            res,
-            200,
-            await post(
-              baseActivity(p, personalConversation(p), {
-                type: "invoke",
-                name: "adaptiveCard/action",
-                replyToId: b.replyToId,
-                value: { action: { type: "Action.Execute", ...(b.value ?? {}) }, trigger: "manual" },
-              }),
-            ),
+        case "/_test/invoke": {
+          const r = await post(
+            baseActivity(p, personalConversation(p), {
+              type: "invoke",
+              name: "adaptiveCard/action",
+              replyToId: b.replyToId,
+              value: { action: { type: "Action.Execute", ...(b.value ?? {}) }, trigger: "manual" },
+            }),
           );
+          answered(p, b.replyToId, r);
+          return send(res, 200, r);
+        }
       }
     }
     return send(res, 404, { error: "not found" });

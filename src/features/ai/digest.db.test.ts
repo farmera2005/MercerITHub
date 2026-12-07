@@ -125,6 +125,7 @@ describe("the weekly digest", () => {
         ticketPanel: true,
         kbDrafts: true,
         digest: false,
+        teamsIntake: true,
       }),
     );
     clearSettingsCache();

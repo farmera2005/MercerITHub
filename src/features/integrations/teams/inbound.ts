@@ -3,7 +3,7 @@ import { logger } from "@/server/logger";
 import { redis } from "@/server/queue";
 import { headerRecord } from "./adapter";
 import { TEAMS_MESSAGES_PATH, teamsRuntime } from "./app";
-import { onTeamsMessage } from "./bot";
+import { teamsBot } from "./bot";
 
 /** Requests a minute the endpoint takes before it answers 429 (Teams retries those). */
 const PER_MINUTE = 1200;
@@ -30,7 +30,7 @@ async function withinLimit(): Promise<boolean> {
  */
 export async function handleTeamsRequest(req: Request): Promise<Response> {
   if (!(await withinLimit())) return new Response(null, { status: 429, headers: { "retry-after": "30" } });
-  const runtime = await teamsRuntime(onTeamsMessage).catch((err: unknown) => {
+  const runtime = await teamsRuntime(teamsBot).catch((err: unknown) => {
     logger.error({ err }, "Teams: couldn't start the bot");
     return null;
   });

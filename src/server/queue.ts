@@ -68,6 +68,8 @@ export const queues = {
     description: "Microsoft Teams: messages and cards sent by the bot",
     jobs: {
       test: z.object({ userId: z.uuid() }), // Admin → Teams' "Send me a test message"
+      ticketCard: z.object({ ticketId: z.uuid() }), // a ticket's cards, updated in place
+      ticketReply: z.object({ commentId: z.uuid() }), // IT's public reply, as a message
     },
   },
   maintenance: {

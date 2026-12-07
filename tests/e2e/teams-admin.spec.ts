@@ -131,7 +131,9 @@ test("installing the app reaches IT Hub: people, teams and their channels", asyn
 test("the bot answers people in your organization, and only them", async () => {
   // Riley messages the bot: IT Hub knows them from Teams, and the bot can reach them from now on.
   expect((await control("message", { user: "requester@ithub.test", text: "hi" })).status).toBe(200);
-  expect(await sentTo("requester@ithub.test")).toEqual(["Hi Riley. This is IT Hub: you're connected."]);
+  const [hello, ...more] = await sentTo("requester@ithub.test");
+  expect(hello).toMatch(/^Hi Riley\. Tell me what's wrong/);
+  expect(more).toEqual([]);
   const [riley] = await query<{ teams_used_at: Date | null; refs: string }>(
     `select u.teams_used_at, (select count(*) from teams_conversation_refs r where r.user_id = u.id)::text as refs
      from users u where u.entra_object_id = 'a0000000-0000-4000-8000-000000000002'`,

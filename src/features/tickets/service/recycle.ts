@@ -5,6 +5,7 @@ import { assertCan, can } from "@/server/authz";
 import { db, type Tx } from "@/server/db";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 import { mutate } from "@/server/mutate";
+import { queueTeamsTicketCard } from "@/features/integrations/teams/ticket-hooks";
 import { ticketKey } from "../state-machines";
 
 /**
@@ -35,6 +36,7 @@ export async function deleteTickets(actor: Actor, ids: string[], now = new Date(
         entityId: t.id,
         summary: `Deleted ${ticketKey(t)}: ${t.title}`,
       });
+      queueTeamsTicketCard(t.id); // its Teams cards say it's gone
     }
     return rows.map(ticketKey);
   });
@@ -58,6 +60,7 @@ export async function restoreTicket(actor: Actor, id: string) {
       entityId: id,
       summary: `Restored ${ticketKey(t)}: ${t.title}`,
     });
+    queueTeamsTicketCard(id);
     return ticketKey(t);
   });
 }

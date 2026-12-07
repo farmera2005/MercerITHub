@@ -1,5 +1,6 @@
 import "server-only";
 import { queueTicketCreated, queueTicketResolved, queueTicketSummary } from "@/features/ai/tickets";
+import { queueTeamsItReply, queueTeamsTicketCard } from "@/features/integrations/teams/ticket-hooks";
 import { sanitizeHtml } from "@/features/docs/content/sanitize";
 import type { Level, TicketStatus, TicketType } from "@/generated/prisma/enums";
 import type { Prisma, Ticket } from "@/generated/prisma/client";
@@ -7,7 +8,7 @@ import { systemActor, type Actor } from "@/server/actor";
 import { audit, changedFields } from "@/server/audit";
 import { can, rolesWith, type TicketAccess } from "@/server/authz";
 import { db, type Tx } from "@/server/db";
-import type { z } from "zod";
+import { z } from "zod";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@/server/errors";
 import { logger } from "@/server/logger";
 import { mutate, unchanged } from "@/server/mutate";
@@ -90,7 +91,7 @@ export async function loadForUpdate(
   tx: Tx,
   actor: Actor,
   id: string,
-  action: "ticket.update" | "ticket.reply" | "ticket.note" | "ticket.rate" | "ticket.view",
+  action: "ticket.update" | "ticket.reply" | "ticket.note" | "ticket.rate" | "ticket.confirm" | "ticket.view",
 ) {
   const t = await tx.ticket.findFirst({ where: { id, deletedAt: null }, include: ACCESS_INCLUDE });
   if (!t) throw new NotFoundError("Ticket not found.");
@@ -184,8 +185,8 @@ const textOf = (html: string) => {
 // ─────────────────────────────────────────────── Create
 
 export interface CreateOptions {
-  /** Intake by the system (email): the channel, and the requester the sender resolved to. */
-  channel?: "EMAIL" | "API";
+  /** Intake by the system (email) or the Teams bot: the channel, and the requester the sender resolved to. */
+  channel?: "EMAIL" | "API" | "TEAMS";
   requesterId?: string;
   emailConversationId?: string;
   /** Links the new ticket to another one (a reply to a closed ticket). */
@@ -422,6 +423,7 @@ export async function updateTicket(actor: Actor, raw: UpdateTicketInput, now = n
       summary: `${key} updated`,
       ...diff,
     });
+    queueTeamsTicketCard(t.id); // Phase 4: its cards in Teams chats
     if (next.assigneeId && next.assigneeId !== t.assigneeId) {
       await notify(tx, {
         userIds: [next.assigneeId],
@@ -540,6 +542,7 @@ export async function applyStatus(
     before: { status: from },
     after: { status: to, pendingReason: data.pendingReason, resolutionCode: data.resolutionCode },
   });
+  queueTeamsTicketCard(t.id); // Phase 4: its cards in Teams chats
   const tell = (event: string, title: string, body?: string | null, email?: NotifyInput["email"]) =>
     notify(tx, {
       userIds: [t.requesterId, t.onBehalfOfId],
@@ -660,7 +663,12 @@ async function resolveProblemIncidents(tx: Tx, actor: Actor, problem: Ticket, no
 export async function addComment(
   actor: Actor,
   raw: AddCommentInput & { mentionIds?: string[] },
-  opts: { channel?: "EMAIL" | "PORTAL" | "API"; emailMessageId?: string; graphMessageId?: string; now?: Date } = {},
+  opts: {
+    channel?: "EMAIL" | "PORTAL" | "API" | "TEAMS";
+    emailMessageId?: string;
+    graphMessageId?: string;
+    now?: Date;
+  } = {},
 ): Promise<{ commentId: string; ticketId: string; newTicket?: { id: string; key: string } }> {
   const input = AddCommentInput.parse(raw);
   const now = opts.now ?? new Date();
@@ -691,7 +699,11 @@ export async function addComment(
         serviceId: closed.serviceId,
         attachmentIds: input.attachmentIds,
       },
-      { relatedTo: closed.id, channel: opts.channel === "EMAIL" ? "EMAIL" : undefined, now },
+      {
+        relatedTo: closed.id,
+        channel: opts.channel === "EMAIL" || opts.channel === "TEAMS" ? opts.channel : undefined,
+        now,
+      },
     );
     return { commentId: "", ticketId: created.id, newTicket: { id: created.id, key: created.key } };
   }
@@ -753,6 +765,9 @@ export async function addComment(
       summary: `${isNote ? "Internal note" : "Reply"} on ${key}`,
       after: { commentId: comment.id, attachments: input.attachmentIds.length },
     });
+    // Phase 4: the ticket's cards in Teams chats; IT's public reply also arrives there as a message.
+    queueTeamsTicketCard(t.id);
+    if (!isNote && agent) queueTeamsItReply(t.id, comment.id);
 
     if (isNote) {
       await notify(tx, {
@@ -1119,6 +1134,25 @@ export async function rateTicket(
       summary: `${ticketKey(t)} rated ${input.score}/5`,
       after: { score: input.score },
     });
+    queueTeamsTicketCard(t.id); // Phase 4: its cards in Teams chats
+  });
+}
+
+/**
+ * "It's fixed" (the Teams ticket card): the requester confirms a resolved ticket, which closes it
+ * now instead of after the auto-close days. "Still not working" is a reply, which reopens it.
+ */
+export async function confirmFixed(actor: Actor, raw: { ticketId: string }, now = new Date()) {
+  const { ticketId } = z.object({ ticketId: z.uuid() }).parse(raw);
+  return mutate(actor, async (tx) => {
+    const t = await loadForUpdate(tx, actor, ticketId, "ticket.confirm");
+    if (t.status === "CLOSED") {
+      unchanged();
+      return { status: t.status };
+    }
+    if (!DONE.includes(t.status)) throw new ConflictError("IT hasn't marked it fixed yet.");
+    await applyStatus(tx, actor, t, { status: "CLOSED" }, now, { reason: "the requester confirmed it's fixed" });
+    return { status: "CLOSED" as const };
   });
 }
 

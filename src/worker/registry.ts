@@ -19,6 +19,7 @@ import { onTicketCreated, onTicketResolved, onTicketSummary } from "@/features/a
 import { sendDigest } from "@/features/ai/digest";
 import { runEvaluation } from "@/features/ai/evaluation";
 import { sendTestMessage } from "@/features/integrations/teams/send";
+import { sendItReply, updateTicketCards } from "@/features/integrations/teams/ticket-cards";
 
 export { schedules, SCHEDULE_TIMEZONE, type Schedule } from "@/server/schedules";
 
@@ -73,6 +74,8 @@ export const processors: { [Q in QueueName]?: { [J in JobName<Q>]?: Processor } 
   },
   teams: {
     test: (job) => sendTestMessage((job.data as { userId: string }).userId),
+    ticketCard: (job) => updateTicketCards((job.data as { ticketId: string }).ticketId),
+    ticketReply: (job) => sendItReply((job.data as { commentId: string }).commentId),
   },
   email: {
     poll: () => pollMailbox(),
