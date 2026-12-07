@@ -175,6 +175,7 @@ model User {
   managerId        String?   @map("manager_id") @db.Uuid
   lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz(3)
   lastSyncedAt     DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  teamsUsedAt      DateTime? @map("teams_used_at") @db.Timestamptz(3) // first used the bot or the tab: Teams notifications on by default (PLAN §13.1 F)
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -228,6 +229,7 @@ model User {
   evalReviews         EvalQuestion[]           @relation("EvalQuestionReviewer")
   evalTickets         EvalTicket[]             @relation("EvalTicketCreator")
   evalRuns            EvalRun[]                @relation("EvalRunStarter")
+  teamsConversations  TeamsConversationRef[]
 
   @@index([managerId])
   @@index([siteId])
@@ -589,11 +591,12 @@ model Site {
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  division   Division? @relation(fields: [divisionId], references: [id])
+  division   Division?            @relation(fields: [divisionId], references: [id])
   users      User[]
-  calendarId String?   @map("calendar_id") @db.Uuid // business hours override [P2]
-  calendar   Calendar? @relation(fields: [calendarId], references: [id])
+  calendarId String?              @map("calendar_id") @db.Uuid // business hours override [P2]
+  calendar   Calendar?            @relation(fields: [calendarId], references: [id])
   tickets    Ticket[]
+  changes    ChangeAffectedSite[]
 
   @@map("sites")
 }
@@ -734,6 +737,7 @@ model Page {
   aiCalls             AiCallLog[]
   evalQuestions       EvalQuestion[]
   evalTickets         EvalTicket[]
+  knownErrorFor       ProblemDetails[]
 
   @@unique([bookId, slug])
   @@index([chapterId])
@@ -1206,10 +1210,12 @@ model Service {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  ownerGroup   Group?        @relation(fields: [ownerGroupId], references: [id])
-  ownerUser    User?         @relation("ServiceOwner", fields: [ownerUserId], references: [id])
+  ownerGroup   Group?                  @relation(fields: [ownerGroupId], references: [id])
+  ownerUser    User?                   @relation("ServiceOwner", fields: [ownerUserId], references: [id])
   tickets      Ticket[]
   catalogItems CatalogItem[]
+  changes      ChangeAffectedService[]
+  blackouts    BlackoutWindowService[]
 
   @@map("services")
 }
@@ -1306,25 +1312,28 @@ model Ticket {
   mergedInto      Ticket?      @relation("TicketMerge", fields: [mergedIntoId], references: [id])
   mergedFrom      Ticket[]     @relation("TicketMerge")
 
-  comments      TicketComment[]
-  linksOut      TicketLink[]        @relation("TicketLinkFrom")
-  linksIn       TicketLink[]        @relation("TicketLinkTo")
-  pageLinks     TicketPageLink[]
-  participants  TicketParticipant[]
-  tasks         TicketTask[]
-  timeEntries   TimeEntry[]
-  approvals     Approval[]
-  slas          TicketSla[]
-  slaEvents     SlaEvent[]
-  attachments   Attachment[]
-  taggings      Tagging[]
-  emails        EmailMessage[]
-  notifications Notification[]
-  deflection    Deflection[]
-  askQuestions  AskQuestion[]
-  knowledge     TicketKnowledge?
-  aiSuggestions AiSuggestion[]
-  aiCalls       AiCallLog[]
+  comments       TicketComment[]
+  linksOut       TicketLink[]        @relation("TicketLinkFrom")
+  linksIn        TicketLink[]        @relation("TicketLinkTo")
+  pageLinks      TicketPageLink[]
+  participants   TicketParticipant[]
+  tasks          TicketTask[]
+  timeEntries    TimeEntry[]
+  approvals      Approval[]
+  slas           TicketSla[]
+  slaEvents      SlaEvent[]
+  attachments    Attachment[]
+  taggings       Tagging[]
+  emails         EmailMessage[]
+  notifications  Notification[]
+  deflection     Deflection[]
+  askQuestions   AskQuestion[]
+  knowledge      TicketKnowledge?
+  aiSuggestions  AiSuggestion[]
+  aiCalls        AiCallLog[]
+  problemDetails ProblemDetails?
+  changeDetails  ChangeDetails?
+  teamsCards     TeamsCard[]
 
   @@unique([type, number])
   @@index([status, assignmentGroupId])
@@ -1593,10 +1602,11 @@ model Approval {
   createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  ticket    Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  approver  User?  @relation("ApprovalApprover", fields: [approverId], references: [id])
-  decidedBy User?  @relation("ApprovalDecider", fields: [decidedById], references: [id])
-  group     Group? @relation(fields: [groupId], references: [id])
+  ticket     Ticket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  approver   User?       @relation("ApprovalApprover", fields: [approverId], references: [id])
+  decidedBy  User?       @relation("ApprovalDecider", fields: [decidedById], references: [id])
+  group      Group?      @relation(fields: [groupId], references: [id])
+  teamsCards TeamsCard[]
 
   @@index([ticketId, step])
   @@index([approverId, status])
@@ -2142,4 +2152,188 @@ model EvalResult {
 
   @@index([runId])
   @@map("eval_results")
+}
+
+// ─────────────────────────────────────────────── Phase 4: problems, changes, Teams (PLAN.md §13)
+
+enum ChangeType {
+  STANDARD
+  NORMAL
+  EMERGENCY
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ChangeOutcome {
+  SUCCESSFUL
+  FAILED
+  BACKED_OUT
+}
+
+/// What a card IT Hub sent to Teams shows, so it can be updated in place.
+enum TeamsCardKind {
+  TICKET // the requester's ticket card in their chat with the bot
+  APPROVAL // an approval card sent to an approver
+  IT_CHANNEL // a P1/P2 post in the IT channel
+  MAJOR_INCIDENT // the major-incident post in the announcements channel
+}
+
+model ProblemDetails {
+  ticketId         String    @id @map("ticket_id") @db.Uuid
+  rootCause        String?   @map("root_cause")
+  workaround       String?
+  knownErrorPageId String?   @map("known_error_page_id") @db.Uuid
+  knownErrorAt     DateTime? @map("known_error_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket         Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  knownErrorPage Page?  @relation(fields: [knownErrorPageId], references: [id])
+
+  @@map("problem_details")
+}
+
+model ChangeDetails {
+  ticketId           String         @id @map("ticket_id") @db.Uuid
+  changeType         ChangeType     @map("change_type")
+  standardTemplateId String?        @map("standard_template_id") @db.Uuid
+  reason             String
+  riskAnswers        Json?          @map("risk_answers")
+  riskScore          Int?           @map("risk_score")
+  riskLevel          RiskLevel?     @map("risk_level")
+  impactDescription  String?        @map("impact_description")
+  implementationPlan String?        @map("implementation_plan")
+  testPlan           String?        @map("test_plan")
+  backoutPlan        String?        @map("backout_plan")
+  plannedStart       DateTime?      @map("planned_start") @db.Timestamptz(3)
+  plannedEnd         DateTime?      @map("planned_end") @db.Timestamptz(3)
+  actualStart        DateTime?      @map("actual_start") @db.Timestamptz(3)
+  actualEnd          DateTime?      @map("actual_end") @db.Timestamptz(3)
+  outcome            ChangeOutcome?
+  pirRequired        Boolean        @default(false) @map("pir_required") // forced true for EMERGENCY
+  pirNotes           String?        @map("pir_notes")
+  pirCompletedAt     DateTime?      @map("pir_completed_at") @db.Timestamptz(3)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  ticket           Ticket                  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  standardTemplate StandardChangeTemplate? @relation(fields: [standardTemplateId], references: [id])
+  services         ChangeAffectedService[]
+  sites            ChangeAffectedSite[]
+
+  @@index([plannedStart, plannedEnd])
+  @@map("change_details")
+}
+
+model ChangeAffectedService {
+  changeId  String   @map("change_id") @db.Uuid
+  serviceId String   @map("service_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  change  ChangeDetails @relation(fields: [changeId], references: [ticketId], onDelete: Cascade)
+  service Service       @relation(fields: [serviceId], references: [id])
+
+  @@id([changeId, serviceId])
+  @@map("change_affected_services")
+}
+
+model ChangeAffectedSite {
+  changeId  String   @map("change_id") @db.Uuid
+  siteId    String   @map("site_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  change ChangeDetails @relation(fields: [changeId], references: [ticketId], onDelete: Cascade)
+  site   Site          @relation(fields: [siteId], references: [id])
+
+  @@id([changeId, siteId])
+  @@map("change_affected_sites")
+}
+
+model StandardChangeTemplate {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  name         String
+  description  String?
+  defaults     Json // pre-filled ChangeDetails fields and tasks
+  isActive     Boolean   @default(true) @map("is_active")
+  approvedById String?   @map("approved_by_id") @db.Uuid
+  approvedAt   DateTime? @map("approved_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  changes ChangeDetails[]
+
+  @@map("standard_change_templates")
+}
+
+model BlackoutWindow {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String // e.g. "Fall harvest"
+  startsAt  DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt    DateTime @map("ends_at") @db.Timestamptz(3)
+  blocking  Boolean  @default(false) // false = warn only
+  reason    String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  services BlackoutWindowService[] // empty = all services
+
+  @@index([startsAt, endsAt])
+  @@map("blackout_windows")
+}
+
+model BlackoutWindowService {
+  blackoutId String   @map("blackout_id") @db.Uuid
+  serviceId  String   @map("service_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  blackout BlackoutWindow @relation(fields: [blackoutId], references: [id], onDelete: Cascade)
+  service  Service        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([blackoutId, serviceId])
+  @@map("blackout_window_services")
+}
+
+model TeamsConversationRef {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String?   @map("user_id") @db.Uuid // personal chat
+  channelKey     String?   @unique @map("channel_key") // team/channel for P1/P2 posts
+  conversationId String    @map("conversation_id")
+  reference      Json
+  lastUsedAt     DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user  User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards TeamsCard[]
+
+  @@index([userId])
+  @@map("teams_conversation_refs")
+}
+
+/// A card IT Hub posted in Teams and may update later (PLAN.md §13.2).
+model TeamsCard {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  kind           TeamsCardKind
+  conversationId String        @map("conversation_id") @db.Uuid // the teams_conversation_refs row it was sent to
+  activityId     String        @map("activity_id") // Teams' ID for the message, to update it
+  ticketId       String?       @map("ticket_id") @db.Uuid
+  approvalId     String?       @map("approval_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation TeamsConversationRef @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  ticket       Ticket?              @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  approval     Approval?            @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+  @@index([approvalId])
+  @@index([conversationId])
+  @@map("teams_cards")
 }

@@ -569,6 +569,13 @@ enum ChangeOutcome {
   BACKED_OUT
 }
 
+enum TeamsCardKind {
+  TICKET // the requester's ticket card in their chat with the bot
+  APPROVAL // an approval card sent to an approver
+  IT_CHANNEL // a P1/P2 post in the IT channel
+  MAJOR_INCIDENT // the major-incident post in the announcements channel
+}
+
 enum SlaKind {
   RESPONSE
   RESOLUTION
@@ -680,6 +687,7 @@ model User {
   managerId        String?   @map("manager_id") @db.Uuid
   lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz(3)
   lastSyncedAt     DateTime? @map("last_synced_at") @db.Timestamptz(3)
+  teamsUsedAt      DateTime? @map("teams_used_at") @db.Timestamptz(3) // first used the bot or the tab [P4]
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2241,10 +2249,32 @@ model TeamsConversationRef {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user  User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cards TeamsCard[]
 
   @@index([userId])
   @@map("teams_conversation_refs")
+}
+
+// A card IT Hub posted in Teams and may update later (§13.2). [P4]
+model TeamsCard {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  kind           TeamsCardKind
+  conversationId String        @map("conversation_id") @db.Uuid // the teams_conversation_refs row it was sent to
+  activityId     String        @map("activity_id") // Teams' ID for the message, to update it
+  ticketId       String?       @map("ticket_id") @db.Uuid
+  approvalId     String?       @map("approval_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation TeamsConversationRef @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  ticket       Ticket?              @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  approval     Approval?            @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+  @@index([approvalId])
+  @@index([conversationId])
+  @@map("teams_cards")
 }
 
 // Portal "Describe your problem" outcomes (deflection metric).
@@ -3165,13 +3195,13 @@ Open items answered: the change approval group is a directory group chosen in Ad
 
 **Settings** (`src/server/settings.ts`): `teams.enabled`, `teams.botAppId`, `teams.itChannel`, `teams.announcementsChannel`; `changes.approvalGroupId`, `changes.riskQuestions` (questions, answers and their points, and the Low/Medium/High thresholds), `problems.knownErrorBookId`. Stored secret: `teams_bot_client_secret`.
 
-**Schema.** The Phase 4 models already in §6 (`problem_details`, `change_details`, `change_affected_services`, `change_affected_sites`, `standard_change_templates`, `blackout_windows`, `blackout_window_services`, `teams_conversation_refs`), plus `teams_cards`. The state machines for problems and changes go in `state-machines.ts`, unit tested like the others.
+**Schema.** The Phase 4 models already in §6 (`problem_details`, `change_details`, `change_affected_services`, `change_affected_sites`, `standard_change_templates`, `blackout_windows`, `blackout_window_services`, `teams_conversation_refs`), plus `teams_cards` and `users.teams_used_at` (when the person first used the bot or the tab, for proposal F's default). Hand-written constraints are in `prisma/sql/0005_p4_problems_changes_teams.sql` (window order, an Emergency change always needs a review, one target per conversation reference and card, one card per ticket or approval per conversation). The state machines for problems and changes go in `state-machines.ts`, unit tested like the others: `changeMoves()` narrows the change machine by type (a Standard change goes straight to Scheduled, the others through approval, which alone decides Approved or Rejected) and sends a change that needs a review through Review; Implementing ends Closed (successful), Failed or Backed out. A change needs its window before it goes for approval, so an approved change always moves to Scheduled. Deciding an approval and seeing the calendar are `can()` checks on the resource (`approval.decide`, `changes.viewCalendar`): nobody decides an approval for a change they raised or implement, override or not.
 
 ### 13.3 Checklist
 
 #### 13.3.1 Foundations
-- [ ] Migration: the Phase 4 models and `teams_cards`; `pnpm db:check-drift` clean.
-- [ ] Problem and change state machines with unit tests; settings, the stored secret, `can()` actions with authz tests.
+- [x] Migration: the Phase 4 models and `teams_cards`; `pnpm db:check-drift` clean.
+- [x] Problem and change state machines with unit tests; settings, the stored secret, `can()` actions with authz tests.
 
 #### 13.3.2 Problems
 - [ ] Service and ticket page: root cause, workaround, linked incidents; Create problem from the queue and from the digest.

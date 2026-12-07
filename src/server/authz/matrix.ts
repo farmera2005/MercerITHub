@@ -43,6 +43,10 @@ export const SYSTEM_ACTIONS = [
   "ai.docGaps", // the Doc gaps report
   "ai.evaluation", // Admin → AI → Evaluation: the evaluation set and runs
   "ai.configure", // Admin → AI: keys, switches, models, prices, budget, usage
+  // Phase 4 (PLAN.md §13.1 J). Agents work problems and changes with tickets.work; deciding a
+  // change's approval and seeing the change calendar are checked per resource (authz/approvals.ts).
+  "changes.configure", // Admin → Changes: approval group, risk questions, Standard templates, blackout windows, Known errors book
+  "teams.configure", // Admin → Teams: the bot, the app package, sign-on for the tab, channels
 ] as const;
 
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];

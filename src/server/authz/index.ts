@@ -3,12 +3,21 @@ import type { EntityType } from "@/generated/prisma/enums";
 import type { Actor } from "../actor";
 import { db, type Tx } from "../db";
 import { ForbiddenError, NotFoundError } from "../errors";
+import {
+  approvalAllows,
+  calendarAllows,
+  type ApprovalAccess,
+  type ApprovalAction,
+  type ChangeCalendarAccess,
+  type ChangeCalendarAction,
+} from "./approvals";
 import { roleAllows, type SystemAction } from "./matrix";
 import { ticketAllows, type TicketAccess, type TicketAction } from "./tickets";
 
 export type { SystemAction } from "./matrix";
 export { rolesWith } from "./matrix";
 export { ticketScope, type TicketAccess, type TicketAction } from "./tickets";
+export type { ApprovalAccess, ApprovalAction, ChangeCalendarAccess, ChangeCalendarAction } from "./approvals";
 
 /** Content actions on shelves, books, chapters and pages. */
 export type DocAction = "view" | "create" | "update" | "delete";
@@ -31,9 +40,17 @@ const COLUMN: Record<DocAction, "canView" | "canCreate" | "canUpdate" | "canDele
  *   (defaults + overrides + inheritance, decision 14), OR-ed across the actor's roles and groups.
  * - `can(actor, "ticket.reply", { type: "TICKET", requesterId, ... })`: tickets (authz/tickets.ts,
  *   synchronous); `ticketScope(actor)` filters lists the same way.
+ * - `can(actor, "approval.decide", { type: "APPROVAL", ... })` and
+ *   `can(actor, "changes.viewCalendar", { type: "CHANGE_CALENDAR", ... })`: authz/approvals.ts.
  */
 export function can(actor: Actor | null | undefined, action: SystemAction): boolean;
 export function can(actor: Actor | null | undefined, action: TicketAction, resource: TicketAccess): boolean;
+export function can(actor: Actor | null | undefined, action: ApprovalAction, resource: ApprovalAccess): boolean;
+export function can(
+  actor: Actor | null | undefined,
+  action: ChangeCalendarAction,
+  resource: ChangeCalendarAccess,
+): boolean;
 export function can(
   actor: Actor | null | undefined,
   action: DocAction,
@@ -42,12 +59,14 @@ export function can(
 ): Promise<boolean>;
 export function can(
   actor: Actor | null | undefined,
-  action: SystemAction | DocAction | TicketAction,
-  resource?: DocRef | TicketAccess,
+  action: SystemAction | DocAction | TicketAction | ApprovalAction | ChangeCalendarAction,
+  resource?: DocRef | TicketAccess | ApprovalAccess | ChangeCalendarAccess,
   client?: Tx,
 ): boolean | Promise<boolean> {
   if (!resource) return !!actor && roleAllows(actor.roles, action as SystemAction);
   if (resource.type === "TICKET") return ticketAllows(actor, action as TicketAction, resource);
+  if (resource.type === "APPROVAL") return approvalAllows(actor, action as ApprovalAction, resource);
+  if (resource.type === "CHANGE_CALENDAR") return calendarAllows(actor, action as ChangeCalendarAction, resource);
   if (!actor) return Promise.resolve(false);
   return (client ?? db).resolvedPermission
     .findFirst({

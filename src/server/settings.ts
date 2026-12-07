@@ -43,6 +43,93 @@ export const ninjaOneUrl = z
     /^(?:https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}|http:\/\/(?:localhost|127\.0\.0\.1))(?::\d{1,5})?$/,
     "Enter the address you sign in to NinjaOne at, like https://app.ninjarmm.com.",
   );
+/** A Teams channel IT Hub posts to: its key among the teams the app is in, or "" for none. */
+const teamsChannel = z.string().trim().max(500);
+
+const riskAnswer = z.object({
+  label: z.string().trim().min(1, "Every answer needs words.").max(200),
+  points: z.number().int().min(0).max(20),
+});
+/**
+ * The change risk questionnaire (PLAN.md §13.1 H): each answer adds points; the total gives
+ * Low, Medium (from `mediumFrom`) or High (from `highFrom`). Admin → Changes edits it.
+ */
+export const riskQuestionnaire = z
+  .object({
+    questions: z
+      .array(
+        z.object({
+          id: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+          text: z.string().trim().min(3, "Every question needs words.").max(300),
+          answers: z.array(riskAnswer).min(2, "Give each question at least two answers.").max(6),
+        }),
+      )
+      .min(1)
+      .max(10),
+    mediumFrom: z.number().int().min(1).max(200),
+    highFrom: z.number().int().min(1).max(200),
+  })
+  .refine((q) => q.mediumFrom < q.highFrom, { message: "High must start above Medium.", path: ["highFrom"] })
+  .refine((q) => new Set(q.questions.map((x) => x.id)).size === q.questions.length, {
+    message: "Two questions have the same ID.",
+    path: ["questions"],
+  });
+export type RiskQuestionnaire = z.output<typeof riskQuestionnaire>;
+
+/** The five questions a new install starts with. */
+export const DEFAULT_RISK_QUESTIONNAIRE: RiskQuestionnaire = {
+  questions: [
+    {
+      id: "reach",
+      text: "Who would notice if this change went wrong?",
+      answers: [
+        { label: "Nobody, or one person", points: 0 },
+        { label: "One team or one site", points: 2 },
+        { label: "Several sites", points: 4 },
+        { label: "Everyone", points: 6 },
+      ],
+    },
+    {
+      id: "service",
+      text: "Does it affect a service people need to do their work?",
+      answers: [
+        { label: "No", points: 0 },
+        { label: "Yes, and there's a workaround while it's down", points: 2 },
+        { label: "Yes, with no workaround", points: 4 },
+      ],
+    },
+    {
+      id: "familiar",
+      text: "Have we made this change before?",
+      answers: [
+        { label: "Yes, many times", points: 0 },
+        { label: "Once or twice", points: 1 },
+        { label: "Never", points: 3 },
+      ],
+    },
+    {
+      id: "tested",
+      text: "Has it been tested?",
+      answers: [
+        { label: "Yes, somewhere other than production", points: 0 },
+        { label: "Partly", points: 2 },
+        { label: "No", points: 3 },
+      ],
+    },
+    {
+      id: "backout",
+      text: "How hard is it to back out?",
+      answers: [
+        { label: "Quick and simple", points: 0 },
+        { label: "It takes a while", points: 2 },
+        { label: "It can't be backed out", points: 4 },
+      ],
+    },
+  ],
+  mediumFrom: 6,
+  highFrom: 12,
+};
+
 const cidr = z
   .string()
   .trim()
@@ -261,6 +348,21 @@ export const settingDefinitions = {
   /** Triage may set the category by itself at or above this confidence (spec); off at first (decision 40). */
   "ai.autoApplyCategory": { schema: z.boolean(), default: false },
   "ai.autoApplyThreshold": { schema: z.number().min(0.5).max(1), default: 0.9 },
+  // Microsoft Teams (PLAN.md §13). Admin → Teams.
+  /** On once the bot's app ID and secret pass the check; nothing is sent to Teams before. */
+  "teams.enabled": { schema: z.boolean(), default: false },
+  /** The bot's app (client) ID from its registration (single-tenant, proposal A). */
+  "teams.botAppId": { schema: optionalGuid, default: "" },
+  /** A card for each new P1/P2 incident (proposal F). */
+  "teams.itChannel": { schema: teamsChannel, default: "" },
+  /** The major-incident broadcast (proposal F). */
+  "teams.announcementsChannel": { schema: teamsChannel, default: "" },
+  // Changes and problems (PLAN.md §13.1 G–I). Admin → Changes.
+  /** The directory group whose members approve changes (decision 48). Until set, changes can't go for approval. */
+  "changes.approvalGroupId": { schema: optionalGuid, default: "" },
+  "changes.riskQuestions": { schema: riskQuestionnaire, default: DEFAULT_RISK_QUESTIONNAIRE },
+  /** Where Known error pages go; "" = the "Known errors" book IT Hub creates for IT staff. */
+  "problems.knownErrorBookId": { schema: optionalGuid, default: "" },
 } as const;
 
 export type SettingKey = keyof typeof settingDefinitions;

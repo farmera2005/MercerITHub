@@ -308,11 +308,7 @@ export const DecideInput = z.object({
 
 /** Whether the actor may decide this approval (named, a member of its group, or an override). */
 export function mayDecide(actor: Actor, a: { approverId: string | null; groupId: string | null }) {
-  return (
-    (!!a.approverId && a.approverId === actor.userId) ||
-    (!!a.groupId && actor.groupIds.includes(a.groupId)) ||
-    can(actor, "approvals.override")
-  );
+  return can(actor, "approval.decide", { type: "APPROVAL", approverId: a.approverId, groupId: a.groupId });
 }
 
 export async function decideApproval(actor: Actor, raw: z.input<typeof DecideInput>, now = new Date()) {

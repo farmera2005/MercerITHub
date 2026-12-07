@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   canMove,
+  CHANGE_OUTCOME_BY_STATUS,
+  changeMoves,
   isFinal,
   isOpen,
   nextStatuses,
@@ -47,6 +49,81 @@ describe("service request status flow", () => {
   it("can wait on the requester while it's being fulfilled", () => {
     expect(canMove("SERVICE_REQUEST", "FULFILLING", "PENDING")).toBe(true);
     expect(canMove("SERVICE_REQUEST", "PENDING", "FULFILLING")).toBe(true);
+  });
+});
+
+describe("problem status flow", () => {
+  it("follows New > Investigating > Known error > Resolved > Closed, or Cancelled", () => {
+    expect(canMove("PROBLEM", "NEW", "INVESTIGATING")).toBe(true);
+    expect(canMove("PROBLEM", "INVESTIGATING", "KNOWN_ERROR")).toBe(true);
+    expect(canMove("PROBLEM", "KNOWN_ERROR", "RESOLVED")).toBe(true);
+    expect(canMove("PROBLEM", "RESOLVED", "CLOSED")).toBe(true);
+    expect(canMove("PROBLEM", "INVESTIGATING", "CANCELLED")).toBe(true);
+    expect(statusesOf("PROBLEM")).toEqual(["NEW", "INVESTIGATING", "KNOWN_ERROR", "RESOLVED", "CLOSED", "CANCELLED"]);
+  });
+
+  it("goes back to Investigating when it comes back, and has no incident or change statuses", () => {
+    expect(canMove("PROBLEM", "RESOLVED", "INVESTIGATING")).toBe(true);
+    expect(canMove("PROBLEM", "NEW", "CLOSED")).toBe(false);
+    expect(canMove("PROBLEM", "NEW", "IN_PROGRESS")).toBe(false);
+    expect(nextStatuses("PROBLEM", "CLOSED")).toEqual([]);
+    expect(nextStatuses("PROBLEM", "CANCELLED")).toEqual([]);
+  });
+});
+
+describe("change status flow", () => {
+  it("follows Draft > Assessment > Awaiting approval > Scheduled > Implementing > Review > Closed", () => {
+    for (const [from, to] of [
+      ["DRAFT", "ASSESSMENT"],
+      ["ASSESSMENT", "AWAITING_APPROVAL"],
+      ["AWAITING_APPROVAL", "SCHEDULED"],
+      ["SCHEDULED", "IMPLEMENTING"],
+      ["IMPLEMENTING", "REVIEW"],
+      ["REVIEW", "CLOSED"],
+    ] as const)
+      expect(canMove("CHANGE", from, to), `${from} > ${to}`).toBe(true);
+  });
+
+  it("ends Rejected, Failed, Backed out or Cancelled, and those are final", () => {
+    expect(canMove("CHANGE", "AWAITING_APPROVAL", "REJECTED")).toBe(true);
+    expect(canMove("CHANGE", "IMPLEMENTING", "FAILED")).toBe(true);
+    expect(canMove("CHANGE", "REVIEW", "BACKED_OUT")).toBe(true);
+    expect(canMove("CHANGE", "SCHEDULED", "CANCELLED")).toBe(true);
+    for (const s of ["CLOSED", "REJECTED", "FAILED", "BACKED_OUT", "CANCELLED"] as const) {
+      expect(nextStatuses("CHANGE", s)).toEqual([]);
+      expect(isFinal(s)).toBe(true);
+    }
+    expect(canMove("CHANGE", "IMPLEMENTING", "CANCELLED")).toBe(false); // it started: say how it went
+    expect(canMove("CHANGE", "DRAFT", "IMPLEMENTING")).toBe(false);
+    expect(CHANGE_OUTCOME_BY_STATUS).toEqual({ CLOSED: "SUCCESSFUL", FAILED: "FAILED", BACKED_OUT: "BACKED_OUT" });
+  });
+
+  it("a Normal change goes through approval: never straight to Scheduled, and approval decides by itself", () => {
+    const opts = { reviewRequired: false };
+    expect(changeMoves("NORMAL", "DRAFT", opts)).toEqual(["ASSESSMENT", "AWAITING_APPROVAL", "CANCELLED"]);
+    expect(changeMoves("NORMAL", "ASSESSMENT", opts)).toEqual(["DRAFT", "AWAITING_APPROVAL", "CANCELLED"]);
+    // Approve and Reject are the approval's; by hand it can only be withdrawn or cancelled.
+    expect(changeMoves("NORMAL", "AWAITING_APPROVAL", opts)).toEqual(["ASSESSMENT", "CANCELLED"]);
+    // Replanning a scheduled change sends it back for approval.
+    expect(changeMoves("NORMAL", "SCHEDULED", opts)).toEqual(["IMPLEMENTING", "ASSESSMENT", "CANCELLED"]);
+    expect(changeMoves("NORMAL", "IMPLEMENTING", opts)).toEqual(["REVIEW", "CLOSED", "FAILED", "BACKED_OUT"]);
+  });
+
+  it("a Standard change is pre-approved: straight to Scheduled, never to approval", () => {
+    const opts = { reviewRequired: false };
+    expect(changeMoves("STANDARD", "DRAFT", opts)).toEqual(["ASSESSMENT", "SCHEDULED", "CANCELLED"]);
+    expect(changeMoves("STANDARD", "ASSESSMENT", opts)).toEqual(["DRAFT", "SCHEDULED", "CANCELLED"]);
+  });
+
+  it("an Emergency change, or any change that needs a review, goes through Review before it ends", () => {
+    expect(changeMoves("EMERGENCY", "IMPLEMENTING", { reviewRequired: false })).toEqual(["REVIEW"]);
+    expect(changeMoves("NORMAL", "IMPLEMENTING", { reviewRequired: true })).toEqual(["REVIEW"]);
+    expect(changeMoves("EMERGENCY", "REVIEW", { reviewRequired: true })).toEqual(["CLOSED", "FAILED", "BACKED_OUT"]);
+    expect(changeMoves("EMERGENCY", "DRAFT", { reviewRequired: true })).toEqual([
+      "ASSESSMENT",
+      "AWAITING_APPROVAL",
+      "CANCELLED",
+    ]);
   });
 });
 

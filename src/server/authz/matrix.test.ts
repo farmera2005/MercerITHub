@@ -71,6 +71,15 @@ describe("can() — system actions", () => {
     expect(can(actor("ADMIN"), "ai.configure")).toBe(true);
   });
 
+  it("leaves Admin → Changes and Admin → Teams to Admins (PLAN §13.1 J)", () => {
+    for (const a of [actor(), actor("APPROVER"), actor("AGENT"), actor("KNOWLEDGE_MANAGER")]) {
+      expect(can(a, "changes.configure")).toBe(false);
+      expect(can(a, "teams.configure")).toBe(false);
+    }
+    expect(can(actor("ADMIN"), "changes.configure")).toBe(true);
+    expect(can(actor("ADMIN"), "teams.configure")).toBe(true);
+  });
+
   it("gives admins everything", () => {
     const admin = actor("ADMIN");
     expect(can(admin, "admin.audit")).toBe(true);

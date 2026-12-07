@@ -27,6 +27,8 @@ export const STORED_SECRET_NAMES = [
   "cloudflare_tunnel_token",
   // NinjaOne's API app (decision 45): the client secret of the machine-to-machine app.
   "ninjaone_client_secret",
+  // The Teams bot's client secret (PLAN.md §13.1 A), from its registration in the Developer Portal or Azure.
+  "teams_bot_client_secret",
 ] as const;
 export type StoredSecretName = (typeof STORED_SECRET_NAMES)[number];
 
