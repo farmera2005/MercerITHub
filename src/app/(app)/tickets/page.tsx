@@ -33,6 +33,9 @@ export default async function TicketsPage({ searchParams }: PageProps<"/tickets"
     page: one("page"),
   });
   const filter = parsed.success ? parsed.data : TicketFilter.parse({});
+  const canDelete = can(actor, "tickets.delete");
+  // After "Delete ticket" on a ticket page (Admins): where it went.
+  const deleted = canDelete && /^[A-Z]{2,5}-\d{6}$/.test(one("deleted") ?? "") ? one("deleted") : undefined;
   const [list, counts, saved, agents, groups, review] = await Promise.all([
     listTickets(actor, filter),
     queueCounts(actor),
@@ -127,8 +130,18 @@ export default async function TicketsPage({ searchParams }: PageProps<"/tickets"
                   : "All tickets"}
           <span className="text-muted-foreground ml-2 text-sm font-normal">{list.total}</span>
         </h1>
+        {deleted && (
+          <p className="bg-muted rounded-md px-3 py-2 text-sm" role="status" data-testid="ticket-deleted">
+            {deleted} is in the{" "}
+            <Link className="underline" href="/admin/recycle-bin">
+              recycle bin
+            </Link>
+            . It can be restored for 30 days.
+          </p>
+        )}
         <QueueFilters canShare={can(actor, "tickets.manageSharedFilters")} />
         <QueueTable
+          canDelete={canDelete}
           agents={agents}
           groups={groups.filter((g) => g.isActive).map((g) => ({ id: g.id, name: g.name }))}
           rows={list.rows.map((r) => ({

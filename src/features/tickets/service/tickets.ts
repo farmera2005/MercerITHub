@@ -1031,36 +1031,6 @@ export async function rateTicket(
   });
 }
 
-export async function deleteTicket(actor: Actor, id: string, now = new Date()) {
-  if (!can(actor, "tickets.delete")) throw new ForbiddenError();
-  return mutate(actor, async (tx) => {
-    const t = await tx.ticket.findFirst({ where: { id, deletedAt: null } });
-    if (!t) throw new NotFoundError("Ticket not found.");
-    await tx.ticket.update({ where: { id }, data: { deletedAt: now, deletedById: actor.userId } });
-    await audit(tx, {
-      action: "ticket.delete",
-      entityType: "ticket",
-      entityId: id,
-      summary: `Deleted ${ticketKey(t)}: ${t.title}`,
-    });
-  });
-}
-
-export async function restoreTicket(actor: Actor, id: string) {
-  if (!can(actor, "tickets.delete")) throw new ForbiddenError();
-  return mutate(actor, async (tx) => {
-    const t = await tx.ticket.findFirst({ where: { id, deletedAt: { not: null } } });
-    if (!t) throw new NotFoundError("Ticket not found in the recycle bin.");
-    await tx.ticket.update({ where: { id }, data: { deletedAt: null, deletedById: null } });
-    await audit(tx, {
-      action: "ticket.restore",
-      entityType: "ticket",
-      entityId: id,
-      summary: `Restored ${ticketKey(t)}`,
-    });
-  });
-}
-
 // ─────────────────────────────────────────────── Auto-close (worker)
 
 /**

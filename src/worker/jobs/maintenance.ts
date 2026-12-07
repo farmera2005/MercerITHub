@@ -1,3 +1,4 @@
+import { purgeTickets } from "@/features/tickets/service/recycle";
 import { systemActor } from "@/server/actor";
 import { recomputeResolvedPermissions, type RecomputeResult } from "@/server/authz/resolved-permissions";
 import { db } from "@/server/db";
@@ -48,12 +49,15 @@ export async function verifyPermissions(): Promise<RecomputeResult> {
 }
 
 /**
- * Permanently deletes docs that have been in the recycle bin for more than 30 days
+ * Permanently deletes docs and tickets that have been in the recycle bin for more than 30 days
  * (decision 12d). Revisions, blocks, links, drafts and attachment rows go with their page;
- * attachment files are removed by the files job (§7.8).
+ * comments, emails and links with their ticket (purgeTickets); attachment files are removed by
+ * the files job (§7.8).
  */
-export async function purgeRecycleBin(): Promise<{ pages: number; chapters: number; books: number; shelves: number }> {
-  const cutoff = new Date(Date.now() - 30 * 86400_000);
+export async function purgeRecycleBin(
+  now = new Date(),
+): Promise<{ pages: number; chapters: number; books: number; shelves: number; tickets: number }> {
+  const cutoff = new Date(now.getTime() - 30 * 86400_000);
   return mutate(
     systemActor(),
     async (tx) => {
@@ -77,7 +81,14 @@ export async function purgeRecycleBin(): Promise<{ pages: number; chapters: numb
         where: { deletedAt: { lt: cutoff }, chapters: { none: {} }, pages: { none: {} } },
       });
       const shelves = await tx.shelf.deleteMany({ where: { deletedAt: { lt: cutoff } } });
-      const result = { pages: pageIds.length, chapters: chapters.count, books: books.count, shelves: shelves.count };
+      const tickets = await purgeTickets(tx, cutoff);
+      const result = {
+        pages: pageIds.length,
+        chapters: chapters.count,
+        books: books.count,
+        shelves: shelves.count,
+        tickets,
+      };
       await audit(tx, { action: "recycle_bin.purge", entityType: "system", after: result });
       await recomputeResolvedPermissions(tx);
       return result;

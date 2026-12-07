@@ -24,7 +24,9 @@ describe("OpenAPI document", () => {
       ]),
     );
     expect(Object.keys(doc.paths?.["/api/v1/tickets"] ?? {})).toEqual(expect.arrayContaining(["get", "post"]));
-    expect(Object.keys(doc.paths?.["/api/v1/tickets/{key}"] ?? {})).toEqual(expect.arrayContaining(["get", "patch"]));
+    expect(Object.keys(doc.paths?.["/api/v1/tickets/{key}"] ?? {})).toEqual(
+      expect.arrayContaining(["get", "patch", "delete"]),
+    );
     expect(doc.components?.schemas).toHaveProperty("Ticket");
     expect(doc.components?.schemas).toHaveProperty("CatalogItem");
   });

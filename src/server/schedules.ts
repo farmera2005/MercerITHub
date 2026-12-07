@@ -80,7 +80,7 @@ export const schedules: Schedule[] = [
     queue: "maintenance",
     job: "purgeRecycleBin",
     cron: "45 3 * * *",
-    description: "Permanently delete docs in the recycle bin for more than 30 days",
+    description: "Permanently delete docs and tickets in the recycle bin for more than 30 days",
   },
   {
     id: "purge-expired-exports",

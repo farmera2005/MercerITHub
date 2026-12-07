@@ -10,6 +10,7 @@ import { pageUrl } from "@/features/docs/urls";
 import { ninjaOneSourceOf } from "@/features/integrations/ninjaone/service";
 import { PriorityBadge, SlaBadge, StatusBadge } from "@/features/tickets/components/badges";
 import { ApprovalSteps } from "@/features/tickets/components/approval-steps";
+import { DeleteTicketButton } from "@/features/tickets/components/delete-ticket-button";
 import { TaskChecklist } from "@/features/tickets/components/approvals";
 import { PropertiesPanel } from "@/features/tickets/components/properties-panel";
 import { LinksPanel, RateTicket, SplitButton, TimePanel } from "@/features/tickets/components/ticket-widgets";
@@ -469,6 +470,7 @@ export default async function TicketPage({ params, searchParams }: PageProps<"/t
             </ul>
           </details>
         )}
+        {can(actor, "tickets.delete") && <DeleteTicketButton id={t.id} ticketKey={t.key} />}
       </aside>
     </div>
   );

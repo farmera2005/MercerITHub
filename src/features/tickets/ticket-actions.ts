@@ -5,6 +5,7 @@ import { z } from "zod";
 import { serverAction } from "@/server/actions";
 import {
   AddCommentInput,
+  BulkDeleteInput,
   BulkInput,
   ChangeStatusInput,
   CreateTicketInput,
@@ -28,7 +29,6 @@ import {
   addTimeEntry,
   changeStatus,
   createTicket,
-  deleteTicket,
   deleteTimeEntry,
   linkPage,
   linkTickets,
@@ -39,6 +39,7 @@ import {
   unlinkTickets,
   updateTicket,
 } from "./service/tickets";
+import { deleteTicket, deleteTickets, restoreTicket } from "./service/recycle";
 import { bulkUpdate, deleteFilter, saveFilter } from "./service/workspace";
 import { reviewEmail } from "./email/review";
 
@@ -167,13 +168,40 @@ export const deleteTimeEntryAction = serverAction(
   agent,
 );
 
+/** Admins (decision 12d): into the recycle bin, restorable for 30 days. */
+const admin = { permission: "tickets.delete" } as const;
+
 export const deleteTicketAction = serverAction(
   DeleteByIdInput,
   async (actor, { id }) => {
-    await deleteTicket(actor, id);
-    refresh();
+    const key = await deleteTicket(actor, id);
+    refresh(key);
+    revalidatePath("/admin/recycle-bin");
+    return { key, url: "/tickets" };
   },
-  { permission: "tickets.delete" },
+  admin,
+);
+
+export const deleteTicketsAction = serverAction(
+  BulkDeleteInput,
+  async (actor, { ids }) => {
+    const keys = await deleteTickets(actor, ids);
+    refresh();
+    revalidatePath("/admin/recycle-bin");
+    return { deleted: keys.length };
+  },
+  admin,
+);
+
+export const restoreTicketAction = serverAction(
+  DeleteByIdInput,
+  async (actor, { id }) => {
+    const key = await restoreTicket(actor, id);
+    refresh(key);
+    revalidatePath("/admin/recycle-bin");
+    return { key, url: `/tickets/${key}` };
+  },
+  admin,
 );
 
 export const bulkUpdateAction = serverAction(

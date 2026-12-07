@@ -2896,6 +2896,17 @@ Owner's request (2026-12-07): bring NinjaOne's tickets over through its API. Ans
 - [x] Admin → NinjaOne, Imports list, ticket link, health check; Playwright.
 - [x] Docs: `docs/deploy/ninjaone.md`, install.md (firewall, switch-over), PLAN.
 
+### 10.10 Admins delete tickets (decision 12d)
+
+Owner's request (2026-12-07): let Admins delete tickets. Decision 12(d) already set the rules: a 30-day recycle bin for docs and tickets, restorable by Admins. The service had soft delete (`tickets.delete`, Admins only); this adds the ways to reach it and the purge.
+
+- **Deleting** (`src/features/tickets/service/recycle.ts`): `deleteTickets` puts one or up to 100 tickets in the bin (`deleted_at`, `deleted_by_id`), one `ticket.delete` audit event each. Ways in: **Delete ticket** at the bottom of the ticket page, **Delete** in the queue's bulk bar, and `DELETE /api/v1/tickets/{key}` (204). All three are for Admins only; API tokens work tickets as agents, so they can't delete. A deleted ticket is hidden everywhere (queues, the portal, search, AI, email threading: a reply to it starts a new ticket), and tickets that link to it, or had it as parent or merge target, stop showing it.
+- **Admin → Recycle bin** lists deleted tickets under the docs (key, title, requester, who deleted it and when, the purge date), with **Restore** (`ticket.restore`): the ticket comes back as it was.
+- **Purge.** The nightly `purgeRecycleBin` job also removes tickets deleted more than 30 days ago (`purgeTickets`): links both ways, emails, comments and everything that cascades (tasks, SLA clocks, approvals, time, notifications, AI suggestions and embeddings). Attachment rows are marked deleted, so the files job removes the files. Tickets that pointed at it lose the parent or merge target; deflection stats, Ask questions and AI usage keep their rows without the ticket. NinjaOne's reference to the ticket stays, so a purged ticket isn't brought over again.
+
+- [x] Service, actions, API endpoint, purge; database tests.
+- [x] Ticket page, bulk bar, recycle bin; Playwright.
+
 ## 11. Sign-in with Active Directory (decision 34)
 
 Owner's request (2026-12-02), between Phase 2 and Phase 3: AD over LDAP becomes the main way to sign in; "Sign in with Microsoft" stays as an option.

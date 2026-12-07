@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Priority, TicketStatus } from "@/generated/prisma/enums";
 import { cn } from "@/lib/utils";
-import { bulkUpdateAction, mergeTicketsAction, saveFilterAction } from "../ticket-actions";
+import { bulkUpdateAction, deleteTicketsAction, mergeTicketsAction, saveFilterAction } from "../ticket-actions";
 import { currentClock, PriorityBadge, SlaBadge, StatusBadge } from "./badges";
 import { Select } from "./admin/ui";
 
@@ -181,10 +181,13 @@ export function QueueTable({
   rows,
   agents,
   groups,
+  canDelete = false,
 }: {
   rows: QueueRow[];
   agents: Array<{ id: string; name: string }>;
   groups: Array<{ id: string; name: string }>;
+  /** Admins: "Delete" in the bulk bar (decision 12d). */
+  canDelete?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -260,6 +263,24 @@ export function QueueTable({
     router.refresh();
   }
 
+  async function remove() {
+    const keys = rows.filter((r) => selected.has(r.id)).map((r) => r.key);
+    const what = keys.length === 1 ? keys[0] : `these ${keys.length} tickets`;
+    if (!window.confirm(`Delete ${what}? They stay in the recycle bin for 30 days, where an Admin can restore them.`))
+      return;
+    setPending(true);
+    setMessage(undefined);
+    const res = await deleteTicketsAction({ ids: [...selected] });
+    setPending(false);
+    setMessage(
+      res.ok
+        ? { ok: true, text: `${res.data.deleted} deleted. They're in Admin → Recycle bin for 30 days.` }
+        : { ok: false, text: res.error },
+    );
+    setSelected(new Set());
+    router.refresh();
+  }
+
   return (
     <div className="grid gap-2">
       {selected.size > 0 && (
@@ -323,6 +344,18 @@ export function QueueTable({
           {selected.size > 1 && (
             <Button type="button" size="sm" variant="outline" className="h-8" onClick={merge} disabled={pending}>
               Merge into the first
+            </Button>
+          )}
+          {canDelete && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="text-danger h-8"
+              onClick={remove}
+              disabled={pending}
+            >
+              Delete
             </Button>
           )}
           <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setSelected(new Set())}>

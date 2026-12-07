@@ -145,7 +145,7 @@ test.describe("docs structure and navigation", () => {
     await page.goto("/admin/recycle-bin");
     const row = page.getByRole("row", { name: /Branch Firewalls/ });
     await row.getByRole("button", { name: "Restore" }).click();
-    await expect(page.getByText("The recycle bin is empty.")).toBeVisible();
+    await expect(page.getByText("No deleted docs.")).toBeVisible();
     await page.goto("/books/branch-firewalls");
     await expect(page.getByRole("heading", { name: "Branch Firewalls" })).toBeVisible();
     expect(await query("select 1 from audit_events where action in ('book.delete','book.restore')")).toHaveLength(2);

@@ -376,6 +376,9 @@ export const BulkInput = z.object({
   impact: z.enum(LEVELS).optional(),
 });
 
+/** Admins: the selected tickets into the recycle bin (decision 12d). */
+export const BulkDeleteInput = z.object({ ids: z.array(z.uuid()).min(1).max(100) });
+
 // ── The service catalog (§10.3.7): one item, saved whole from Admin → Catalog
 
 export const APPROVER_SOURCES = ["MANAGER", "NAMED_USER", "GROUP"] as const;

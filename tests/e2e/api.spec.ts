@@ -81,6 +81,19 @@ test.describe.serial("the ticket API with a scoped token", () => {
     expect((await list.json()).tickets.map((t: { key: string }) => t.key)).toContain(key);
   });
 
+  test("deleting a ticket takes an Admin; a token works tickets as an agent, so it can't", async () => {
+    const created = await api.post("/api/v1/tickets", { headers: auth(token), data: { title: "Raised by mistake" } });
+    const { key: doomed } = await created.json();
+    const refused = await api.delete(`/api/v1/tickets/${doomed}`, { headers: auth(token) });
+    expect(refused.status()).toBe(403);
+
+    // Ada, signed in: to the recycle bin (decision 12d), then it's gone.
+    const asAda = { headers: { origin: E2E_BASE_URL } };
+    expect((await ada.request.delete(`/api/v1/tickets/${doomed}`, asAda)).status()).toBe(204);
+    expect((await api.get(`/api/v1/tickets/${doomed}`, { headers: auth(token) })).status()).toBe(404);
+    expect((await ada.request.delete(`/api/v1/tickets/${doomed}`, asAda)).status()).toBe(404);
+  });
+
   test("the catalog, and what tokens can't do", async () => {
     const catalog = await api.get("/api/v1/catalog", { headers: auth(readOnly) });
     expect(catalog.status()).toBe(200);

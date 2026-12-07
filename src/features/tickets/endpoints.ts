@@ -184,6 +184,16 @@ export const endpoints = {
     body: ApiUpdateTicketInput,
     response: TicketSchema,
   }),
+  deleteTicket: defineEndpoint({
+    method: "DELETE",
+    path: "/api/v1/tickets/{key}",
+    summary: "Delete a ticket (Admins signed in; tokens work as agents and can't): to the recycle bin for 30 days",
+    tags: ["Tickets"],
+    auth: { scope: "tickets:write" },
+    params: KeyParams,
+    response: z.undefined(),
+    status: 204,
+  }),
   addComment: defineEndpoint({
     method: "POST",
     path: "/api/v1/tickets/{key}/comments",

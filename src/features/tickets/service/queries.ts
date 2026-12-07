@@ -154,6 +154,7 @@ export function listSavedFilters(actor: Actor) {
 
 const USER = { select: { id: true, name: true, email: true, jobTitle: true, phone: true } } as const;
 const TICKET_REF = { select: { id: true, type: true, number: true, title: true, status: true } } as const;
+const LIVE_REF = { select: { ...TICKET_REF.select, deletedAt: true } } as const;
 
 export async function getTicketDetail(actor: Actor, idOrKey: string) {
   const id = await findTicketId(db, idOrKey);
@@ -186,11 +187,12 @@ export async function getTicketDetail(actor: Actor, idOrKey: string) {
         },
       },
       attachments: { where: { deletedAt: null, commentId: null } },
-      linksOut: { include: { to: TICKET_REF } },
-      linksIn: { include: { from: TICKET_REF } },
-      parent: TICKET_REF,
-      children: TICKET_REF,
-      mergedInto: TICKET_REF,
+      // Related tickets in the recycle bin aren't shown (decision 12d).
+      linksOut: { where: { to: { deletedAt: null } }, include: { to: TICKET_REF } },
+      linksIn: { where: { from: { deletedAt: null } }, include: { from: TICKET_REF } },
+      parent: LIVE_REF,
+      children: { where: { deletedAt: null }, ...TICKET_REF },
+      mergedInto: LIVE_REF,
       pageLinks: {
         include: { page: { select: { id: true, title: true, slug: true, book: { select: { slug: true } } } } },
       },
@@ -238,6 +240,8 @@ export async function getTicketDetail(actor: Actor, idOrKey: string) {
   return {
     ...t,
     key: ticketKey(t),
+    parent: t.parent?.deletedAt ? null : t.parent,
+    mergedInto: t.mergedInto?.deletedAt ? null : t.mergedInto,
     originals,
     canUpdate: can(actor, "ticket.update", access),
     canReply: can(actor, "ticket.reply", access),
